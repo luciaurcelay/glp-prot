@@ -60,6 +60,37 @@ FAMILIES: List[Tuple[str, str, str, str | None]] = [
     ("Coiled coil", "COILED", "binary", None),
     ("Lipidation", "LIPID", "binary", None),
     ("Disulfide bond", "DISULFID", "paired", None),
+
+    # --- fields the original 26-column pull omitted (downloaded 2026-10-01 into
+    # swissprot_full_extra_ft.tsv.gz; pass it as build_pool_concepts.py --extra-tsv).
+    # Subtype counts below are measured over all 575,748 reviewed proteins.
+    ("Transmembrane", "TRANSMEM", "categorical", "note"),        # 386,381 entries, 4 subtypes
+    ("Topological domain", "TOPO_DOM", "categorical", "note"),   # 155,739, 24
+    ("Repeat", "REPEAT", "categorical", "note"),                 # 110,741, 3,168
+    ("Site", "SITE", "categorical", "note"),                     # 69,624, 2,058
+    ("Cross-link", "CROSSLNK", "categorical", "note"),           # 26,053, 364
+    ("Propeptide", "PROPEP", "categorical", "note"),             # 15,706, 32.5% noted
+    ("Peptide", "PEPTIDE", "categorical", "note"),               # 12,983, 7,336
+    ("DNA binding", "DNA_BIND", "categorical", "note"),          # 12,394, 89
+    ("Intramembrane", "INTRAMEM", "categorical", "note"),        # 3,251, 15
+    ("Non-standard residue", "NON_STD", "categorical", "note"),  # 361, 2 (Sec/Pyl)
+
+    # Presence only — their `/note=` is free text that is near-unique per entry, so
+    # enumerating subtypes would add ~360k single-instance columns that cannot be
+    # trained or evaluated on. Measured subtype counts: Chain 132,891 (protein names),
+    # Natural variant 90,615 (one per mutation), Mutagenesis 89,308 (one per
+    # experiment), Alternative sequence 24,786, Sequence conflict 22,475. The last
+    # four are provenance (what was studied / mis-sequenced), not protein biology;
+    # kept as presence so they are available as controls, not as concepts.
+    ("Initiator methionine", "INIT_MET", "binary", None),        # 1 subtype ("Removed")
+    ("Chain", "CHAIN", "binary", None),
+    ("Natural variant", "VARIANT", "binary", None),
+    ("Mutagenesis", "MUTAGEN", "binary", None),
+    ("Alternative sequence", "VAR_SEQ", "binary", None),
+    ("Sequence conflict", "CONFLICT", "binary", None),
+    ("Sequence uncertainty", "UNSURE", "binary", None),
+    ("Non-adjacent residues", "NON_CONS", "binary", None),       # 0% noted
+    ("Non-terminal residue", "NON_TER", "binary", None),         # 0% noted
 ]
 
 # Display name for the concept column; "Domain [FT]" -> "Domain" matches InterPLM's
