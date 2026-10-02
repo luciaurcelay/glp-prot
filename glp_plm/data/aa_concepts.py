@@ -114,6 +114,24 @@ def _positions(location: str, seq_len: int) -> range | List[int]:
         return []
 
 
+def _subtype(note: str) -> str | None:
+    """Subtype from a `/note=` value: the first `;`-token, as InterPLM takes it.
+
+    Except that UniProt writes some notes as `<type>; Name=...; Note=...` with the type
+    omitted (only INTRAMEM, 266 entries, e.g. `/note="Note=Loop between two helices"`),
+    which the plain rule turns into `Intramembrane_Note=Loop between two helices`.
+    `Name=` tokens are entry labels (`Name=H5`), not types, so they are skipped; a bare
+    `Note=X` is used as the subtype X only when no type token precedes it.
+    """
+    for tok in (t.strip() for t in note.split(";")):
+        if tok.startswith("Name="):
+            continue
+        if tok.startswith("Note="):
+            tok = tok[len("Note="):].strip()
+        return tok or None
+    return None
+
+
 def _entries(cell: str, tag: str) -> Iterator[str]:
     """Split one TSV cell into its individual feature entries."""
     for entry in cell.split(f"{tag} ")[1:]:
@@ -168,8 +186,9 @@ def expand_protein(row: Dict[str, str], seq_len: int) -> Dict[str, List[List[int
             # categorical: `_any` regardless of whether the subtype parsed (fix 2)
             add(f"{name}_any", pos)
             m = re.search(rf'/{sep}="([^"]+)"', entry)
-            if m:
-                add(f"{name}_{m.group(1).split(';')[0].strip()}", pos)
+            sub = _subtype(m.group(1)) if m else None
+            if sub:
+                add(f"{name}_{sub}", pos)
 
     return out
 
@@ -177,3 +196,60 @@ def expand_protein(row: Dict[str, str], seq_len: int) -> Dict[str, List[List[int
 def flatten(cols: Dict[str, List[List[int]]]) -> Dict[str, List[int]]:
     """Drop entry boundaries — concept column -> all its positive positions."""
     return {col: [p for entry in entries for p in entry] for col, entries in cols.items()}
+
+
+# ---------------------------------------------------------------------------
+# Column metadata — what a stored column IS, so a loader can select and merge without
+# re-parsing. The build stores every column; these only describe them.
+
+# Families that describe the UniProt record or its experimental history rather than the
+# protein: a training target built on them learns "where curators looked" (Mutagenesis
+# and Natural variant concentrate on active sites) or is trivial (Chain covers 98.5% of
+# residues; Non-standard residue is the letter U).
+PROVENANCE_FAMILIES = frozenset({
+    "Chain", "Natural variant", "Mutagenesis", "Alternative sequence",
+    "Sequence conflict", "Sequence uncertainty", "Non-adjacent residues",
+    "Non-terminal residue", "Non-standard residue",
+})
+
+FAMILY_NAMES = frozenset(COLUMN_DISPLAY.get(c, c) for c, *_ in FAMILIES)
+
+# "WD 3", "C2H2-type 14": a name, ONE space, an ordinal. The space is what separates an
+# ordinal from a type number — SH2/SH3, G1..G5 (distinct GTPase motifs), type-1/type-2,
+# Peptidase S8/S41 are different things and carry the number unspaced.
+_ORDINAL = re.compile(r"^(.*\D) (\d+)$")
+
+
+def concept_table(names: List[str], n_instances: List[int]) -> List[Dict]:
+    """One metadata row per stored column, in column order.
+
+    `group` is the column's merge target: for an ordinal (`Repeat_WD 3`) it is the
+    unnumbered class (`Repeat_WD`), which also absorbs an unnumbered column of that exact
+    name. A base only counts as an ordinal series if it has ordinal 1 and at least two
+    ordinals — a lone `Foo 7` is left alone. Every other column is its own group.
+    """
+    rows = []
+    for col, (name, n) in enumerate(zip(names, n_instances)):
+        family, _, subtype = name.partition("_")
+        if family not in FAMILY_NAMES:
+            raise ValueError(f"column {name!r}: unknown family {family!r}")
+        m = _ORDINAL.match(subtype) if subtype else None
+        rows.append(dict(
+            col=col, name=name, family=family, subtype=subtype or None,
+            is_any=subtype == "any", is_provenance=family in PROVENANCE_FAMILIES,
+            ordinal_base=f"{family}_{m.group(1)}" if m else None,
+            ordinal=int(m.group(2)) if m else None,
+            n_instances=int(n),
+        ))
+    series: Dict[str, set] = {}
+    for r in rows:
+        if r["ordinal_base"]:
+            series.setdefault(r["ordinal_base"], set()).add(r["ordinal"])
+    valid = {b for b, ords in series.items() if 1 in ords and len(ords) >= 2}
+    for r in rows:
+        if r["ordinal_base"] in valid:
+            r["group"] = r["ordinal_base"]
+        else:
+            r["ordinal_base"] = r["ordinal"] = None
+            r["group"] = r["name"]
+    return rows
