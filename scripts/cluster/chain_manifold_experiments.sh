@@ -35,7 +35,10 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 # each property's out-dir leaf instead of guessing them. Guessing was wrong: the leaf for
 # `thermostability` is `thermo`, not the property name, so a hand-built fold path pointed
 # at a directory that would never exist.
-source scripts/cluster/env_mn5.sh
+# stdout goes to stderr: env_mn5.sh prints a banner, and `--count` must emit ONLY the
+# stage count. It did not, and chain_step.sh's arithmetic got the banner plus the number
+# ("syntax error: operand expected"), so stage 1 failed after its work had succeeded.
+source scripts/cluster/env_mn5.sh >&2
 
 CONFIG="${CONFIG:-configs/configs_lucia/esm8m_500m_4096_d24.yaml}"
 TAG="${TAG:-mf1}"
@@ -92,6 +95,17 @@ submit "fit the Mahalanobis reference (mahalanobis.pt)" \
 # and the build must be repeated with --match-length --restart.
 submit "build the thermostability + solubility contrasts (scans UniRef50)" \
   scripts/cluster/submit_contrast.sh all "$CONFIG"
+
+# MEASURED 2026-10-14, job 47295595: thermostability's two contrast sets differed in
+# length by +0.37 pool SD and the build's own warning fired, so its diff-of-means vector
+# partly encodes LENGTH rather than the property. Rebuilt length-matched here, before
+# anything consumes it. Targeted at the ONE property on purpose: --restart is global, and
+# a bare `--property all --restart` would also rebuild gravy/charge/instability with this
+# invocation's flags, silently replacing the vectors the published runs were built from.
+# Solubility came out at +0.20 SD (no warning) and is left as built, which also keeps it
+# procedurally identical to the existing three (their gaps were +0.13/-0.03/-0.13).
+submit "rebuild the thermostability contrast length-matched (+0.37 SD gap fired)" \
+  scripts/cluster/submit_contrast.sh thermostability "$CONFIG" --match-length --restart
 
 # Smoke: two sequences, every new flag at once. Not a result -- it exists to crash here
 # rather than in stage 3, because none of these operators has ever run on a GPU.

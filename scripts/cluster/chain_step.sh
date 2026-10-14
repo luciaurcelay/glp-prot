@@ -32,7 +32,14 @@ cd "${SLURM_SUBMIT_DIR:-.}"
 
 STEP="${1:?stage index required}"
 DRIVER=scripts/cluster/chain_manifold_experiments.sh
-N_STAGES="$(bash "$DRIVER" --count)"
+# `tail -n1` on purpose: the driver sources env_mn5.sh, whose banner once landed on
+# stdout and made this arithmetic fail ("operand expected") AFTER the stage's own work had
+# already succeeded. The driver now sends that to stderr; this is the second line of
+# defence, because the failure mode is a chain that silently stops.
+N_STAGES="$(bash "$DRIVER" --count | tail -n1)"
+case "$N_STAGES" in
+  ''|*[!0-9]*) echo "[chain] driver --count did not return a number: '$N_STAGES'" >&2; exit 1 ;;
+esac
 
 echo "[chain] ===== stage $STEP/$((N_STAGES - 1)) starting (job ${SLURM_JOB_ID:-?}) ====="
 bash "$DRIVER" --exec "$STEP"
