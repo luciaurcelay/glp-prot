@@ -26,7 +26,8 @@
 #
 # Submit from the repo root:
 #   sbatch --account=ehpc394 scripts/cluster/submit_contrast.sh [property] [config] [extra args...]
-# `property` defaults to `all` (gravy, charge, instability); pass a single name or a
+# `property` defaults to `all` — every property in the registry, which is now five
+# (gravy, charge, instability, thermostability, solubility); pass a single name or a
 # comma-separated list to build a subset. Existing contrast files are skipped unless
 # --restart is passed through.
 

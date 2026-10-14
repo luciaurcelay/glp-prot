@@ -1768,10 +1768,12 @@ def main():
                          "pilots used and is UNVALIDATED as an operating point — sweep it.")
 
     # --- Mahalanobis: the cheap on-manifold reference -------------------------------
-    ap.add_argument("--mahalanobis", help="path to mahalanobis.pt from "
-                                          "scripts/fit_mahalanobis.py. Given alone it only "
-                                          "RECORDS d_M per generation; the two flags below "
-                                          "are what make it act.")
+    ap.add_argument("--mahalanobis", nargs="?", const="auto", default=None,
+                    help="path to mahalanobis.pt from scripts/fit_mahalanobis.py; pass the "
+                         "flag with NO value to use <checkpoints>/mahalanobis.pt, which is "
+                         "where that script writes it (so a launcher does not have to "
+                         "reconstruct a $GLP_RUNS_ROOT path it cannot expand). Given alone "
+                         "it only RECORDS d_M per generation; the flags below make it act.")
     ap.add_argument("--mahalanobis-tau", default=None,
                     help="in-loop trust region: shrink each steering edit until the edited "
                          "activation sits at this distance. A quantile name calibrated by "
@@ -1911,7 +1913,14 @@ def main():
                   or args.select_by == "mahalanobis"
                   or (args.n_candidates > 1 and args.candidate_select_by == "mahalanobis"))
     if args.mahalanobis:
-        maha = MahalanobisModel.load(args.mahalanobis)
+        maha_path = (ckpt_dir / "mahalanobis.pt" if args.mahalanobis == "auto"
+                     else Path(args.mahalanobis))
+        if not maha_path.exists():
+            raise SystemExit(f"{maha_path} does not exist — run "
+                             "scripts/fit_mahalanobis.py (or submit_fit_mahalanobis.sh) "
+                             "first, or pass --mahalanobis <path> explicitly")
+        args.mahalanobis = str(maha_path)
+        maha = MahalanobisModel.load(maha_path)
         if maha.d != cfg.model.activation_dim:
             raise SystemExit(
                 f"{args.mahalanobis} was fitted at d={maha.d} but this config's activations "
