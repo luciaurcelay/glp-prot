@@ -256,22 +256,10 @@ def select_zinc_finger_features(sae, processed: Path, layer: int, concept: str,
 # --------------------------------------------------------------------------- #
 #  GLP: per-sample diffusion loss (Part 0) and SDEdit correction (Part 1)
 # --------------------------------------------------------------------------- #
-@torch.no_grad()
-def diffusion_loss(model, scaler: Scaler, acts_raw: torch.Tensor, n_repeats: int = 4,
-                   device: str = "cpu", generator: Optional[torch.Generator] = None) -> torch.Tensor:
-    """Per-sample flow-matching loss, averaged over `n_repeats` random (t, eps) draws
-    (spec Part 0). Built from the same primitives as glp_plm.diffusion.flow_matching's
-    scalar `flow_matching_loss`, just with reduction='none' + repeat-averaging."""
-    z0 = scaler.standardize(acts_raw.float().to(device))
-    losses = []
-    for _ in range(n_repeats):
-        t = fm.sample_t(z0.shape[0], device=device, generator=generator)
-        eps = torch.randn(z0.shape, device=device, generator=generator, dtype=z0.dtype)
-        z_t = fm.interpolate(z0, eps, t)
-        target = fm.velocity_target(z0, eps)
-        pred = model(z_t, t)
-        losses.append(F.mse_loss(pred, target, reduction="none").mean(-1))
-    return torch.stack(losses).mean(0).cpu()
+# `diffusion_loss` moved to glp_plm.diffusion.flow_matching.per_sample_loss (reused by
+# manifold-region Step 3b's path-plausibility check); kept as a local alias so every
+# existing call site here is unchanged.
+diffusion_loss = fm.per_sample_loss
 
 
 @torch.no_grad()
@@ -489,6 +477,7 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
                           sample_mode: str, temperature: float,
                           generator: torch.Generator, device: str,
                           selection: str = "random", n_mutations: Optional[int] = None,
+                          no_revisit: bool = False,
                           score_vec: Optional[torch.Tensor] = None,
                           diag_fn: Optional[Callable[[int, torch.Tensor, torch.Tensor], None]] = None,
                           select_fn: Optional[Callable[[int, str], float]] = None,
@@ -520,7 +509,20 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
 
     `log_fn(round_idx, seq)`, if given, is called every round purely for
     diagnostic/pilot logging (e.g. per-round GRAVY trajectory for Exp B's round-count
-    pilot) — unlike `select_fn` it has no effect on which round is returned."""
+    pilot) — unlike `select_fn` it has no effect on which round is returned.
+
+    `no_revisit=True` draws each round's positions from the ones NOT YET resampled
+    instead of from all L, so `1/mask_fraction` rounds cover every position exactly
+    once and none twice — the schedule Huang et al. and Zhang et al. (arXiv:2608.18597
+    App. A) use. This is not a tuning knob, it changes what the loop IS: drawing from
+    all L every round makes re-predicting an already-rewritten position (conditioned on
+    a context that is itself partly synthetic) a Gibbs step, i.e. a Markov chain that
+    mixes away from its initial condition — which is what the measured start-independent
+    fixed point (post = 0.171 + 0.200*start, r=-0.98 between a start set's foldability
+    and what it loses) actually is. Drawing without replacement makes the loop a bounded
+    one-pass edit instead, so the starting protein cannot be mixed away. The loop stops
+    early once every position has been resampled, so n_rounds above 1/mask_fraction is
+    inert under this flag."""
     tok = steerer.tokenizer
     tokens = init_tokens.clone().to(device)
     L = tokens.shape[1] - 2
@@ -540,7 +542,16 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
     # uses so the modes are compared at an identical number of edits per round.
     k = n_mutations if (selection in ("relatedness", "confidence") and n_mutations) else max(1, round(mask_fraction * L))
     k = min(max(1, k), L)
+    # Positions still eligible this round. Under --mask-without-replacement this shrinks
+    # as positions get used up (the pool Huang et al. draw from); otherwise it stays all
+    # L and every `cand` index below is the identity, so the RNG draw is byte-identical to
+    # what this loop did before the flag existed and existing runs still reproduce.
+    pending = torch.arange(L)
     for round_idx in range(n_rounds):
+        if no_revisit and pending.numel() == 0:
+            break
+        cand = pending
+        kk = min(k, cand.numel())
         if selection == "relatedness" and score_vec is not None:
             # Huang et al. Algorithm 1 lines 4-6: score every token by cosine similarity of its
             # representation to the steering vector (their Eq. 4) and mutate the T LOWEST —
@@ -558,7 +569,7 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
             reps = h_clean[0, 1:L + 1, :].float()
             sims = F.cosine_similarity(reps, score_vec.to(reps.device).float().expand_as(reps),
                                        dim=-1)
-            perm = torch.argsort(sims)[:k].cpu()
+            order = torch.argsort(sims[cand.to(sims.device)])[:kk].cpu()
         elif selection == "confidence":
             # Confidence-frozen remasking (MaskGIT / LLaDA / Dream mask-predict rule, applied
             # here to refinement): freeze the residues the MLM already endorses and remask only
@@ -581,9 +592,14 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
             probs = torch.softmax(masked_lg, dim=-1)
             cur = tokens[0, 1:L + 1].to(probs.device)
             conf = probs.gather(1, cur.unsqueeze(1)).squeeze(1)
-            perm = torch.argsort(conf)[:k].cpu()
+            order = torch.argsort(conf[cand.to(conf.device)])[:kk].cpu()
         else:
-            perm = torch.randperm(L, generator=generator)[:k]
+            order = torch.randperm(cand.numel(), generator=generator)[:kk]
+        perm = cand[order]
+        if no_revisit:
+            keep = torch.ones(pending.numel(), dtype=torch.bool)
+            keep[order] = False
+            pending = pending[keep]
         pos = (perm + 1).to(device)
         prev = tokens[0, pos].clone()
         tokens[0, pos] = tok.mask_token_id
@@ -1541,6 +1557,23 @@ def main():
                          "the fold (starting proteins pTM 0.501 -> 0.256 after five rounds, with "
                          "no steering at all); relatedness and confidence both leave "
                          "already-good residues alone.")
+    ap.add_argument("--mask-without-replacement", action="store_true",
+                    help="[B] draw each round's masked positions from the ones NOT YET "
+                         "resampled, so --n-rounds x --mask-fraction = 1.0 covers every "
+                         "position exactly once and none twice (Huang et al.; Zhang et al. "
+                         "arXiv:2608.18597 App. A use 10 rounds x 10%%). Orthogonal to "
+                         "--mask-selection: it changes the POOL each rule draws from, not the "
+                         "rule. Default off (every run before 2026-10-14 drew from all L). "
+                         "This is not a tuning knob — drawing from all L makes the loop a "
+                         "Gibbs chain that mixes away from the starting protein, which is "
+                         "what the start-independent foldability fixed point (0.214 pTM, "
+                         "r=-0.98 between a start set's foldability and its loss) IS. "
+                         "Without replacement the loop is a bounded one-pass edit and that "
+                         "mixing cannot happen. Caveat before reading the result: our "
+                         "per-pass edit is much weaker than theirs (one layer, masked "
+                         "positions only, vs all layers and all tokens), so our effect "
+                         "partly comes from revisiting — expect efficacy to drop too, and "
+                         "report both axes.")
     ap.add_argument("--n-mutations", type=int,
                     help="[--mask-selection relatedness] mutation sites per round (Huang et "
                          "al.'s T). Defaults to round(mask_fraction * L) so the edit budget "
@@ -1782,6 +1815,8 @@ def main():
         # standardize its numbers or subtract the natural coupling.
         run.log_summary(steered_property=args.property, alpha_mode=args.alpha_mode,
                         mask_selection=args.mask_selection, decoder=args.decoder,
+                        mask_without_replacement=bool(args.mask_without_replacement),
+                        n_rounds=args.n_rounds, mask_fraction=args.mask_fraction,
                         beam_width=args.beam_width, n_edits=args.n_edits,
                         beam_temperature=args.beam_temperature,
                         alpha_scale=alpha_scale, vector_norm=float(gd["vector_norm"]),
@@ -1911,6 +1946,7 @@ def main():
                         stabilize_tol=args.stabilize_tol, sample_mode=args.sample_mode,
                         temperature=args.temperature, generator=g, device=device,
                         selection=args.mask_selection, n_mutations=args.n_mutations,
+                        no_revisit=args.mask_without_replacement,
                         score_vec=None if is_a else diffmean_vec)
                     acts = torch.from_numpy(extractor.extract_single(seq)).float()
                     dloss = float(diffusion_loss(model, scaler, acts, n_repeats=args.n_repeats,
@@ -1995,6 +2031,7 @@ def main():
                                 stabilize_tol=args.stabilize_tol, sample_mode=args.sample_mode,
                                 temperature=temp, generator=g, device=device,
                                 selection=args.mask_selection, n_mutations=args.n_mutations,
+                                no_revisit=args.mask_without_replacement,
                                 score_vec=diffmean_vec)
                             rows_p.append({
                                 "sample_id": sid, "init_sequence_id": init_id,
@@ -2246,6 +2283,7 @@ def main():
                                     args.temperature, g, device, diag_fn=diag_fn, select_fn=select_fn,
                                     log_fn=log_fn, selection=args.mask_selection,
                                     n_mutations=args.n_mutations,
+                                    no_revisit=args.mask_without_replacement,
                                     # sign-adjust so relatedness masks positions opposed to THIS
                                     # direction's target: for 'down' (sign=-1) the residues most
                                     # opposed to lowering the property are the ones most aligned
