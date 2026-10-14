@@ -1888,3 +1888,207 @@ one layer, not of any particular feature/concept-label choice tried so far.
 
 Reproduction: same as §18.4 (`RUN_DIRS`/`RUNS` now also include
 `steering_sae_zinc_zinc_any_5696`). Feature selection: `runs/adhoc_scripts/select_zinc_any_interplm_exact.py`.
+
+## §19 The decode loop deviates from its own cited source (2026-10-14)
+
+Three findings from one day, triggered by reading Zhang et al., *Off-Manifold Collapse in
+Guided Protein Language Models* (arXiv:2608.18597, 19 Aug 2026) against our setup. They are
+ordered by how much they change what the paper can claim. All numbers below come from
+re-analysing `runs/steering_crg/steering_diffmean_hydro_t05_m10_r5` (crg562661's run: 5
+rounds, 10% mask, T=0.5, t_start 0.7, bidirectional, 40 held-out starts per direction, 1120
+generations, all folded). That directory is **not writable by bsc070332**, so the
+re-analysis ran on a copy; see Reproduction.
+
+### 19.1 Our masking schedule contradicts Huang et al. §4.1.1
+
+`masked_gibbs_generate` draws each round's masked positions with `torch.randperm(L)[:k]` —
+a fresh uniform draw over **all** L positions, with no memory of what was already
+resampled. Huang et al. (arXiv:2509.07983) §4.1.1, the section Exp B cites, says the
+opposite, verbatim:
+
+> "For AE-PLMs, which do not generate sequences directly, we start from a reference sequence
+> and, in each iteration, randomly select and mask 10% of the tokens **without replacement**,
+> then regenerate them using the model."
+
+Zhang et al. read the same sentence the same way and implement it as 10 rounds x 10% with
+"every position re-predicted exactly once" (their App. A). So this is not our design choice
+versus theirs — it is a **deviation from our own cited source**, and it has been in every
+Exp B number ever reported. Two corroborating details: the spec's "20-50 rounds" is
+unreachable under the paper's schedule (1/0.10 = 10 rounds exhausts the protein), and §17.0
+already diagnosed the symptom ("rewrites residues that were already correct") without
+noticing the paper rules it out.
+
+Why it is load-bearing rather than cosmetic: re-predicting an already-rewritten position, in
+a context that is itself partly synthetic, is a **Gibbs step**. Drawing from all L every
+round therefore makes the loop a Markov chain, and a chain run long enough forgets its
+initial condition. That is exactly what finding 5's fixed point IS —
+`post = 0.171 + 0.200*start` with r=-0.98 between a start set's foldability and what it
+loses is the signature of mixing, not a cost of the prior. Without replacement the loop is a
+bounded one-pass edit and the starting protein cannot be mixed away.
+
+Coverage arithmetic, which also matters for reading the A/B: at 30 rounds x 10% with
+replacement each position is Binomial(30, 0.1) — mean 3 rewrites, and 0.9^30 = 4.2% never
+touched. At 10 rounds with replacement, 0.9^10 = **34.9% is never touched**, so that arm
+rewrites only ~65% of the protein while the without-replacement arm rewrites 100%. Both
+perform exactly 100 resample events. At matched rounds the comparison is therefore
+conservative in the right direction: if without-replacement folds better *while editing more
+of the protein*, the result cannot be explained by it touching less.
+
+Implemented as `--mask-without-replacement`, off by default (with the flag off the candidate
+pool is the identity, so the RNG stream is untouched and existing runs reproduce byte-for-
+byte). Orthogonal to `--mask-selection`: it changes the pool each rule draws from, not the
+rule. Recorded in run provenance alongside `n_rounds`/`mask_fraction`. Covered by
+`tests/test_mask_schedule.py` (9 tests, no ESM — a stub steerer records each round's masked
+positions): exact-once coverage, early stop once the pool empties, ragged final round, the
+default's revisit/miss arithmetic, RNG invariance of the default draw, orthogonality to
+`--mask-selection`.
+
+**Open:** the A/B is running (§19.4). Also unresolved: Huang §3.2 says "we apply activation
+steering to all layers except the input layer and across all tokens", so our one-layer /
+masked-positions-only edit is a second deviation from the same paper — already noted in
+CLAUDE.md as untested, but now with a `file:line`-grade citation.
+
+### 19.2 The correction's foldability cost is NOT closed at the cheap operating point
+
+CLAUDE.md recorded this as closed: -0.012 pTM [95% CI -0.029, +0.005], p=0.43, pooled over
+235 paired comparisons on three properties. Those runs were all 30 rounds. At 5 rounds /
+T=0.5 — the cheap operating point of §17 — the same paired test (corrected minus naive, same
+init x alpha x direction) gives:
+
+| metric | n | mean | 95% CI | Wilcoxon p |
+|---|---|---|---|---|
+| pLDDT | 536 | **-8.38** | [-9.54, -7.24] | 1.8e-35 |
+| pTM | 536 | **-0.045** | [-0.057, -0.034] | 1.2e-14 |
+
+Ungated agrees (-8.21 / -0.046, p=4e-37 / 9.5e-16). At **alpha=0 alone** — no steering, the
+arms differ only by whether `glp_correct` ran — it is -8.27 pLDDT (p=4.8e-06) and -0.042 pTM
+(p=0.017), so this is the operator, not the steering.
+
+Both results are correct. The old one was measured where **both arms sat on the floor**: at
+30 rounds the chain has mixed to its fixed point regardless of arm, so there is nothing left
+for the correction to cost. Lift the floor by cutting rounds and the cost becomes one of the
+largest effects in the experiment. The honest framing for the paper is therefore a
+**trade-off at matched decoding budget**, not a free lunch and not a decoder-only cost: the
+correction buys up/down separation from alpha=0.25 (p=4e-04) where naive is null until
+alpha=5, and pays ~8 pLDDT.
+
+Divergence at this operating point, for the record (Mann-Whitney, gated; ungated agrees to
+~0.03):
+
+| alpha | naive | GLP-corrected |
+|---|---|---|
+| 0.25 | -0.051 (p=0.34) | +0.221 (p=4.4e-04) |
+| 0.5 | +0.069 (p=0.16) | +0.213 (p=1.4e-03) |
+| 1.0 | +0.033 (p=0.34) | +0.407 (p=1.7e-07) |
+| 2.0 | +0.086 (p=0.41) | +0.743 (p=1.3e-12) |
+| 3.0 | +0.133 (p=0.24) | +1.083 (p=6.1e-14) |
+| 5.0 | +0.859 (p=4.4e-11) | +1.562 (p=3.1e-14) |
+
+Two side observations from the same run. (a) **Tables 7-9's limitation is largely a pTM
+artifact.** Clean-row pLDDT is 66.6 naive / 58.5 corrected, against Zhang et al.'s
+unguided-but-fully-decoded 0.578 and steered-alpha=0.5 0.401 (their Tab. 2, 650M). On the
+referee the comparable literature actually reports, we are not in a hole; the fixed point
+0.214 is a pTM number and pTM is brutal to anything non-compact. Different hosts, starts and
+lengths, so this is not a controlled comparison — but Tables 7-9 should be re-expressed in
+pLDDT alongside pTM before the limitations section is written. (b) **pTM's verdict flipped
+again**: here it *discriminates* (degenerate 0.306 vs clean 0.350, p=9.8e-03) where on the
+canonical 30-round hydro run it was indistinguishable (p=0.86), while pLDDT is gamed as
+usual (degenerate 71.6 vs clean 62.5, p=6.6e-04) and pppl massively so (3.70 vs 13.14,
+p=1.3e-24). Finding 3 holds: which metric catches the junk depends on whether that junk
+happens to be foldable.
+
+### 19.3 On-manifoldness DOES survive re-embedding, heavily attenuated
+
+A claim worth killing before it reaches a draft: that because the edit is re-applied from
+scratch each round and only at masked positions, nothing persists, the steering "lives
+entirely in which residues got sampled", and so nothing constrains the recomputed activation
+to be near the GLP manifold. The first three clauses are accurate (`run_steering.py:579-588`
+— fresh forward, override only at `pos`, no state between rounds). The conclusion is false,
+measurably.
+
+At the **point of application**, the correction works massively (off-manifold diagnostic,
+mean diffusion loss; baseline of real activations 0.869):
+
+| alpha | naive | corrected |
+|---|---|---|
+| 0.25 | 0.867 | 0.830 |
+| 1.0 | 0.951 | 0.836 |
+| 2.0 | 1.152 | 0.861 |
+| 5.0 | 1.743 | 0.944 |
+
+After decoding and re-embedding, on the activations ESM recomputes from the **final**
+sequence, paired by init x alpha x direction: **-0.042, p=6.0e-35 (n=536)**, and
+significant in all seven alphas separately (p from 5.6e-06 to 2.0e-04; per-alpha differences
+-0.026 to -0.064). The corrected arm's finished sequences are consistently more typical
+under the GLP than the naive arm's.
+
+The conceptual error in the claim is that re-embedding removes the constraint. It replaces it
+with a stronger one: the recomputed activation is that of a real ESM forward pass on a real
+amino-acid sequence, so it lands on the set of *realizable* activations rather than being an
+arbitrary vector. What is lost is the corrected point's exact **position**, because that point
+may be realizable by no sequence at all; sampling projects it to the nearest one that is. The
+GLP manifold and the realizable set overlap without coinciding. The magnitude cost is severe
+— at alpha=5 the gap is 0.80 at the point of application and 0.041 after, so ~5% survives —
+but it is neither zero nor noise.
+
+The strongest refutation is simpler: if the correction did not reach the output, the alpha=0
+drift could not exist (+1.15 ΔGRAVY, Leu +5.9pp / Val +5.4pp, and the -8.4 pLDDT of §19.2).
+Defensible phrasing: *the effect survives, heavily attenuated, and survives as a
+compositional bias rather than as geometric typicality.*
+
+**Metric caveat, mandatory when quoting any of this:** absolute diffusion loss is not a
+quality measure. Both arms (0.77-0.81) score *below* the real-activation baseline (0.869),
+i.e. our generations look more typical than real proteins — the circularity CLAUDE.md
+already bans, since SDEdit optimizes this loss. Only the paired within-alpha comparison
+carries weight, and it diagnoses whether the operator reaches the output, not whether the
+output is good. That is the sanctioned diagnostic use (cf. the paper's C.5).
+
+Related: "not fixable by a better decoder" is **not** established. The "two levers, one
+curve" evidence (beam E=50: pTM 0.409 / divergence +0.51 vs masked-Gibbs 0.293 / +3.99) shows
+decoders trade along a curve, but both of those points used the with-replacement schedule
+that §19.1 shows is not the cited method. An untested decoder change cannot be declared
+insufficient.
+
+### 19.4 The A/B now running
+
+Two jobs, identical except the schedule, both at **10 rounds** (forced: without replacement,
+10 x 10% exhausts the protein, so the control runs 10 too and the round count is not a
+confound — the round-count effect is already measured separately, 5 vs 30, in §17):
+
+| | job | schedule |
+|---|---|---|
+| control | 47283368 `revisit_r10` | draws from all L (what every run has done) |
+| fixed | 47283369 `norevisit_r10` | draws from the not-yet-resampled pool (Huang §4.1.1) |
+
+`configs/configs_lucia/esm8m_500m_4096_d24.yaml` (output_dir `runs/uniref50_500m_4096_d24_steering`,
+owned by bsc070332 — *not* `steering_crg`), alphas 0,1,5, 10% mask, T=1.0, t_start 0.7
+default, bidirectional. Reuses the canonical run's
+`steering_crg/steering_diffmean_hydro_bidir_n40/gravy_contrast.json`, so the **same vector
+and the same 40 held-out starts per direction** as the published run, and no UniRef50
+rebuild. Checkpoint/scaler from `uniref50_500m_4096_d24`. Alpha mode is raw (that contrast
+has no `mean_act_norm`, so `--alpha-mode relative` would error; irrelevant here since the
+A/B is within one property). Next steps after they land: `submit_fold.sh`, then the paired
+pLDDT/pTM comparison and the up-down divergence, i.e. does foldability recover and how much
+efficacy does not repeating positions cost.
+
+Expectation to hold the result against: our per-pass edit is far weaker than Huang's (one
+layer, masked positions only, vs all layers and all tokens), so part of our effect comes
+from revisiting. Efficacy is expected to fall as foldability rises; both axes must be
+reported.
+
+### Reproduction
+
+- Schedule: `tests/test_mask_schedule.py`; flag `--mask-without-replacement` (commit 7922f00).
+- All §19.2/§19.3 numbers: `runs/steering_crg/steering_diffmean_hydro_t05_m10_r5`, which is
+  crg562661's and group-readable but **not** writable by bsc070332 — `RunLogger` refuses to
+  write `metrics/summary.json` there, so copy `*.csv` + `config.yaml` to a writable dir and
+  point `analyze_steering_naturalness.py --axis ptm` / `plot_steering_report.py` at the copy
+  with `GLP_RUNS_ROOT` set to its parent. pLDDT/pTM live in the `fold_confidence.csv`
+  sidecar, not in the generation CSV (whose `plddt`/`ptm` columns are empty) — merge on
+  `sample_id`. The degeneracy gate must come from
+  `glp_plm.eval.steering_properties.is_degenerate_row`, never a local copy.
+- External: Huang et al. arXiv:2509.07983 (`docs/papers/2509.07983v2.pdf`) §3.2 and §4.1.1;
+  Zhang et al. arXiv:2608.18597 App. A (decoding), App. F (they train a GLP as the expensive
+  reference and price it at ~90x Mahalanobis), App. G (32-condition factorial concluding
+  generator-side repair is property-specific — the direct counter-argument to our editing
+  claim).

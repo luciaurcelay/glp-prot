@@ -241,16 +241,43 @@ step 0). Without it generation dies in `nnsight` with an `expand()` shape error.
 **Baseline discipline:** compare foldability against the held-out set the run actually
 generates from (0.373 or 0.629), never the pooled 0.501 average.
 
-**Still open (steering):** Exp A has never been re-run with any of the above;
-**the correction's own foldability cost is CLOSED** — pooled over 235 paired comparisons on
-three properties it is −0.012 pTM [95% CI −0.029, +0.005], p=0.43, so drop the old "three
-marginal signals" claim;
-we steer one layer / masked positions only where Huang et al. steer all layers and tokens
-(the untested deviation); neither operating point reaches natural foldability. ESMFold2
-folding is a separate stage in its own Python 3.12 venv (`submit_fold.sh`) because the
-project venv has no `esm`.
+**The correction's own foldability cost depends on the operating point — it is NOT closed**
+(reopened 2026-10-14, `docs/steering_history.md` §19.2). At **30 rounds** it is −0.012 pTM
+[95% CI −0.029, +0.005], p=0.43 over 235 paired comparisons on three properties — which is
+why it was marked closed, and that number is still right *there*. At **5 rounds/T=0.5** the
+same paired test gives **−8.4 pLDDT [−9.5, −7.2], p=1.8e-35** and **−0.045 pTM [−0.057,
+−0.034], p=1.2e-14**, already present at alpha=0 (−8.3 pLDDT, p=4.8e-06) and so attributable
+to the operator, not the steering. Both are correct: at 30 rounds **both arms sit on the
+floor**, so there is nothing left for the correction to cost. Quote it as a **trade-off at
+matched decoding budget** — the correction buys separation from alpha=0.25 (p=4e-04) where
+naive is null until alpha=5, and pays ~8 pLDDT — never as a free lunch and never as a
+decoder-only cost.
 
-Full record: `docs/steering_history.md` §13; current pipeline:
+**Our masking schedule contradicts the paper Exp B cites** (§19.1). Huang et al. §4.1.1 says
+to mask "10% of the tokens **without replacement**"; `masked_gibbs_generate` drew from all L
+every round, so each position was rewritten ~3x over 30 rounds. Drawing from all L makes the
+loop a Gibbs chain that mixes away from the starting protein — which is what finding 5's
+start-independent fixed point IS, rather than a cost of the prior. `--mask-without-replacement`
+implements the paper's schedule (off by default; existing runs reproduce byte-for-byte).
+**Every Exp B number reported so far used the deviating schedule.**
+
+**On-manifoldness survives re-embedding, attenuated** (§19.3) — do not claim the correction
+fails to reach the output. Final re-embedded sequences, paired: −0.042 diffusion loss,
+p=6.0e-35, significant at all seven alphas, though only ~5% of the activation-space gap
+survives. The alpha=0 drift (+1.15 ΔGRAVY, Leu +5.9pp) is the simpler refutation. Absolute
+diffusion loss remains banned as a quality metric (both arms score below the real-activation
+baseline); only paired within-alpha comparisons, as an operator diagnostic.
+
+**Still open (steering):** Exp A has never been re-run with any of the above; we steer one
+layer / masked positions only where Huang et al. §3.2 steer all layers and all tokens (the
+untested deviation); "not fixable by a better decoder" is unestablished — both points of the
+"two levers, one curve" result used the deviating schedule; Tables 7–9's fixed point is a
+**pTM** number and should be re-expressed in pLDDT too (clean rows are 66.6 naive / 58.5
+corrected, against Zhang et al.'s 0.578 unguided-decoded at 650M); neither operating point
+reaches natural foldability. ESMFold2 folding is a separate stage in its own Python 3.12 venv
+(`submit_fold.sh`) because the project venv has no `esm`.
+
+Full record: `docs/steering_history.md` §13 (and §19 for the 2026-10-14 reopenings); current pipeline:
 `docs/steering_methodology.md`.
 
 ## Local-scale gotchas (learned the hard way — don't regress these)
