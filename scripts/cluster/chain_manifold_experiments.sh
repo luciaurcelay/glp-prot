@@ -56,7 +56,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# The reduced scales (see the warning above).
+# The reduced scales (see the warning above). Passed via --max-heldout, NOT
+# --n-sequences: Exp B ignores --n-sequences and uses every held-out start, which is why
+# the n=2 smoke test silently ran the full 40x2 design (job 47299922).
 N_PROP=15          # held-out starts per direction for the new-property runs
 N_MECH=15          # ... for the mechanism arms on hydrophobicity
 N_CAND=5           # ... for best-of-N, which costs N_BEST times as much per start
@@ -125,7 +127,7 @@ submit "rebuild the thermostability contrast length-matched (+0.37 SD gap fired)
 # Smoke: two sequences, every new flag at once. Not a result -- it exists to crash here
 # rather than in stage 3, because none of these operators has ever run on a GPU.
 submit "SMOKE: all new flags, n=2 (expected to produce nothing usable)" \
-  scripts/cluster/submit_steering.sh B "smoke_${TAG}" "$CONFIG" "0,1" 2 \
+  scripts/cluster/submit_steering.sh B "smoke_${TAG}" "$CONFIG" "0,1" "" --max-heldout 2 \
   --property gravy --mahalanobis --mahalanobis-tau p95 \
   --mahalanobis-filter-tau p99 --select-by glp --n-candidates 2 \
   --candidate-select-by glp "${CKPT_ARGS[@]}" --no-fold
@@ -133,7 +135,7 @@ submit "SMOKE: all new flags, n=2 (expected to produce nothing usable)" \
 # --- Stage 3-6: the two new properties (the actual deliverable) ----------------------
 for prop in thermostability solubility; do
   submit "Exp B on $prop (n=$N_PROP/direction, relative alphas)" \
-    scripts/cluster/submit_steering.sh B "${prop}_${TAG}" "$CONFIG" "$ALPHAS_REL" "$N_PROP" \
+    scripts/cluster/submit_steering.sh B "${prop}_${TAG}" "$CONFIG" "$ALPHAS_REL" "" --max-heldout "$N_PROP" \
     --property "$prop" --alpha-mode relative --mahalanobis \
     --mahalanobis-filter-tau p99 "${CKPT_ARGS[@]}" --no-fold
 done
@@ -151,20 +153,20 @@ done
 # Hydrophobicity because it is the only property with a canonical full-scale run to
 # difference against. One arm per job: two levers in one run cannot be attributed.
 submit "hydro + Mahalanobis trust region (tau=p95)" \
-  scripts/cluster/submit_steering.sh B "hydro_trust_${TAG}" "$CONFIG" "$ALPHAS_REL" "$N_MECH" \
+  scripts/cluster/submit_steering.sh B "hydro_trust_${TAG}" "$CONFIG" "$ALPHAS_REL" "" --max-heldout "$N_MECH" \
   --property gravy --alpha-mode relative --mahalanobis --mahalanobis-tau p95 \
   --mahalanobis-filter-tau p99 "${CKPT_ARGS[@]}" --no-fold
 
 # guided mode takes its own grid: alpha IS the guidance scale there, and --alpha-mode is
 # rejected (the guidance step is direction-normalized, so ||v|| never enters).
 submit "hydro + guided steering, NO correction stage" \
-  scripts/cluster/submit_steering.sh B "hydro_guided_${TAG}" "$CONFIG" "0,1,5,20,40" "$N_MECH" \
+  scripts/cluster/submit_steering.sh B "hydro_guided_${TAG}" "$CONFIG" "0,1,5,20,40" "" --max-heldout "$N_MECH" \
   --property gravy --steer-mode guided --mahalanobis \
   --mahalanobis-filter-tau p99 "${CKPT_ARGS[@]}" --no-fold
 
 for sel in glp random; do
   submit "hydro + per-round selection by $sel" \
-    scripts/cluster/submit_steering.sh B "hydro_sel_${sel}_${TAG}" "$CONFIG" "$ALPHAS_REL" "$N_SELECT" \
+    scripts/cluster/submit_steering.sh B "hydro_sel_${sel}_${TAG}" "$CONFIG" "$ALPHAS_REL" "" --max-heldout "$N_SELECT" \
     --property gravy --alpha-mode relative --select-by "$sel" --mahalanobis \
     --mahalanobis-filter-tau p99 "${CKPT_ARGS[@]}" --no-fold
 done
@@ -174,7 +176,7 @@ done
 # without that arm a `glp` gain is not attributable to the prior.
 for sel in glp mahalanobis random; do
   submit "hydro + best-of-$N_BEST by $sel (n=$N_CAND/direction)" \
-    scripts/cluster/submit_steering.sh B "hydro_bo${N_BEST}_${sel}_${TAG}" "$CONFIG" "$ALPHAS_REL" "$N_CAND" \
+    scripts/cluster/submit_steering.sh B "hydro_bo${N_BEST}_${sel}_${TAG}" "$CONFIG" "$ALPHAS_REL" "" --max-heldout "$N_CAND" \
     --property gravy --alpha-mode relative --n-candidates "$N_BEST" \
     --candidate-select-by "$sel" --mahalanobis \
     --mahalanobis-filter-tau p99 "${CKPT_ARGS[@]}" --no-fold

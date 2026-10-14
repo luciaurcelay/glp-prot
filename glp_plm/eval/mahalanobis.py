@@ -62,6 +62,11 @@ class MahalanobisModel:
         self.n_fit = int(n_fit)
         self.quantiles = dict(quantiles or {})
         self._chol = torch.linalg.cholesky(self.cov)
+        #: (mean, chol) per device. The fit lives on CPU — it is loaded from disk — but the
+        #: trust region is called from inside the generation loop on CUDA activations, so
+        #: `whiten` has to meet its input's device. Cached rather than moved per call
+        #: because it runs once per masked position per round.
+        self._by_device = {self.mean.device: (self.mean, self._chol)}
 
     @property
     def d(self) -> int:
@@ -100,10 +105,22 @@ class MahalanobisModel:
                    n_fit=d["n_fit"], quantiles=d.get("quantiles"))
 
     # ------------------------------------------------------------------ distance
+    def _on(self, device) -> tuple:
+        """(mean, chol) on `device`, cached. See `_by_device`."""
+        if device not in self._by_device:
+            self._by_device[device] = (self.mean.to(device), self._chol.to(device))
+        return self._by_device[device]
+
     def whiten(self, x: torch.Tensor) -> torch.Tensor:
-        """`(..., d) -> (..., d)` whitened residuals; d_M is their Euclidean norm."""
-        flat = x.reshape(-1, self.d).double() - self.mean
-        y = torch.linalg.solve_triangular(self._chol, flat.T, upper=False).T
+        """`(..., d) -> (..., d)` whitened residuals; d_M is their Euclidean norm.
+
+        Follows `x`'s device rather than requiring the caller to move anything: the fit is
+        loaded onto CPU but the trust region runs on CUDA activations inside the
+        generation loop, and a mismatch there is a crash four minutes into a job.
+        """
+        mean, chol = self._on(x.device)
+        flat = x.reshape(-1, self.d).double() - mean
+        y = torch.linalg.solve_triangular(chol, flat.T, upper=False).T
         return y.reshape(x.shape)
 
     def distance(self, x: torch.Tensor) -> torch.Tensor:

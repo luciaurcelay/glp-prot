@@ -1809,6 +1809,13 @@ def main():
                          "best-of-N improves things partly just by drawing N times, and "
                          "without that control a 'glp' gain is not attributable to the "
                          "prior.")
+    ap.add_argument("--max-heldout", type=int, default=None,
+                    help="Exp B only: cap the held-out starts per direction. --n-sequences "
+                         "is IGNORED for Exp B (it uses every held-out sequence), so this is "
+                         "the only way to fit a run into a short QOS. Truncation is safe for "
+                         "the paired design — each effect is differenced against that init's "
+                         "own alpha=0 run, never against the other direction — but it costs "
+                         "power, so a run using it is a pilot.")
     ap.add_argument("--log-round-diagnostics", action="store_true",
                     help="log per-round diffusion loss before/after SDEdit (corrected=True "
                          "rows only) to <out-dir>/round_diagnostics.csv, plus a per-round "
@@ -2086,9 +2093,22 @@ def main():
                          "(it predates bidirectional steering). Rebuild it with "
                          "`--contrast <path> --restart`, or pass --directions up.")
         heldout_sets = {"up": heldout, "down": heldout_high}
-        if args.n_sequences is not None and args.n_sequences != len(heldout):
+        if args.max_heldout:
+            # The ONLY way to shrink an Exp B run: --n-sequences is ignored here by
+            # design. Truncation is safe for the pairing, because every effect is
+            # differenced against that same init's own alpha=0 run, not against the other
+            # direction — the two held-out sets are different proteins and were never
+            # paired with each other. It costs statistical power and nothing else.
+            before = {d: len(s) for d, s in heldout_sets.items()}
+            heldout_sets = {d: s[: args.max_heldout] for d, s in heldout_sets.items()}
+            heldout, heldout_high = heldout_sets["up"], heldout_sets["down"]
+            print(f"[steering] --max-heldout {args.max_heldout}: "
+                  + ", ".join(f"{d} {before[d]}->{len(s)}" for d, s in heldout_sets.items())
+                  + " starts per direction. REDUCED POWER — this is a pilot, do not quote "
+                    "it against a full-n run as the same experiment.")
+        elif args.n_sequences is not None and args.n_sequences != len(heldout):
             print(f"[steering] --n-sequences ignored for experiment B — using all held-out "
-                  "sequences per direction (paired design)")
+                  "sequences per direction (paired design); use --max-heldout to shrink a run")
         args.n_sequences = len(heldout)
         print("[steering] directions=" + ",".join(
             f"{d}(n={len(heldout_sets[d])})" for d in directions))

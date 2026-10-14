@@ -178,3 +178,27 @@ def test_save_load_roundtrip_preserves_distances(tmp_path):
     assert torch.allclose(back.distance(x[:100]), m.distance(x[:100]), atol=1e-10)
     assert back.quantiles == m.quantiles
     assert back.n_fit == m.n_fit
+
+
+# --------------------------------------------------------------------------- #
+#  Device handling
+# --------------------------------------------------------------------------- #
+def test_whiten_follows_the_input_device():
+    """The fit is loaded onto CPU; the trust region runs on CUDA activations inside the
+    generation loop. That mismatch cost a four-minute job (47299922,
+    "Expected all tensors to be on the same device") and no CPU-only test could see it,
+    so this one is explicit about the contract even when it can only check the CPU half."""
+    x, _, _ = _correlated_sample()
+    m = MahalanobisModel.fit(x, shrinkage=0.0)
+    assert m.distance(x[:4]).device == x.device
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA here; the CPU half of the contract is asserted above")
+    xc = x[:4].cuda()
+    d_gpu, d_cpu = m.distance(xc), m.distance(x[:4])
+    assert d_gpu.device.type == "cuda"
+    assert torch.allclose(d_gpu.cpu(), d_cpu, atol=1e-8)
+    # and the trust region, which is what actually crashed
+    base, edited = xc, xc + torch.randn_like(xc)
+    s = m.trust_region_scale(base, edited, float(d_cpu.median()))
+    assert s.device.type == "cuda"
+    assert m.project(base, edited, float(d_cpu.median())).device.type == "cuda"
