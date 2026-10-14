@@ -70,6 +70,21 @@ ALPHAS_REL="0,0.05,0.25,1,2"
 
 RUN_NAME="$(python -c "import yaml; print(yaml.safe_load(open('$CONFIG'))['output_dir'].rstrip('/').split('/')[-1])")"
 
+# The `_steering` config's output_dir is a directory of its OWN, holding no checkpoints:
+# the GLP was trained under `uniref50_500m_4096_d24` (owned by crg562661, group-readable),
+# and every Exp B run on this config has passed these three paths explicitly -- see the
+# launch ledger. Omitting them is not a missing default, it is a crash:
+# `FileNotFoundError: .../uniref50_500m_4096_d24_steering/checkpoints/rep_statistics.pt`
+# (job 47299885, stage 3). Note the asymmetry that hid it: `--mahalanobis` DOES resolve
+# inside the steering dir, because that is where fit_mahalanobis.py wrote it.
+TRAIN_RUN="${TRAIN_RUN:-$GLP_RUNS_ROOT/uniref50_500m_4096_d24}"
+CKPT_ARGS=(--ckpt "$TRAIN_RUN/checkpoints/glp_final.pt"
+           --scaler "$TRAIN_RUN/checkpoints/rep_statistics.pt"
+           --eval-dir "$GLP_DATA_ROOT/uniref50_500m_4096/swissprot/processed")
+for p in "$TRAIN_RUN/checkpoints/glp_final.pt" "$TRAIN_RUN/checkpoints/rep_statistics.pt"; do
+  [ -r "$p" ] || { echo "cannot read $p — set TRAIN_RUN to the run that holds the trained GLP" >&2; exit 1; }
+done
+
 STAGE_DESC=()
 STAGE_CMD=()
 
@@ -113,14 +128,14 @@ submit "SMOKE: all new flags, n=2 (expected to produce nothing usable)" \
   scripts/cluster/submit_steering.sh B "smoke_${TAG}" "$CONFIG" "0,1" 2 \
   --property gravy --mahalanobis --mahalanobis-tau p95 \
   --mahalanobis-filter-tau p99 --select-by glp --n-candidates 2 \
-  --candidate-select-by glp --no-fold
+  --candidate-select-by glp "${CKPT_ARGS[@]}" --no-fold
 
 # --- Stage 3-6: the two new properties (the actual deliverable) ----------------------
 for prop in thermostability solubility; do
   submit "Exp B on $prop (n=$N_PROP/direction, relative alphas)" \
     scripts/cluster/submit_steering.sh B "${prop}_${TAG}" "$CONFIG" "$ALPHAS_REL" "$N_PROP" \
     --property "$prop" --alpha-mode relative --mahalanobis \
-    --mahalanobis-filter-tau p99 --no-fold
+    --mahalanobis-filter-tau p99 "${CKPT_ARGS[@]}" --no-fold
 done
 for prop in thermostability solubility; do
   leaf="$(python -c "from glp_plm.eval.steering_properties import PROPERTIES; print(PROPERTIES['$prop'].leaf)")"
@@ -138,20 +153,20 @@ done
 submit "hydro + Mahalanobis trust region (tau=p95)" \
   scripts/cluster/submit_steering.sh B "hydro_trust_${TAG}" "$CONFIG" "$ALPHAS_REL" "$N_MECH" \
   --property gravy --alpha-mode relative --mahalanobis --mahalanobis-tau p95 \
-  --mahalanobis-filter-tau p99 --no-fold
+  --mahalanobis-filter-tau p99 "${CKPT_ARGS[@]}" --no-fold
 
 # guided mode takes its own grid: alpha IS the guidance scale there, and --alpha-mode is
 # rejected (the guidance step is direction-normalized, so ||v|| never enters).
 submit "hydro + guided steering, NO correction stage" \
   scripts/cluster/submit_steering.sh B "hydro_guided_${TAG}" "$CONFIG" "0,1,5,20,40" "$N_MECH" \
   --property gravy --steer-mode guided --mahalanobis \
-  --mahalanobis-filter-tau p99 --no-fold
+  --mahalanobis-filter-tau p99 "${CKPT_ARGS[@]}" --no-fold
 
 for sel in glp random; do
   submit "hydro + per-round selection by $sel" \
     scripts/cluster/submit_steering.sh B "hydro_sel_${sel}_${TAG}" "$CONFIG" "$ALPHAS_REL" "$N_SELECT" \
     --property gravy --alpha-mode relative --select-by "$sel" --mahalanobis \
-    --mahalanobis-filter-tau p99 --no-fold
+    --mahalanobis-filter-tau p99 "${CKPT_ARGS[@]}" --no-fold
 done
 
 # --- Stage 11-13: best-of-N (the expensive one) --------------------------------------
@@ -162,7 +177,7 @@ for sel in glp mahalanobis random; do
     scripts/cluster/submit_steering.sh B "hydro_bo${N_BEST}_${sel}_${TAG}" "$CONFIG" "$ALPHAS_REL" "$N_CAND" \
     --property gravy --alpha-mode relative --n-candidates "$N_BEST" \
     --candidate-select-by "$sel" --mahalanobis \
-    --mahalanobis-filter-tau p99 --no-fold
+    --mahalanobis-filter-tau p99 "${CKPT_ARGS[@]}" --no-fold
 done
 
 # --------------------------------------------------------------------------------------
