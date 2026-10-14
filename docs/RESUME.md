@@ -13,6 +13,35 @@ siempre).
 
 ---
 
+## 0. Lo más importante que se sabe ahora: las etapas funcionan, el relevo no
+
+**La etapa 3 (el smoke test) completó su trabajo end-to-end** — job 47300056, log en
+`chain_logs/stage3-47300056.log`, terminando en `[steering] done.`. Todo lo nuevo
+funcionó sobre GPU por primera vez:
+
+- región de confianza de Mahalanobis aplicada (τ=29.34) dentro del bucle;
+- `--max-heldout 2` efectivo (40→2 por dirección);
+- las 16 generaciones hechas, `round_selection.csv` y `candidates.csv` escritos;
+- el filtro **registrando** sin descartar: `mahalanobis filter tau=43.111: 16/16 pass (100.0%)`;
+- el análisis completo, incluido el drift a α=0 — corrected **+0.799** vs naive **+0.095**
+  (n=2), que es la dirección y el orden de magnitud del +1.15 ΔGRAVY ya conocido.
+
+**Pero el job se marcó FAILED de todas formas**, y `chain_step.sh` no llegó a imprimir su
+`[chain] ===== stage 3 finished rc=… =====` ni a encolar la etapa 4. Es decir: **el fallo
+está en el wrapper de la cadena, después de que la etapa termine bien, y sigue sin
+diagnosticar.** Hipótesis viva: el trap de EXIT del script de etapa mueve el `.out/.err`
+del job de la cadena mientras SLURM lo tiene abierto, y el epílogo del job falla al
+cerrarlo. Confirmado que el trap sí mueve esos ficheros; no confirmado que sea la causa.
+
+**Consecuencia práctica: lanza las etapas una a una.** El trabajo se hace; lo único que no
+ocurre es el relevo automático.
+
+```bash
+sbatch scripts/cluster/chain_step.sh 4     # y así sucesivamente
+```
+
+---
+
 ## 1. Lo primero al volver: desbloquear la cadena
 
 ```bash
@@ -44,8 +73,8 @@ rastro de la causa. Qué se sabe:
 | 0 | ajuste de Mahalanobis | ✅ `mahalanobis.pt`, p99/p50 = 3.01, p95 = 29.34 |
 | 1 | contrastes de termoestabilidad + solubilidad | ✅ ambos en disco, separación +2.48 / +2.50 pool SD |
 | 2 | rebuild de termoestabilidad length-matched | ✅ gap +0.37 → **−0.10** pool SD, separación +2.39, ‖v‖=3.70 |
-| 3 | **SMOKE: todos los flags nuevos, n=2** | ⬜ **aquí** — primer código de los ítems 3/4/5 que toca una GPU |
-| 4–5 | Exp B termoestabilidad / solubilidad, n=15/dirección | ⬜ |
+| 3 | SMOKE: todos los flags nuevos | ✅ trabajo completo (job 47300056); el job se marcó FAILED por el wrapper, ver §0 |
+| 4–5 | Exp B termoestabilidad / solubilidad, `--max-heldout 15` | ⬜ **aquí** |
 | 6–7 | folding de ambos | ⬜ |
 | 8 | región de confianza Mahalanobis (τ=p95) | ⬜ |
 | 9 | **guided, sin etapa de corrección** | ⬜ el de mayor valor para el paper |
