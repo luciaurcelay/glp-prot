@@ -42,8 +42,31 @@ case "$N_STAGES" in
 esac
 
 echo "[chain] ===== stage $STEP/$((N_STAGES - 1)) starting (job ${SLURM_JOB_ID:-?}) ====="
-bash "$DRIVER" --exec "$STEP"
-echo "[chain] ===== stage $STEP finished ====="
+
+# Each stage gets its OWN log, for two reasons. (a) The stage scripts were written to BE
+# the job: each sources env_mn5.sh, which installs an EXIT trap that moves
+# `$SLURM_JOB_NAME-$SLURM_JOB_ID.{out,err}` into the run's launches/ dir. Run inline, that
+# trap relocates THIS chain job's own log while the chain is still writing to it, which is
+# how stage 2 ended up with its work done and no trace of what happened after. (b) A
+# per-stage file means a failure is attributable to a stage without reading one interleaved
+# log. (c) `set -e` is lifted around the call so the status is REPORTED rather than
+# aborting the script silently -- the previous version made a non-zero exit indistinguishable
+# from a crash in the chain logic itself.
+STAGE_LOG="${GLP_RUNS_ROOT:-.}/chain_logs/stage${STEP}-${SLURM_JOB_ID:-local}.log"
+mkdir -p "$(dirname "$STAGE_LOG")"
+echo "[chain] stage log -> $STAGE_LOG"
+
+set +e
+bash "$DRIVER" --exec "$STEP" > >(tee -a "$STAGE_LOG") 2> >(tee -a "$STAGE_LOG" >&2)
+rc=$?
+set -e
+
+echo "[chain] ===== stage $STEP finished rc=$rc ====="
+if [ "$rc" -ne 0 ]; then
+  echo "[chain] stage $STEP FAILED (rc=$rc); queueing nothing. Inspect $STAGE_LOG, then" >&2
+  echo "[chain] resume with: sbatch scripts/cluster/chain_step.sh $STEP" >&2
+  exit "$rc"
+fi
 
 NEXT=$((STEP + 1))
 if [ "$NEXT" -lt "$N_STAGES" ]; then
