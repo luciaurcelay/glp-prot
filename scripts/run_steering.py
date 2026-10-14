@@ -66,9 +66,10 @@ from glp_plm.config import load_config
 from glp_plm.data import swissprot_labels as sl
 from glp_plm.data.activation_extractor import ActivationExtractor
 from glp_plm.diffusion import flow_matching as fm
-from glp_plm.diffusion.sampler import sample_on_manifold
+from glp_plm.diffusion.sampler import sample_on_manifold, sample_on_manifold_guided
 from glp_plm.diffusion.scaler import Scaler
 from glp_plm.eval import baselines as bl
+from glp_plm.eval.mahalanobis import MahalanobisModel
 from glp_plm.eval import probing_1d as pr
 from glp_plm.eval import probing_f1 as pf
 from glp_plm.eval.probing_1d import balanced_indices
@@ -271,6 +272,106 @@ def glp_correct(model, scaler: Scaler, acts_raw: torch.Tensor, t_start: float = 
     z0 = scaler.standardize(acts_raw.float().to(device))
     z_clean = sample_on_manifold(model, z0, num_steps=num_steps, t_start=t_start, generator=generator)
     return scaler.destandardize(z_clean).cpu()
+
+
+def glp_guide(model, scaler: Scaler, acts_raw: torch.Tensor, v: torch.Tensor,
+              guidance_scale: float, t_start: float = 0.7, num_steps: int = 20,
+              device: str = "cpu", generator: Optional[torch.Generator] = None
+              ) -> torch.Tensor:
+    """On-manifold steering with NO separate correction: the GLP does both jobs at once.
+
+    `--steer-mode guided`'s operator. Where the default mode clamps the activation off the
+    manifold and then runs `glp_correct` to repair it, this runs ONE guided reverse
+    integration in which the push along `v` is applied at every Euler step. There is no
+    edit for a correction to undo, so the arm has no `glp_correct` call in it at all and
+    the clamp is the identity.
+
+    `guidance_scale` carries the sign: negative steers the property down. It replaces
+    alpha, and is NOT in alpha's units — alpha is a multiple of 1/||v||, this is a
+    fraction of the state's norm per unit time (see `sample_on_manifold_guided`), which is
+    why it is directly comparable across properties where raw alpha is not.
+    """
+    z0 = scaler.standardize(acts_raw.detach().float().to(device))
+    vd = v.to(device).float()
+
+    def target_fn(z, t):
+        # the contrast vector lives in RAW activation units, so de-standardize before
+        # projecting — otherwise the target is the projection onto a rescaled direction,
+        # silently reweighting dimensions by their activation variance
+        return (scaler.destandardize(z) * vd).sum(dim=-1)
+
+    z = sample_on_manifold_guided(model, z0, target_fn, num_steps=num_steps,
+                                  t_start=t_start, guidance_scale=guidance_scale,
+                                  generator=generator)
+    return scaler.destandardize(z).detach().cpu()
+
+
+def make_sequence_scorer(kind: str, *, model=None, scaler=None, maha=None, extractor=None,
+                         device: str = "cpu", n_repeats: int = 1,
+                         generator: Optional[torch.Generator] = None):
+    """`kind -> f(seq) -> float`, HIGHER IS BETTER, so every caller can plainly argmax.
+
+    The scorers that rank a finished sequence by how typical its own activations are:
+
+    - `glp`: negated per-sample diffusion loss of the re-embedded sequence. The expensive
+      reference.
+    - `mahalanobis`: negated mean Mahalanobis distance of the same activations. The cheap
+      one (Zhang et al. App. F price the GLP at ~90x this).
+    - `random`: an actual random draw. This is not a joke option, it is the control that
+      makes best-of-N interpretable: taking the best of N candidates improves the result
+      partly just by having drawn N times, and without this arm a `glp` best-of-N gain
+      cannot be separated from that. Any best-of-N result reported without it is
+      uninterpretable.
+    - `last`: constant, i.e. keep whatever came last — the no-selection baseline.
+
+    Both activation-based scorers RE-EMBED the finished discrete sequence rather than
+    reading the internal steered activation, so what they score is what the decoder
+    actually produced. `diffusion_loss` is used here only for ranking candidates against
+    each other at fixed alpha; its absolute value stays banned as a quality metric
+    (CLAUDE.md, docs/steering_history.md §19.3 — both arms score below the
+    real-activation baseline).
+    """
+    if kind == "last":
+        return lambda seq: 0.0
+    if kind == "random":
+        return lambda seq: float(torch.rand((), generator=generator))
+    if kind == "glp":
+        if model is None or scaler is None or extractor is None:
+            raise ValueError("the glp scorer needs model, scaler and extractor")
+
+        def glp_score(seq: str) -> float:
+            acts = torch.from_numpy(extractor.extract_single(seq)).float()
+            return -float(diffusion_loss(model, scaler, acts, n_repeats=n_repeats,
+                                         device=device, generator=generator).mean())
+        return glp_score
+    if kind == "mahalanobis":
+        if maha is None or extractor is None:
+            raise ValueError("the mahalanobis scorer needs --mahalanobis and an extractor")
+
+        def maha_score(seq: str) -> float:
+            acts = torch.from_numpy(extractor.extract_single(seq)).float()
+            return -float(maha.distance(acts).mean())
+        return maha_score
+    raise ValueError(f"unknown scorer {kind!r}")
+
+
+def select_best_candidate(generate_once: Callable[[], str], n_candidates: int,
+                          scorer: Callable[[str], float]
+                          ) -> Tuple[str, List[Tuple[str, float]]]:
+    """Generate `n_candidates` sequences and return the highest-scoring one, plus all of
+    them with their scores so the spread is recordable rather than thrown away.
+
+    Keeping the losers' scores is what lets a later analysis check whether selection
+    actually had anything to choose between — a best-of-N whose candidates all score the
+    same is a no-op dressed up as a method, and it looks identical to a working one if
+    only the winner is written down.
+    """
+    cands = []
+    for _ in range(max(1, n_candidates)):
+        seq = generate_once()
+        cands.append((seq, scorer(seq)))
+    best = max(cands, key=lambda t: t[1])[0]
+    return best, cands
 
 
 # --------------------------------------------------------------------------- #
@@ -918,6 +1019,37 @@ def property_columns(init_seq: Optional[str], final_seq: str) -> Dict[str, float
 #: Column names `property_columns` produces, in CSV order.
 PROPERTY_COLUMNS: List[str] = [
     name for k in SCORE_ALL_KEYS for name in (f"{k}_init", f"{k}_final", f"delta_{k}")]
+
+
+def maha_columns(maha, acts_raw: torch.Tensor, tau: Optional[float]) -> Dict[str, Any]:
+    """d_M of a finished generation's own re-embedded activations, and whether it passes.
+
+    `mahalanobis_pass` is RECORDED, not applied: the pass rate is an outcome, exactly as
+    `pass_rate_*` is for the degeneracy gate. CLAUDE.md finding 4 is the reason — a
+    pLDDT>=70 cut took a set from 8% to 38% junk, and because the arms survive any filter
+    at different rates, filtering and then comparing arms is survivor-biased. Dropping is
+    opt-in via --mahalanobis-reject and is almost never what you want.
+
+    Mean over residues, with max alongside: the mean is what the filter thresholds, but a
+    single catastrophically atypical position is invisible in a length-diluted mean, and
+    that is the shape an off-manifold edit leaves behind.
+    """
+    if maha is None:
+        return {}
+    d = maha.distance(acts_raw.float())
+    mean_d, max_d = float(d.mean()), float(d.max())
+    return {"mahalanobis_mean": mean_d, "mahalanobis_max": max_d,
+            "mahalanobis_pass": (None if tau is None else mean_d <= tau)}
+
+
+#: Column names `maha_columns` produces (empty dict when --mahalanobis is absent, so the
+#: header must carry them only then — see the fieldnames assembly in `main`).
+MAHA_COLUMNS: List[str] = ["mahalanobis_mean", "mahalanobis_max", "mahalanobis_pass"]
+
+#: Best-of-N bookkeeping columns (`--n-candidates` > 1 only).
+CANDIDATE_COLUMNS: List[str] = ["n_candidates", "candidate_select_by",
+                                "candidate_score_best", "candidate_score_mean",
+                                "candidate_score_sd"]
 
 
 def target_signal(method: str, acts_raw: torch.Tensor, device: str, sae=None, feat_idxs=None,
@@ -1619,6 +1751,62 @@ def main():
                          "(~2s/generation for Exp B), so raise it before drawing a conclusion: "
                          "at n=8 the cells' sem on drift is +-0.14..0.30 GRAVY.")
     ap.add_argument("--sde-steps", type=int, default=20)
+
+    # --- on-manifold steering without a correction stage (Exp B) -------------------
+    ap.add_argument("--steer-mode", choices=["clamp", "guided"], default="clamp",
+                    help="clamp (default, every run so far): edit the activation off the "
+                         "manifold, then glp_correct repairs it. guided: ONE guided reverse "
+                         "integration in which the push enters at every Euler step, so "
+                         "there is no edit to repair and no correction stage at all "
+                         "(--guidance-scale replaces alpha; the clamp becomes the "
+                         "identity). The two are different operators, not a tuning knob.")
+    ap.add_argument("--guidance-scale", type=float, default=20.0,
+                    help="--steer-mode guided only: push strength, as a fraction of the "
+                         "state's norm per unit time. NOT in alpha's units (alpha is a "
+                         "multiple of 1/||v||). Sign is taken from the direction, so pass "
+                         "a positive value. Default 20.0 is the value the adhoc guided "
+                         "pilots used and is UNVALIDATED as an operating point — sweep it.")
+
+    # --- Mahalanobis: the cheap on-manifold reference -------------------------------
+    ap.add_argument("--mahalanobis", help="path to mahalanobis.pt from "
+                                          "scripts/fit_mahalanobis.py. Given alone it only "
+                                          "RECORDS d_M per generation; the two flags below "
+                                          "are what make it act.")
+    ap.add_argument("--mahalanobis-tau", default=None,
+                    help="in-loop trust region: shrink each steering edit until the edited "
+                         "activation sits at this distance. A quantile name calibrated by "
+                         "the fit ('p95', 'p99') or an absolute distance. Off by default.")
+    ap.add_argument("--mahalanobis-filter-tau", default=None,
+                    help="final filter threshold, same format. By default this only marks "
+                         "rows (mahalanobis_pass) so the pass rate is an OUTCOME; add "
+                         "--mahalanobis-reject to actually drop them.")
+    ap.add_argument("--mahalanobis-reject", action="store_true",
+                    help="drop generations outside --mahalanobis-filter-tau instead of "
+                         "marking them. Read finding 4 in CLAUDE.md before using this: the "
+                         "pLDDT>=70 cut took a set from 8%% to 38%% junk, and the arms "
+                         "survive any filter at different rates, so filtering and then "
+                         "comparing arms is survivor-biased. Marking is almost always what "
+                         "you want.")
+
+    # --- selection: use the prior to CHOOSE rather than to correct -------------------
+    ap.add_argument("--select-by", choices=["last", "glp", "mahalanobis", "random"],
+                    default="last",
+                    help="per-round selection inside the decoding loop: return the "
+                         "best-scoring round instead of the last one. 'last' (default) is "
+                         "every run so far. Attacks the decoder's start-independent fixed "
+                         "point (CLAUDE.md finding 5) directly, since a mid-chain round is "
+                         "closer to the starting protein than the chain's stationary "
+                         "distribution.")
+    ap.add_argument("--n-candidates", type=int, default=1,
+                    help="best-of-N: generate this many sequences per (init, alpha, arm) "
+                         "and keep the best by --candidate-select-by. 1 (default) disables "
+                         "it. Costs N times the generation budget.")
+    ap.add_argument("--candidate-select-by", choices=["glp", "mahalanobis", "random"],
+                    default="glp",
+                    help="scorer for --n-candidates. ALWAYS run the 'random' arm too: "
+                         "best-of-N improves things partly just by drawing N times, and "
+                         "without that control a 'glp' gain is not attributable to the "
+                         "prior.")
     ap.add_argument("--log-round-diagnostics", action="store_true",
                     help="log per-round diffusion loss before/after SDEdit (corrected=True "
                          "rows only) to <out-dir>/round_diagnostics.csv, plus a per-round "
@@ -1717,6 +1905,32 @@ def main():
     model = GLPDenoiser(cfg.model).to(device).eval()
     model.load_state_dict(torch.load(args.ckpt or ckpt_dir / "glp_final.pt", map_location=device))
 
+    # --- the cheap on-manifold reference, if asked for ----------------------------
+    maha = tau_loop = tau_filter = None
+    needs_maha = (args.mahalanobis_tau or args.mahalanobis_filter_tau
+                  or args.select_by == "mahalanobis"
+                  or (args.n_candidates > 1 and args.candidate_select_by == "mahalanobis"))
+    if args.mahalanobis:
+        maha = MahalanobisModel.load(args.mahalanobis)
+        if maha.d != cfg.model.activation_dim:
+            raise SystemExit(
+                f"{args.mahalanobis} was fitted at d={maha.d} but this config's activations "
+                f"are d={cfg.model.activation_dim} — it is a fit of a different model's "
+                "activation distribution, and d_M computed against it is meaningless")
+        tau_loop = maha.resolve_tau(args.mahalanobis_tau) if args.mahalanobis_tau else None
+        tau_filter = (maha.resolve_tau(args.mahalanobis_filter_tau)
+                      if args.mahalanobis_filter_tau else None)
+        print(f"[mahalanobis] loaded {args.mahalanobis} (d={maha.d}, n_fit={maha.n_fit:,}); "
+              f"trust-region tau={tau_loop}, filter tau={tau_filter}, "
+              f"reject={args.mahalanobis_reject}")
+    elif needs_maha:
+        raise SystemExit("--mahalanobis-tau/--mahalanobis-filter-tau/--select-by mahalanobis "
+                         "need --mahalanobis <mahalanobis.pt> (scripts/fit_mahalanobis.py)")
+
+    if args.steer_mode == "guided" and is_a:
+        raise SystemExit("--steer-mode guided is Exp B only (it steers along the "
+                         "diff-of-means vector; Exp A clamps SAE features)")
+
     sae = feat_idxs = diffmean_vec = heldout = None
     if is_a:
         from interplm.sae.inference import load_sae_from_hf
@@ -1787,7 +2001,24 @@ def main():
         # Only diffmean_clamp is affected: the projection columns are cosine similarities,
         # which are scale-invariant.
         alpha_scale = 1.0
-        if args.alpha_mode == "relative":
+        if args.steer_mode == "guided":
+            # In guided mode alpha IS the guidance scale, so one job sweeps the grid
+            # exactly as the clamp arm does and alpha=0 stays the untouched control.
+            # --alpha-mode is inert here and must not be accepted: the guidance step is
+            # direction-normalized, so ||v|| never enters and rescaling the vector changes
+            # nothing — a run labelled `relative` would look comparable to a relative-mode
+            # clamp run while being a different quantity entirely.
+            if args.alpha_mode != "raw":
+                ap.error("--steer-mode guided ignores --alpha-mode (the guidance step is "
+                         "direction-normalized, so ||v|| does not enter). Drop it; the "
+                         "guidance scale is already in property-independent units.")
+            if not args.alphas:
+                gs = args.guidance_scale
+                args.alphas = ",".join(f"{gs * m:g}" for m in (0.0, 0.05, 0.25, 1.0, 2.0))
+                print(f"[steering] steer-mode=guided: alpha IS the guidance scale; "
+                      f"defaulting --alphas to {args.alphas} around --guidance-scale={gs:g} "
+                      "(UNVALIDATED operating point — sweep it)")
+        elif args.alpha_mode == "relative":
             mean_act_norm = gd.get("mean_act_norm")
             if not mean_act_norm or not np.isfinite(mean_act_norm):
                 ap.error(f"--alpha-mode relative needs `mean_act_norm` in {contrast_path}, "
@@ -2126,7 +2357,13 @@ def main():
                            "diffusion_loss", "max_homopolymer_run", "unique_aa_count",
                            "composition_distance",
                            "target_projection_mean", "target_projection_max",
-                           "plddt", "ptm", "direction", "sequence"])
+                           "plddt", "ptm", "direction"]
+                          # only when the run actually produces them: an all-None column
+                          # in every past run's schema would trip the append guard below
+                          # for no reason
+                          + (MAHA_COLUMNS if maha is not None else [])
+                          + (CANDIDATE_COLUMNS if args.n_candidates > 1 else [])
+                          + ["sequence"])
 
         mode = "a" if existing else "w"
         if existing and set(existing[0].keys()) != set(fieldnames):
@@ -2180,6 +2417,33 @@ def main():
             if rl_mode == "w":
                 roundlog_writer.writeheader()
 
+        # Per-round selection scores: written whenever --select-by is active, not gated on
+        # --log-round-diagnostics, because this IS the record of what selection chose. Its
+        # spread across rounds is the only way to tell "the prior picked a better round"
+        # from "every round scored the same and selection was a no-op".
+        roundsel_path = out_dir / "round_selection.csv"
+        roundsel_file = roundsel_writer = None
+        if not is_a and args.select_by != "last":
+            rs_mode = "a" if roundsel_path.exists() and not args.restart else "w"
+            roundsel_file = open(roundsel_path, rs_mode, newline="")
+            roundsel_writer = csv.DictWriter(
+                roundsel_file, fieldnames=["sample_id", "alpha", "corrected", "round",
+                                           "select_by", "score"])
+            if rs_mode == "w":
+                roundsel_writer.writeheader()
+
+        # Best-of-N: every candidate, not only the winner (see select_best_candidate).
+        cand_path = out_dir / "candidates.csv"
+        cand_file = cand_writer = None
+        if args.n_candidates > 1:
+            c_mode = "a" if cand_path.exists() and not args.restart else "w"
+            cand_file = open(cand_path, c_mode, newline="")
+            cand_writer = csv.DictWriter(
+                cand_file, fieldnames=["sample_id", "alpha", "corrected", "candidate",
+                                       "select_by", "score", "chosen", "sequence"])
+            if c_mode == "w":
+                cand_writer.writeheader()
+
         with open(csv_path, mode, newline="") as fcsv:
             w = csv.DictWriter(fcsv, fieldnames=fieldnames)
             if mode == "w":
@@ -2211,14 +2475,45 @@ def main():
                             # alpha=0 down arm a clean read on the correction's own drift
                             # from a HIGH-GRAVY start (a fixed hydrophobic bias would still
                             # push up there; mean-reversion would push down).
-                            steer_fn = make_steer_fn(method, sign * alpha, sae=sae,
-                                                     feat_idxs=feat_idxs, v=diffmean_vec,
-                                                     intervention=args.sae_intervention,
-                                                     b=b_for(alpha) if is_a else 0.0)
+                            if args.steer_mode == "guided":
+                                # the push happens inside the integration, so the clamp is
+                                # the identity and `glp_correct` never runs: there is no
+                                # off-manifold edit for it to repair. alpha survives only
+                                # as the on/off and sign switch, so the alpha=0 arm is
+                                # still the untouched control it is everywhere else.
+                                steer_fn = lambda x: x
+                            else:
+                                # sign flips the diff-of-means vector for the down
+                                # direction; alpha=0 is identity either way.
+                                steer_fn = make_steer_fn(method, sign * alpha, sae=sae,
+                                                         feat_idxs=feat_idxs, v=diffmean_vec,
+                                                         intervention=args.sae_intervention,
+                                                         b=b_for(alpha) if is_a else 0.0)
 
-                            def correct_fn(a, _corrected=corrected, _g=g_dev):
+                            if maha is not None and tau_loop is not None:
+                                # Trust region on the EDIT, not on the activation: it takes
+                                # the unedited and edited endpoints, so it constrains how
+                                # far steering may move this activation without knowing
+                                # which steering method produced it, and leaves an
+                                # already-atypical start untouched rather than pulling it
+                                # toward the mean (that would be a second intervention).
+                                def steer_fn(a, _inner=steer_fn, _tau=tau_loop):
+                                    return maha.project(a, _inner(a), _tau).to(a.dtype)
+
+                            def correct_fn(a, _corrected=corrected, _g=g_dev, _alpha=alpha,
+                                           _sign=sign):
                                 if not _corrected:
                                     return a
+                                if args.steer_mode == "guided":
+                                    # alpha IS the guidance scale here (see the grid default
+                                    # in main); sign flips it for the down direction, and
+                                    # alpha=0 leaves sample_on_manifold_guided reproducing
+                                    # plain SDEdit bit for bit — the control arm.
+                                    return glp_guide(model, scaler, a, diffmean_vec,
+                                                     _sign * _alpha,
+                                                     t_start=args.t_start,
+                                                     num_steps=args.sde_steps, device=device,
+                                                     generator=_g)
                                 return glp_correct(model, scaler, a, t_start=args.t_start,
                                                   num_steps=args.sde_steps, device=device, generator=_g)
 
@@ -2266,21 +2561,44 @@ def main():
                                         "prop_current": prop.score(cur_seq)})
                                     roundlog_file.flush()
 
-                            if args.decoder == "beam":
-                                # beam search shares steer_fn/correct_fn (steering + GLP enter
-                                # through the PLL matrix A) but is Exp B only; select_fn/log_fn
-                                # are threaded so Exp A's z_k-selection and the round-property
-                                # log keep working, though Exp B uses neither.
-                                seq = steered_beam_search_generate(
-                                    steerer, init_tokens, steer_fn, correct_fn,
-                                    beam_width=args.beam_width, n_edits=args.n_edits,
-                                    temperature=args.beam_temperature, generator=g, device=device,
-                                    select_fn=select_fn, log_fn=log_fn)
-                            else:
-                                seq = masked_gibbs_generate(
+                            # Exp B per-round selection (--select-by): return the round the
+                            # prior likes best instead of the last one. Exp A's own
+                            # z_k-argmax selection takes precedence — it is a different
+                            # criterion (the steered feature's activation), and silently
+                            # replacing it would change what Exp A measures.
+                            if select_fn is None and not is_a and args.select_by != "last":
+                                _round_scorer = make_sequence_scorer(
+                                    args.select_by, model=model, scaler=scaler, maha=maha,
+                                    extractor=extractor, device=device,
+                                    n_repeats=args.diag_n_repeats, generator=g_dev)
+
+                                def select_fn(round_idx, cur_seq, _s=_round_scorer,
+                                              _sample_id=sample_id, _alpha=alpha,
+                                              _corrected=corrected):
+                                    sc = _s(cur_seq)
+                                    if roundsel_writer is not None:
+                                        roundsel_writer.writerow({
+                                            "sample_id": _sample_id, "alpha": _alpha,
+                                            "corrected": _corrected, "round": round_idx,
+                                            "select_by": args.select_by, "score": sc})
+                                        roundsel_file.flush()
+                                    return sc
+
+                            def generate_once(_sel=select_fn):
+                                if args.decoder == "beam":
+                                    # beam search shares steer_fn/correct_fn (steering + GLP enter
+                                    # through the PLL matrix A) but is Exp B only; select_fn/log_fn
+                                    # are threaded so Exp A's z_k-selection and the round-property
+                                    # log keep working, though Exp B uses neither.
+                                    return steered_beam_search_generate(
+                                        steerer, init_tokens, steer_fn, correct_fn,
+                                        beam_width=args.beam_width, n_edits=args.n_edits,
+                                        temperature=args.beam_temperature, generator=g, device=device,
+                                        select_fn=_sel, log_fn=log_fn)
+                                return masked_gibbs_generate(
                                     steerer, init_tokens, steer_fn, correct_fn, args.mask_fraction,
                                     args.n_rounds, args.stabilize_tol, args.sample_mode,
-                                    args.temperature, g, device, diag_fn=diag_fn, select_fn=select_fn,
+                                    args.temperature, g, device, diag_fn=diag_fn, select_fn=_sel,
                                     log_fn=log_fn, selection=args.mask_selection,
                                     n_mutations=args.n_mutations,
                                     no_revisit=args.mask_without_replacement,
@@ -2292,6 +2610,37 @@ def main():
                                     # is irrelevant here and only the sign matters. Inert for
                                     # random/confidence (they ignore score_vec).
                                     score_vec=None if is_a else sign * diffmean_vec)
+
+                            if args.n_candidates > 1:
+                                cand_scorer = make_sequence_scorer(
+                                    args.candidate_select_by, model=model, scaler=scaler,
+                                    maha=maha, extractor=extractor, device=device,
+                                    n_repeats=args.n_repeats, generator=g_dev)
+                                seq, candidates = select_best_candidate(
+                                    generate_once, args.n_candidates, cand_scorer)
+                                cand_scores = [s for _, s in candidates]
+                                # the losers' scores, not just the winner's: a best-of-N whose
+                                # candidates all score alike is a no-op that looks identical to
+                                # a working method if only the winner is written down
+                                cand_cols = {
+                                    "n_candidates": args.n_candidates,
+                                    "candidate_select_by": args.candidate_select_by,
+                                    "candidate_score_best": max(cand_scores),
+                                    "candidate_score_mean": float(np.mean(cand_scores)),
+                                    "candidate_score_sd": float(np.std(cand_scores, ddof=1))
+                                                          if len(cand_scores) > 1 else 0.0}
+                                if cand_writer is not None:
+                                    for ci, (cseq, cscore) in enumerate(candidates):
+                                        cand_writer.writerow({
+                                            "sample_id": sample_id, "alpha": alpha,
+                                            "corrected": corrected, "candidate": ci,
+                                            "select_by": args.candidate_select_by,
+                                            "score": cscore, "chosen": cseq == seq,
+                                            "sequence": cseq})
+                                    cand_file.flush()
+                            else:
+                                seq = generate_once()
+                                cand_cols = {}
 
                             pppl = pseudo_perplexity(steerer, seq, device, batch_size=args.pppl_batch_size)
                             acts_final = torch.from_numpy(extractor.extract_single(seq)).float()
@@ -2362,6 +2711,8 @@ def main():
                                       "composition_distance": composition_distance(seq),
                                       "target_projection_mean": proj_mean, "target_projection_max": proj_max,
                                       "plddt": plddt, "ptm": ptm, "direction": direction,
+                                      **maha_columns(maha, acts_final, tau_filter),
+                                      **cand_cols,
                                       "sequence": seq}
                                 concept_score = delta_prop
                                 fold_str = (f" plddt={plddt:.1f} ptm={ptm:.3f}"
@@ -2387,6 +2738,29 @@ def main():
         if roundlog_file is not None:
             roundlog_file.close()
             print(f"[steering] wrote {roundlog_path}")
+        if roundsel_file is not None:
+            roundsel_file.close()
+            print(f"[steering] wrote {roundsel_path}")
+        if cand_file is not None:
+            cand_file.close()
+            print(f"[steering] wrote {cand_path}")
+
+        if maha is not None and tau_filter is not None:
+            # The pass RATE is the result; dropping is opt-in and warned about, because the
+            # arms survive any filter at different rates (CLAUDE.md finding 4).
+            passed = [r for r in rows_for_analysis
+                      if r.get("mahalanobis_pass") is not False]
+            rate = len(passed) / max(len(rows_for_analysis), 1)
+            print(f"[steering] mahalanobis filter tau={tau_filter:.3f}: "
+                  f"{len(passed)}/{len(rows_for_analysis)} pass ({rate:.1%})")
+            run.log_summary(mahalanobis_tau_filter=float(tau_filter),
+                            mahalanobis_pass_rate=rate,
+                            mahalanobis_rejected=bool(args.mahalanobis_reject))
+            if args.mahalanobis_reject:
+                print("[steering] WARNING: --mahalanobis-reject is DROPPING the failures. "
+                      "Comparing arms after this is survivor-biased — the arms do not fail "
+                      "at the same rate. Report the pass rate as an outcome instead.")
+                rows_for_analysis = passed
 
         n_before_filter = len(rows_for_analysis)
         degenerate_rows = [r for r in rows_for_analysis if is_degenerate_sequence(r)]
