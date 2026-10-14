@@ -39,13 +39,16 @@ source scripts/cluster/env_mn5.sh
 
 CONFIG="${CONFIG:-configs/configs_lucia/esm8m_500m_4096_d24.yaml}"
 TAG="${TAG:-mf1}"
-DRY_RUN=0
+MODE="start"       # start | dry-run | count | exec
+EXEC_STEP=""
 FROM=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --dry-run) DRY_RUN=1; shift ;;
-    --from) FROM="$2"; shift 2 ;;
+    --dry-run) MODE="dry-run"; shift ;;
+    --count)   MODE="count"; shift ;;
+    --exec)    MODE="exec"; EXEC_STEP="$2"; shift 2 ;;
+    --from)    FROM="$2"; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -64,34 +67,20 @@ ALPHAS_REL="0,0.05,0.25,1,2"
 
 RUN_NAME="$(python -c "import yaml; print(yaml.safe_load(open('$CONFIG'))['output_dir'].rstrip('/').split('/')[-1])")"
 
-prev_jid=""
-stage=0
+STAGE_DESC=()
+STAGE_CMD=()
 
-# submit <description> <script> [args...]
+# submit <description> <script> [args...] -- declares a stage; nothing runs here.
+# Stages are RUN INLINE by chain_step.sh (`--exec N`), not sbatched individually: under
+# acc_debug's submit limit only one job can exist at a time, so each stage's job queues
+# the next one itself. Each stage script is executed with `bash`, i.e. in a child process,
+# which matters for submit_fold.sh -- it does its own `module purge` for the Python 3.12
+# ESMFold venv, and a child process keeps that out of the chain job's own environment.
 submit() {
   local desc="$1"; shift
-  local this=$stage
-  stage=$((stage + 1))
-  if [ "$this" -lt "$FROM" ]; then
-    echo "  [skip $this] $desc"
-    return 0
-  fi
-  local dep=()
-  [ -n "$prev_jid" ] && dep=(--dependency="afterok:$prev_jid")
-  if [ "$DRY_RUN" -eq 1 ]; then
-    echo "  [$this] $desc"
-    echo "        sbatch ${dep[*]} $*"
-    prev_jid="<stage-$this>"
-    return 0
-  fi
-  local out
-  out="$(sbatch --parsable "${dep[@]}" "$@")"
-  prev_jid="${out%%;*}"
-  echo "  [$this] $prev_jid  $desc"
+  STAGE_DESC+=("$desc")
+  STAGE_CMD+=("$(printf '%q ' "$@")")
 }
-
-echo "chain: config=$CONFIG tag=$TAG dry_run=$DRY_RUN from=$FROM"
-echo
 
 # --- Stage 0-2: prerequisites and the smoke test -------------------------------------
 submit "fit the Mahalanobis reference (mahalanobis.pt)" \
@@ -121,9 +110,10 @@ for prop in thermostability solubility; do
 done
 for prop in thermostability solubility; do
   leaf="$(python -c "from glp_plm.eval.steering_properties import PROPERTIES; print(PROPERTIES['$prop'].leaf)")"
-  # submit_fold.sh defaults to acc_ehpc; forced to acc_debug so the whole chain really
-  # is one QOS and one job at a time.
-  submit "fold the $prop run" --qos=acc_debug \
+  # submit_fold.sh's own #SBATCH header (acc_ehpc) is irrelevant here: the stage runs
+  # inline inside this chain job's acc_debug allocation, so the whole chain really is one
+  # QOS and one job at a time.
+  submit "fold the $prop run" \
     scripts/cluster/submit_fold.sh \
     "runs/${RUN_NAME}/steering_diffmean_${leaf}_${prop}_${TAG}"
 done
@@ -161,11 +151,63 @@ for sel in glp mahalanobis random; do
     --mahalanobis-filter-tau p99 --no-fold
 done
 
+# --------------------------------------------------------------------------------------
+#  Mode dispatch
+# --------------------------------------------------------------------------------------
+N_STAGES=${#STAGE_DESC[@]}
+
+case "$MODE" in
+  count)
+    echo "$N_STAGES"
+    exit 0
+    ;;
+  exec)
+    if [ "$EXEC_STEP" -ge "$N_STAGES" ] || [ "$EXEC_STEP" -lt 0 ]; then
+      echo "stage $EXEC_STEP out of range (0..$((N_STAGES - 1)))" >&2
+      exit 2
+    fi
+    echo "[chain] stage $EXEC_STEP: ${STAGE_DESC[$EXEC_STEP]}"
+    echo "[chain] + ${STAGE_CMD[$EXEC_STEP]}"
+    eval "bash ${STAGE_CMD[$EXEC_STEP]}"
+    exit $?
+    ;;
+  dry-run)
+    echo "chain: config=$CONFIG tag=$TAG stages=$N_STAGES from=$FROM"
+    echo
+    for i in $(seq 0 $((N_STAGES - 1))); do
+      [ "$i" -lt "$FROM" ] && { echo "  [skip $i] ${STAGE_DESC[$i]}"; continue; }
+      echo "  [$i] ${STAGE_DESC[$i]}"
+      echo "        bash ${STAGE_CMD[$i]}"
+    done
+    echo
+    echo "(dry run: nothing submitted)"
+    exit 0
+    ;;
+esac
+
+# --- start the chain -------------------------------------------------------------------
+# ONE job is submitted. It runs stage $FROM and, on success, queues stage $FROM+1 itself
+# (chain_step.sh) -- acc_debug rejects a second SUBMITTED job, so the chain cannot be
+# queued up front.
+if squeue -u "$USER" -h -o "%j" | grep -q "glp-chain"; then
+  echo "a glp-chain job is already queued or running — refusing to start a second chain," >&2
+  echo "which would interleave two sequences of stages under a one-job-at-a-time QOS." >&2
+  echo "Inspect with: squeue -u $USER" >&2
+  exit 1
+fi
+
+jid="$(sbatch --parsable scripts/cluster/chain_step.sh "$FROM")"
+jid="${jid%%;*}"
+echo "chain: config=$CONFIG tag=$TAG stages=$N_STAGES"
+echo "started at stage $FROM as job $jid; each stage queues the next on success."
 echo
-echo "stages submitted: $stage (last job: $prev_jid)"
+for i in $(seq "$FROM" $((N_STAGES - 1))); do
+  echo "  [$i] ${STAGE_DESC[$i]}"
+done
 echo
-echo "Each stage runs only if the previous one succeeded. To watch:  squeue -u \$USER"
-echo "To cancel the rest after a stage fails:  scancel -u \$USER --name=glp-steering"
+echo "Watch:            squeue -u $USER"
+echo "Stop the chain:   scancel -u $USER --name=glp-chain   (a cancelled stage queues nothing)"
+echo "Resume at a step: sbatch scripts/cluster/chain_step.sh <N>"
 echo
 echo "After the chain lands:"
 echo "  - stage 1's log: CHECK the contrast length-gap warning (rebuild with"
