@@ -46,10 +46,18 @@ from typing import Dict, List, Optional, Tuple
 import _bootstrap  # noqa: F401
 import numpy as np
 
-from glp_plm.eval.steering_properties import (PROPERTY_KEYS, find_run_csv, get_property,
-                                              is_degenerate_row, resolve_contrast,
-                                              run_property, score_all)
+from glp_plm.eval.steering_properties import (LEGACY_PROPERTY_KEYS, PROPERTY_KEYS,
+                                              find_run_csv, get_property,
+                                              is_degenerate_row, measured_property_keys,
+                                              resolve_contrast, run_property, score_all)
 from glp_plm.experiments import RunLogger, style
+
+#: The measured axis of the specificity matrix: which properties the loaded runs actually
+#: recorded, narrowed by `main` to the intersection across them once they are read. It
+#: starts as the full registry and only ever shrinks, so a run that predates
+#: thermostability/solubility yields a 3-column matrix instead of a 5-column one with two
+#: columns of None — the registry is not evidence that a finished run measured anything.
+MEASURED_KEYS: List[str] = list(PROPERTY_KEYS)
 
 
 def load_run(run_dir: Path, neutral_alpha: float, override: Optional[str] = None
@@ -57,12 +65,18 @@ def load_run(run_dir: Path, neutral_alpha: float, override: Optional[str] = None
     csv_path = find_run_csv(run_dir)
     raw = list(csv.DictReader(open(csv_path)))
     prop = run_property(raw, csv_path)
-    missing = [k for k in PROPERTY_KEYS if f"delta_{k}" not in (raw[0] if raw else {})]
+    head = raw[0] if raw else {}
+    missing = [k for k in LEGACY_PROPERTY_KEYS if f"delta_{k}" not in head]
     if missing:
         raise SystemExit(
             f"{csv_path} has no delta_{{{','.join(missing)}}} column — it predates the "
             "all-property scoring, so its off-target effects were never recorded and cannot "
             "be recovered without regenerating. Re-run it with the current run_steering.py.")
+    # Narrow the matrix's measured axis to what this run recorded. A run from before
+    # thermostability/solubility were registered is not broken, it is just narrower.
+    global MEASURED_KEYS
+    present = measured_property_keys(head)
+    MEASURED_KEYS = [k for k in MEASURED_KEYS if k in present]
 
     rows = []
     for r in raw:
@@ -70,7 +84,7 @@ def load_run(run_dir: Path, neutral_alpha: float, override: Optional[str] = None
             continue
         row = {"alpha": float(r["alpha"]), "corrected": r["corrected"] == "True",
                "direction": r.get("direction") or "up", "init": r["init_sequence_id"]}
-        for k in PROPERTY_KEYS:
+        for k in MEASURED_KEYS:
             v = r.get(f"delta_{k}")
             row[k] = float(v) if v not in (None, "") else None
         rows.append(row)
@@ -80,12 +94,16 @@ def load_run(run_dir: Path, neutral_alpha: float, override: Optional[str] = None
             for r in rows if r["alpha"] == neutral_alpha}
     for r in rows:
         b = base.get((r["direction"], r["corrected"], r["init"]))
-        for k in PROPERTY_KEYS:
+        for k in MEASURED_KEYS:
             r[f"attr_{k}"] = (None if b is None or r[k] is None or b[k] is None
                               else r[k] - b[k])
 
     contrast = resolve_contrast(run_dir, prop.key, override)
-    print(f"[specificity] {run_dir.name}: steered {prop.key}, {len(rows)} clean rows")
+    print(f"[specificity] {run_dir.name}: steered {prop.key}, {len(rows)} clean rows, "
+          f"measured {','.join(present)}")
+    if set(present) != set(PROPERTY_KEYS):
+        print(f"[specificity]   note: predates {','.join(k for k in PROPERTY_KEYS if k not in present)}"
+              " — the matrix will be that much narrower")
     return prop.key, rows, contrast
 
 
@@ -101,7 +119,7 @@ def natural_sd(contrast: dict) -> Dict[str, float]:
     """
     stats = contrast.get("pool_property_stats")
     if stats:
-        return {k: stats[k]["sd"] for k in PROPERTY_KEYS if k in stats}
+        return {k: stats[k]["sd"] for k in MEASURED_KEYS if k in stats}
     # Contrast files built before pool stats were recorded: fall back to the held-out
     # starts, and say so, because the diagonal is then biased low.
     seqs = [h["sequence"] for h in
@@ -112,7 +130,7 @@ def natural_sd(contrast: dict) -> Dict[str, float]:
           "standardizing by the held-out starts instead, which understates the diagonal. "
           "Rebuild the contrast with --restart for the correct scale.")
     scored = [score_all(s) for s in seqs]
-    return {k: float(np.std([s[k] for s in scored], ddof=1)) for k in PROPERTY_KEYS}
+    return {k: float(np.std([s[k] for s in scored], ddof=1)) for k in MEASURED_KEYS}
 
 
 def divergence(rows: List[dict], key: str, alpha: float, corrected: bool
@@ -197,7 +215,7 @@ def main():
             raise SystemExit(f"two runs both steer {key!r} — pass one run per property")
         runs[key], contrasts[key] = rows, contrast
 
-    steered_keys = [k for k in PROPERTY_KEYS if k in runs]
+    steered_keys = [k for k in MEASURED_KEYS if k in runs]
     arms = ([True] if args.arm == "corrected" else [False] if args.arm == "naive"
             else [False, True])
 
@@ -248,7 +266,7 @@ def main():
 
         for sk in steered_keys:
             cells[sk] = {}
-            for mk in PROPERTY_KEYS:
+            for mk in MEASURED_KEYS:
                 dv = divergence(runs[sk], mk, chosen[sk], corrected)
                 if dv is None:
                     continue
@@ -266,11 +284,11 @@ def main():
                       "per-property alpha")
         print(f"\n=== {arm_name} arm, {where}: steering-attributable divergence "
               "(up - down), in natural SD units ===")
-        head = "  steered \\ measured  " + "".join(f"{k:>16}" for k in PROPERTY_KEYS)
+        head = "  steered \\ measured  " + "".join(f"{k:>16}" for k in MEASURED_KEYS)
         print(head)
         for sk in steered_keys:
             line = f"  {sk:>18}  "
-            for mk in PROPERTY_KEYS:
+            for mk in MEASURED_KEYS:
                 c = cells[sk].get(mk)
                 line += ("            --  " if not c or c["standardized"] is None
                          else f"{c['standardized']:>+11.2f}{'*' if c['p'] < 0.01 else ' '}   ")
@@ -287,7 +305,7 @@ def main():
     corr = next((c for c in corr_by_run.values() if c), {})
     spread = [abs(a[x][y] - b[x][y]) for a in corr_by_run.values() if a
               for b in corr_by_run.values() if b
-              for x in PROPERTY_KEYS for y in PROPERTY_KEYS]
+              for x in MEASURED_KEYS for y in MEASURED_KEYS]
     if spread and max(spread) > 0.05:
         print(f"[specificity] WARNING: the runs' contrast files disagree on the natural "
               f"correlations by up to {max(spread):.2f} — they were built from different "
@@ -296,9 +314,9 @@ def main():
     if corr:
         print("\n=== natural correlations between the properties (UniRef50 pool, "
               "the coupling a faithful direction SHOULD reproduce) ===")
-        print("  " + " " * 16 + "".join(f"{k:>16}" for k in PROPERTY_KEYS))
-        for a in PROPERTY_KEYS:
-            print(f"  {a:>14}  " + "".join(f"{corr[a][b]:>+16.2f}" for b in PROPERTY_KEYS))
+        print("  " + " " * 16 + "".join(f"{k:>16}" for k in MEASURED_KEYS))
+        for a in MEASURED_KEYS:
+            print(f"  {a:>14}  " + "".join(f"{corr[a][b]:>+16.2f}" for b in MEASURED_KEYS))
     else:
         print("\n[specificity] no `natural_correlations` in any contrast file (they predate "
               "it) — the residual panel is skipped; rebuild a contrast with --restart to "
@@ -310,7 +328,7 @@ def main():
     for sk in steered_keys:
         residual[sk] = {}
         on = cells[sk].get(sk, {}).get("standardized")
-        for mk in PROPERTY_KEYS:
+        for mk in MEASURED_KEYS:
             got = cells[sk].get(mk, {}).get("standardized")
             ref = corr_by_run.get(sk) or corr
             if mk == sk:
@@ -341,7 +359,7 @@ def main():
         "steer_div", [style.ORANGE_DARK, "#f6f5f0", style.PURPLE_DARK])
 
     panels = [("measured effect", {sk: {mk: cells[sk].get(mk, {}).get("standardized")
-                                        for mk in PROPERTY_KEYS} for sk in steered_keys})]
+                                        for mk in MEASURED_KEYS} for sk in steered_keys})]
     if corr:
         panels.append(("minus natural coupling", residual))
 
@@ -357,10 +375,10 @@ def main():
     for ax, (name, mat) in zip(axs[0][:-1], panels):
         ax.grid(False)          # the shared style draws a hairline grid; not on a heatmap
         grid = np.array([[np.nan if mat[sk][mk] is None else mat[sk][mk]
-                          for mk in PROPERTY_KEYS] for sk in steered_keys], dtype=float)
+                          for mk in MEASURED_KEYS] for sk in steered_keys], dtype=float)
         ax.imshow(grid, cmap=cmap, norm=norm, aspect="auto")
-        ax.set_xticks(range(len(PROPERTY_KEYS)))
-        ax.set_xticklabels([get_property(k).unit for k in PROPERTY_KEYS], fontsize=9)
+        ax.set_xticks(range(len(MEASURED_KEYS)))
+        ax.set_xticklabels([get_property(k).unit for k in MEASURED_KEYS], fontsize=9)
         ax.set_yticks(range(len(steered_keys)))
         ax.set_yticklabels([get_property(k).key for k in steered_keys], fontsize=9)
         ax.set_xlabel("property measured")
@@ -369,7 +387,7 @@ def main():
         else:
             ax.set_yticklabels([])
         for i, sk in enumerate(steered_keys):
-            for j, mk in enumerate(PROPERTY_KEYS):
+            for j, mk in enumerate(MEASURED_KEYS):
                 v = mat[sk][mk]
                 if v is None:
                     continue
@@ -378,8 +396,8 @@ def main():
                 ax.text(j, i, f"{v:+.2f}", ha="center", va="center", fontsize=10, color=ink)
         # the diagonal is the on-target claim; mark it rather than relying on the reader
         for i, sk in enumerate(steered_keys):
-            if sk in PROPERTY_KEYS:
-                j = PROPERTY_KEYS.index(sk)
+            if sk in MEASURED_KEYS:
+                j = MEASURED_KEYS.index(sk)
                 ax.add_patch(plt.Rectangle((j - 0.5, i - 0.5), 1, 1, fill=False,
                                            edgecolor=style.INK, linewidth=1.8))
                 if mat[sk][sk] is None:      # residual panel: undefined on the diagonal

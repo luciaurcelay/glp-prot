@@ -41,6 +41,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -86,6 +87,27 @@ def net_charge(seq: str) -> float:
 def instability_score(seq: str) -> float:
     """Guruprasad instability index. >40 predicts an unstable protein in vivo."""
     return float(_pa(seq).instability_index())
+
+
+def thermostability_score(seq: str) -> float:
+    """IVYWREL fraction (Zeldovich et al.). Higher = more thermophile-like.
+
+    Already per residue, so length-invariant by construction. Distinct from
+    `instability_score`: that one predicts in-vivo half-life from dipeptides, this one
+    tracks the optimal *growth temperature* of the source organism from composition.
+    """
+    n = sum(1 for c in seq if c in CANONICAL_AA)
+    return sum(1 for c in seq if c in IVYWREL) / max(n, 1)
+
+
+def solubility_score(seq: str) -> float:
+    """Mean hydrophobicity-orthogonalized SWI weight. Higher = more soluble.
+
+    See `_solubility_beta` for why this is the residual rather than the published SWI.
+    """
+    w = solubility_weights()
+    vals = [w[c] for c in seq if c in w]
+    return sum(vals) / max(len(vals), 1)
 
 
 # --------------------------------------------------------------------------- #
@@ -138,6 +160,74 @@ def _charge_table() -> Dict[str, float]:
     return q
 
 
+#: Per-residue Solubility-Weighted Index values (Bhandari, Gardner & Lim,
+#: Bioinformatics 2020, 36(18):4691-4698, doi:10.1093/bioinformatics/btaa578), as
+#: published by the authors' own SoDoPE FAQ (https://tisigner.otago.ac.nz/sodope/faq).
+#: SWI is the arithmetic *mean* of these over the sequence, so it already has the
+#: `sum_a f(a)*w(a)` form `_composition_decomposition` needs — unlike the instability
+#: index, it decomposes exactly. The authors additionally map that mean to a solubility
+#: probability with a logistic (A=81.0581, B=-62.7775); we steer and report the mean
+#: itself, which is monotone in that probability and does not compress both tails.
+SWI_WEIGHTS: Dict[str, float] = {
+    "A": 0.84, "R": 0.77, "N": 0.86, "D": 0.91, "C": 0.52,
+    "Q": 0.79, "E": 0.99, "G": 0.80, "H": 0.89, "I": 0.68,
+    "L": 0.66, "K": 0.93, "M": 0.63, "F": 0.58, "P": 0.82,
+    "S": 0.74, "T": 0.81, "W": 0.64, "Y": 0.61, "V": 0.74,
+}
+
+#: The seven residues whose summed frequency tracks prokaryotic optimal growth
+#: temperature at R=0.93 (Zeldovich, Berezovsky & Shakhnovich, arXiv:q-bio/0607004;
+#: PLoS Comput Biol 2007 3(3):e52). Preferred over the aliphatic index (Ikai 1980)
+#: because the latter's weight vector correlates +0.70 with Kyte-Doolittle across the 20
+#: residues — i.e. it is largely GRAVY relabelled — against IVYWREL's +0.21. Measured on
+#: 80 natural UniRef50 proteins the resulting score correlates +0.22 with GRAVY, +0.30
+#: with charge and +0.45 with the instability index, and -0.04 with length: a genuinely
+#: new axis rather than a fourth view of hydrophobicity.
+IVYWREL: frozenset = frozenset("IVYWREL")
+
+
+def _solubility_beta() -> float:
+    """OLS slope of the SWI weights on the Kyte-Doolittle weights, over the 20 residues.
+
+    Raw SWI is largely hydrophobicity with the sign flipped: on 80 natural UniRef50
+    proteins r(SWI, GRAVY) = -0.855, so diff-of-means built on raw-SWI quartiles would
+    mostly re-steer GRAVY and the specificity matrix would have no interpretable
+    solubility row at all. Subtracting this slope's worth of KD removes the component of
+    SWI that hydrophobicity already explains, leaving *solubility beyond hydrophobicity*;
+    on the same 80 proteins the residual correlates only -0.096 with GRAVY.
+
+    Fitted in WEIGHT space (20 residues, no sequence data) rather than on a sequence
+    sample, so the property's definition cannot shift with which proteins were drawn.
+    That costs nothing: fitting on those 80 sequences instead gives -0.0298 against this
+    -0.0281, so the data-free projection and the empirical one agree to ~5%.
+
+    The consequence to keep in mind when reading results: this is NOT the published SWI,
+    and its absolute value is not a solubility probability. It is an axis, reported in
+    its own units, whose sign still means "more soluble".
+    """
+    kd = _kd_table()
+    aa = sorted(CANONICAL_AA)
+    xs = [kd[a] for a in aa]
+    ys = [SWI_WEIGHTS[a] for a in aa]
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    sxy = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+    sxx = sum((x - mx) ** 2 for x in xs)
+    return sxy / sxx
+
+
+@lru_cache(maxsize=1)
+def solubility_weights() -> Dict[str, float]:
+    """SWI weights with the hydrophobicity-parallel component removed. Do not mutate."""
+    kd = _kd_table()
+    beta = _solubility_beta()
+    return {a: SWI_WEIGHTS[a] - beta * kd[a] for a in sorted(CANONICAL_AA)}
+
+
+@lru_cache(maxsize=1)
+def _thermostability_weights() -> Dict[str, float]:
+    return {a: (1.0 if a in IVYWREL else 0.0) for a in sorted(CANONICAL_AA)}
+
+
 def _composition_decomposition(before: Sequence[str], after: Sequence[str],
                                weights: Dict[str, float]) -> List[Tuple[str, float]]:
     """For a score of the form sum_a f(a)*w(a): each residue's contribution to the change."""
@@ -152,6 +242,16 @@ def gravy_decomposition(before: Sequence[str], after: Sequence[str]) -> List[Tup
 
 def charge_decomposition(before: Sequence[str], after: Sequence[str]) -> List[Tuple[str, float]]:
     return _composition_decomposition(before, after, _charge_table())
+
+
+def thermostability_decomposition(before: Sequence[str], after: Sequence[str]
+                                  ) -> List[Tuple[str, float]]:
+    return _composition_decomposition(before, after, _thermostability_weights())
+
+
+def solubility_decomposition(before: Sequence[str], after: Sequence[str]
+                             ) -> List[Tuple[str, float]]:
+    return _composition_decomposition(before, after, solubility_weights())
 
 
 def instability_decomposition(before: Sequence[str], after: Sequence[str],
@@ -221,10 +321,27 @@ PROPERTIES: Dict[str, SteeringProperty] = {
         unit="instability index", score=instability_score,
         high_name="unstable", low_name="stable",
         decompose=instability_decomposition, compositional=False, fmt="+.2f"),
+    "thermostability": SteeringProperty(
+        key="thermostability", leaf="thermo", label="thermostability (IVYWREL fraction)",
+        unit="IVYWREL fraction", score=thermostability_score,
+        high_name="thermophile-like", low_name="mesophile-like",
+        decompose=thermostability_decomposition, compositional=True, fmt="+.4f"),
+    "solubility": SteeringProperty(
+        key="solubility", leaf="solub",
+        label="solubility (SWI, hydrophobicity-orthogonalized)", unit="SWI residual",
+        score=solubility_score, high_name="soluble", low_name="aggregation-prone",
+        decompose=solubility_decomposition, compositional=True, fmt="+.4f"),
 }
 
 #: Order used for CSV columns and the specificity matrix.
-PROPERTY_KEYS: List[str] = ["gravy", "charge", "instability"]
+PROPERTY_KEYS: List[str] = ["gravy", "charge", "instability",
+                            "thermostability", "solubility"]
+
+#: The three properties EVERY run since the all-property generalization records. Runs
+#: predating thermostability/solubility carry only these, so analyses that need to read
+#: an existing run must require this subset and treat the rest as optional — see
+#: `measured_property_keys`.
+LEGACY_PROPERTY_KEYS: List[str] = ["gravy", "charge", "instability"]
 
 
 def get_property(key: str) -> SteeringProperty:
@@ -250,11 +367,28 @@ def score_all(seq: str) -> Dict[str, float]:
     return {"gravy": float(pa.gravy()),
             "charge": q / len(seq),
             "instability": float(pa.instability_index()),
+            "thermostability": thermostability_score(seq),
+            "solubility": solubility_score(seq),
             "net_charge": q}
 
 
 #: Column names `score_all` fills, in CSV order.
 SCORE_ALL_KEYS: List[str] = PROPERTY_KEYS + ["net_charge"]
+
+
+def measured_property_keys(row: Optional[dict]) -> List[str]:
+    """Which registered properties a run CSV actually recorded, in `PROPERTY_KEYS` order.
+
+    Adding a property to the registry must not retro-invalidate finished runs: every Exp
+    B run before thermostability/solubility existed has only the three
+    `LEGACY_PROPERTY_KEYS` delta columns, and those runs are the paper's measured
+    results. Analyses therefore read their columns from the CSV instead of assuming the
+    registry, and the specificity matrix they build is as wide as the data — not as wide
+    as the registry, which would silently fill a fifth of it with None.
+    """
+    if not row:
+        return list(PROPERTY_KEYS)
+    return [k for k in PROPERTY_KEYS if f"delta_{k}" in row]
 
 
 # --------------------------------------------------------------------------- #

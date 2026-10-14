@@ -42,10 +42,11 @@ def test_charge_is_per_residue_not_net():
 #: How close the components must sum to the change they explain. GRAVY and instability
 #: are exact identities; charge carries a small residual because `charge_at_pH` adds two
 #: terminal terms that composition cannot see (~0.005 charge/residue at these lengths).
-DECOMPOSITION_TOL = {"gravy": 1e-9, "charge": 8e-3, "instability": 1e-9}
+DECOMPOSITION_TOL = {"gravy": 1e-9, "charge": 8e-3, "instability": 1e-9,
+                     "thermostability": 1e-9, "solubility": 1e-9}
 
 
-@pytest.mark.parametrize("key", ["gravy", "charge"])
+@pytest.mark.parametrize("key", ["gravy", "charge", "thermostability", "solubility"])
 def test_compositional_decomposition_is_exact(key):
     """GRAVY and charge are sum_a frequency(a) * weight(a), so the per-residue
     contributions must reconstruct the change (charge up to its two terminal terms)."""
@@ -56,7 +57,8 @@ def test_compositional_decomposition_is_exact(key):
     assert total == pytest.approx(actual, abs=DECOMPOSITION_TOL[key])
 
 
-@pytest.mark.parametrize("key", ["gravy", "charge", "instability"])
+@pytest.mark.parametrize("key", ["gravy", "charge", "instability",
+                                 "thermostability", "solubility"])
 def test_decomposition_is_exact_across_sequences_of_different_lengths(key):
     """The real call site decomposes a *set* of sequences against a *set* of starts, and
     ours span 100-200 aa. Each sequence must be weighted equally, because what the
@@ -87,13 +89,74 @@ def test_instability_decomposition_sums_over_dipeptides():
 
 
 def test_instability_sees_order_but_gravy_does_not():
-    """The point of including instability: a shuffle leaves composition — hence GRAVY and
-    charge — untouched, but moves the dipeptide sum."""
+    """The point of including instability: a shuffle leaves composition — hence GRAVY,
+    charge, thermostability and solubility — untouched, but moves the dipeptide sum."""
     rng = np.random.default_rng(0)
     shuffled = "".join(rng.permutation(list(LYSOZYME)))
     assert gravy_score(shuffled) == pytest.approx(gravy_score(LYSOZYME))
     assert charge_score(shuffled) == pytest.approx(charge_score(LYSOZYME), abs=2e-3)
+    for key in ("thermostability", "solubility"):
+        prop = get_property(key)
+        assert prop.score(shuffled) == pytest.approx(prop.score(LYSOZYME))
     assert instability_score(shuffled) != pytest.approx(instability_score(LYSOZYME), abs=1e-3)
+
+
+# --------------------------------------------------------------------------- #
+#  Thermostability (IVYWREL) and solubility (orthogonalized SWI)
+# --------------------------------------------------------------------------- #
+def test_swi_table_covers_exactly_the_canonical_residues():
+    from glp_plm.eval.steering_properties import CANONICAL_AA, SWI_WEIGHTS
+    assert set(SWI_WEIGHTS) == CANONICAL_AA
+    assert all(0.0 < v < 1.0 for v in SWI_WEIGHTS.values())
+
+
+def test_solubility_is_orthogonal_to_hydrophobicity_by_construction():
+    """The load-bearing guard on the solubility definition.
+
+    Raw SWI correlates -0.855 with GRAVY on natural proteins, so steering it would mostly
+    re-steer hydrophobicity and the specificity matrix would have no readable solubility
+    row. The fix is exact in WEIGHT space — the residual weights are orthogonal to
+    Kyte-Doolittle by construction — so that is what is asserted here rather than a
+    correlation on some sequence sample, which would make the test a data snapshot.
+    """
+    from glp_plm.eval.steering_properties import (CANONICAL_AA, _kd_table,
+                                                  solubility_weights)
+    aa = sorted(CANONICAL_AA)
+    kd = np.array([_kd_table()[a] for a in aa])
+    w = np.array([solubility_weights()[a] for a in aa])
+    assert abs(np.corrcoef(w, kd)[0, 1]) < 1e-9
+    # and it is still a real axis, not a constant: the residual must retain spread
+    assert w.std() > 0.05
+
+
+def test_thermostability_is_the_ivywrel_fraction():
+    from glp_plm.eval.steering_properties import IVYWREL, thermostability_score
+    assert thermostability_score("IVYWREL") == pytest.approx(1.0)
+    assert thermostability_score("AAAA") == pytest.approx(0.0)
+    expected = sum(1 for c in LYSOZYME if c in IVYWREL) / len(LYSOZYME)
+    assert thermostability_score(LYSOZYME) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("key", ["thermostability", "solubility"])
+def test_new_properties_are_length_invariant(key):
+    """Both are per-residue means, so concatenating a sequence with itself must not move
+    them at all — the failure mode that made net charge unusable as a target (its
+    quartiles are partly length quartiles)."""
+    prop = get_property(key)
+    assert prop.score(LYSOZYME * 3) == pytest.approx(prop.score(LYSOZYME))
+
+
+def test_measured_property_keys_does_not_retro_invalidate_old_runs():
+    """Registering a property must not make a finished run unreadable: every Exp B run
+    before thermostability/solubility carries only the three legacy delta columns, and
+    those runs are the paper's measured results."""
+    from glp_plm.eval.steering_properties import (LEGACY_PROPERTY_KEYS, PROPERTY_KEYS,
+                                                  measured_property_keys)
+    legacy_row = {f"delta_{k}": "0.1" for k in LEGACY_PROPERTY_KEYS}
+    assert measured_property_keys(legacy_row) == LEGACY_PROPERTY_KEYS
+    full_row = {f"delta_{k}": "0.1" for k in PROPERTY_KEYS}
+    assert measured_property_keys(full_row) == PROPERTY_KEYS
+    assert set(LEGACY_PROPERTY_KEYS) < set(PROPERTY_KEYS)
 
 
 def test_run_property_falls_back_to_gravy_for_legacy_rows():
