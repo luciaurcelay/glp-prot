@@ -56,8 +56,12 @@ STAGE_LOG="${GLP_RUNS_ROOT:-.}/chain_logs/stage${STEP}-${SLURM_JOB_ID:-local}.lo
 mkdir -p "$(dirname "$STAGE_LOG")"
 echo "[chain] stage log -> $STAGE_LOG"
 
+# A pipeline, not process substitution: the shell does not wait for a `>(tee …)` process,
+# so the tail of the log -- the part that says how the stage died -- can be truncated at
+# exit, which is the exact failure this logging exists to fix. `pipefail` is still set, so
+# `$?` after the pipeline is the stage's own status and not tee's.
 set +e
-bash "$DRIVER" --exec "$STEP" > >(tee -a "$STAGE_LOG") 2> >(tee -a "$STAGE_LOG" >&2)
+bash "$DRIVER" --exec "$STEP" 2>&1 | tee -a "$STAGE_LOG"
 rc=$?
 set -e
 
