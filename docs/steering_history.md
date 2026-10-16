@@ -2480,6 +2480,12 @@ Gaussian fitted in minutes is as good a post-hoc selector as a trained flow-matc
 and the prior's value has to come from what d_M structurally cannot do — editing and
 generating on-manifold (untested).
 
+**The 500k-row fit was not undersampled** (checked 2026-10-17, job 47413867 step 1): a
+refit at **2M rows** moves nothing — p50 34.085 -> 34.027, p90 46.221 -> 46.217, p95 50.074
+-> 50.114, p99 61.475 -> 61.461, cond(Sigma) identical at 4.527e3, p99/p50 1.80 -> 1.81. So
+d_M's lead on the pLDDT axis is a property of the statistic, not of a thin fit. Written to
+`mahalanobis_2m.pt`, deliberately not over the `mahalanobis.pt` SS25 was computed from.
+
 Two caveats against over-reading d_M's pLDDT lead: the fit's own diagnostic says it is
 crude (p99/p50 = 1.80 against a Gaussian's ~1.1, i.e. the activation distribution is much
 heavier-tailed than the fit assumes), and `pseudo_perplexity` beats both on pLDDT (+17.6)
