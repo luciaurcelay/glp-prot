@@ -2211,7 +2211,47 @@ the same top-k fraction *within* each (alpha, arm, direction) cell fixes the com
 by construction, and `glp_low` still cuts 2.2% → 0.4% at k=0.20. The effect is real, not
 alpha leakage.
 
-### §21.2 The direction is the opposite of what the "inward collapse" framing predicts
+### §21.2 CORRECTION (same day): §21.1 was judged on the gate alone, and is half the story
+
+The table above was computed before the `fold_confidence.csv` sidecar was merged, so
+`plddt`/`ptm` read as empty (they are empty in the generation CSV by design — folding is a
+separate stage) and the selector was judged only by the degeneracy gate. With structure
+merged, the conclusion changes: **the two outcome metrics point in opposite directions.**
+
+| selector (stratified, k=0.20) | %degen | clean-only pLDDT | pTM |
+|---|---|---|---|
+| pool | 2.2% | 53.3 | 0.254 |
+| `glp_low` | **0.4%** | **44.8** (p=3e-81 worse) | 0.221 |
+| `glp_high` | 4.3% | **61.1** (p=2e-63 better) | 0.338 |
+
+Within CLEAN rows only — excluding every gate rejection, so this is not the junk's doing
+— GLP loss correlates **+0.46** with pLDDT (within-stratum median +0.51). Higher loss =
+better folding. So `glp_low` buys a junk-free set at the price of the least foldable clean
+sequences, and `glp_high` buys +9 pLDDT while enriching junk ~2x.
+
+The loss axis, by quintile (pooled, n=672 each):
+
+| quintile | loss range | %degen | pLDDT |
+|---|---|---|---|
+| Q1 | 0.61-0.67 | 0.00% | 43.7 |
+| Q2 | 0.67-0.71 | 0.15% | 51.0 |
+| Q3 | 0.71-0.76 | 0.89% | 54.5 |
+| Q4 | 0.76-0.83 | 6.70% | 58.2 |
+| Q5 | 0.83-1.42 | 3.27% | 60.6 |
+
+pLDDT climbs monotonically with loss while the junk concentrates in Q4-Q5 (degenerate mean
+loss 0.813 vs clean 0.753, p=3e-13). The statistic conflates two different things at its
+high end: well-folding proteins AND low-complexity junk are both "atypical". That is also
+why `glp_central` was null — centrality mixes them.
+
+**This means Zhang et al.'s mapping is the one that agrees with us, not the one that
+disagrees.** Their filter keeps HIGH Mahalanobis distance (reject the inward collapse
+toward the channel mean); an activation at the mean is cheap for the prior, i.e. LOW loss.
+So their accept direction is our `glp_high`, and by their own outcome metric (pLDDT) it
+reproduces their finding with the same sign: +9 pLDDT on clean rows. §21.3 below, written
+before the merge, drew the opposite conclusion from the gate alone and is superseded.
+
+### §21.3 SUPERSEDED by §21.2 — the direction as read from the gate alone
 
 89% of generations score BELOW the real-activation diffusion-loss baseline (0.869) — they
 are already "too typical", which is exactly the inward collapse Zhang et al. describe. The
@@ -2225,7 +2265,7 @@ metric: the absolute value is uninformative (and inverted) against real activati
 the *relative ranking inside one pool* is informative. Quote it that way — as a
 within-pool ranking, never as a quality score.
 
-### §21.3 Pseudo-perplexity is not a weak baseline, it is an inverted one
+### §21.4 Pseudo-perplexity is not a weak baseline, it is an inverted one
 
 The top 5% by pseudo-perplexity is **34.5% degenerate** against a 2.2% pool rate — a 15x
 enrichment *for* junk, consistent in all three properties (39%, 27%, 39%). This is
@@ -2233,7 +2273,7 @@ finding 3 (§13.3) measured as a selector rather than as a group mean: pppl does
 to detect degeneracy, it actively prefers it. Any pipeline that selects candidates on
 pseudo-perplexity is selecting junk.
 
-### §21.4 What this does and does not establish
+### §21.6 What this does and does not establish
 
 It establishes that the GLP loss ranks within-pool quality. It does NOT establish that
 flow matching is needed for it: that is Step 2, the Mahalanobis baseline on the same
@@ -2242,3 +2282,48 @@ whose job is to find out whether a ~90x cheaper Gaussian ties. If it ties, the p
 flow matching adds nothing as a selector. Also bounded by the gate's low base rate: ~2%
 means even the pooled test has limited power, and per-property rows (~20-30 degenerate
 each) should not carry a conclusion alone.
+
+### §21.5 The GLP loss is largely pseudo-perplexity with the sign flipped — except for its residual
+
+On clean rows, Spearman(GLP loss, pseudo-perplexity) = **-0.589**. So "low GLP loss" is
+substantially "high pppl", and the junk-removal result in §21.1 is not a new capability:
+pppl used BACKWARDS does it better, and for free.
+
+Stratified, k=0.20, pooled over the three properties:
+
+| selector | %degen | clean pLDDT | cost |
+|---|---|---|---|
+| `glp_low` | 0.45% | 44.9 | unfoldable |
+| **`pppl_high`** (pppl backwards) | **0.00%** | 46.4 | unfoldable, but free |
+| `glp_high` | 4.32% | 61.1 | junk 2x |
+| `pppl_low` (pppl as published) | 9.52% | 61.9 | junk 4.3x |
+
+Neither raw metric gets both: every junk-free selection folds badly, and every
+well-folding selection imports junk. **The part of the GLP loss that pppl does not explain
+does get both.** Regressing loss on pppl and selecting on the residual (k=0.10 / k=0.20):
+
+| selector | %degen | clean pLDDT |
+|---|---|---|
+| `resid_high` | **0.00%** / 0.30% (p=4e-04 / 1e-05) | **59.3** / 57.9 |
+| `resid_low` | 11.0% / 7.3% | 49.3 / 49.2 |
+
+0% degenerate AND +6 pLDDT over the pool, simultaneously — which neither pppl direction
+nor either raw loss direction achieves. That is the only defensible form of the "GLP as a
+new naturalness metric" claim: not a better pppl, but an **orthogonal** signal whose
+residual resolves the junk-vs-foldability trade-off that pppl alone cannot.
+
+**Status: EXPLORATORY, not a result.** `resid_high` was found by searching roughly six
+selectors x two k values on the same three runs that produced every other number here. It
+must be preregistered and tested on runs it was not chosen on before it goes in a paper.
+Held-out candidates already on disk: the three 650M runs
+(`esm650m_100m_4096_d24_steer/steering_diffmean_*`) and the `steering_diffmean_{thermo,solub}`
+runs under `uniref50_500m_4096_d24_steering`.
+
+### §21.7 Reading guide for this section
+
+- §21.1 is correct about the gate and silent about structure. Do not quote it alone.
+- §21.2 is the corrected joint picture; quote that.
+- §21.3 is superseded and kept only so the error is traceable.
+- §21.5's residual selector is a hypothesis, not a finding.
+- Absolute diffusion loss remains banned as a quality score (§19.3). Everything here is a
+  within-pool, within-stratum ranking.

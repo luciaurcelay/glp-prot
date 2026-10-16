@@ -85,6 +85,30 @@ def _run_csv(run_dir: Path) -> Path:
     return aug if aug.exists() else base
 
 
+def _merge_fold_confidence(run_dir: Path, rows: List[dict]) -> int:
+    """Fill plddt/ptm from the `fold_confidence.csv` sidecar, matched on `sample_id`.
+
+    The generation CSV carries EMPTY plddt/ptm columns -- folding is a separate stage in
+    its own venv and writes a sidecar. Without this merge the structural columns silently
+    read as missing, which is how a "selector improves pLDDT" question gets answered with
+    None instead of with a number.
+    """
+    side = run_dir / "fold_confidence.csv"
+    if not side.exists():
+        return 0
+    conf = {r["sample_id"]: r for r in csv.DictReader(side.open(newline=""))}
+    n = 0
+    for r in rows:
+        c = conf.get(r.get("sample_id"))
+        if not c:
+            continue
+        for col in ("plddt", "ptm"):
+            if c.get(col) not in (None, ""):
+                r[col] = c[col]
+        n += 1
+    return n
+
+
 def load_run(run_dir: Path) -> Tuple[List[dict], Optional[float]]:
     """Rows of a finished Exp B run, plus that run's real-activation loss baseline.
 
@@ -94,6 +118,7 @@ def load_run(run_dir: Path) -> Tuple[List[dict], Optional[float]]:
     because it is a property of that run's start set.
     """
     rows = list(csv.DictReader(_run_csv(run_dir).open(newline="")))
+    n_fold = _merge_fold_confidence(run_dir, rows)
     baseline = None
     summary = run_dir / "metrics" / "summary.json"
     if summary.exists():
@@ -102,6 +127,9 @@ def load_run(run_dir: Path) -> Tuple[List[dict], Optional[float]]:
             if isinstance(s.get(key), dict) and "baseline" in s[key]:
                 baseline = float(s[key]["baseline"])
                 break
+    if n_fold:
+        print(f"  [fold] merged pLDDT/pTM for {n_fold}/{len(rows)} rows from "
+              f"fold_confidence.csv")
     return rows, baseline
 
 
@@ -266,6 +294,11 @@ def main() -> None:
     ap.add_argument("--include-baselines", action="store_true", default=True,
                     help="also score pseudo-perplexity (free, already in the CSV)")
     ap.add_argument("--no-baselines", dest="include_baselines", action="store_false")
+    ap.add_argument("--arm", choices=("all", "naive", "corrected"), default="all",
+                    help="restrict to one arm. 'naive' is the circularity-free read: the "
+                         "GLP never touched those generations, so it cannot be rating its "
+                         "own repair work (corrected activations were explicitly pulled "
+                         "toward this very model's manifold)")
     ap.add_argument("--out-dir", default="runs/typicality_selector")
     args = ap.parse_args()
 
@@ -288,6 +321,11 @@ def main() -> None:
             print(f"[skip] {label}: {run_dir} not found")
             continue
         rows, baseline = load_run(run_dir)
+        if args.arm != "all":
+            want = "True" if args.arm == "corrected" else "False"
+            rows = [r for r in rows
+                    if str(r.get("corrected", "")).strip().capitalize() == want]
+            print(f"  [arm] {args.arm}: {len(rows)} rows")
         tab = build_table(rows, baseline)
         per_run[label] = evaluate(tab, ks, args.include_baselines)
         per_run[label]["run_dir"] = str(run_dir)
@@ -332,7 +370,8 @@ def main() -> None:
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "typicality_selector.json").write_text(json.dumps(
-        {"ks": ks, "runs": {k: v for k, v in per_run.items()}, "pooled": pooled_res},
+        {"ks": ks, "arm": args.arm,
+         "runs": {k: v for k, v in per_run.items()}, "pooled": pooled_res},
         indent=2, default=float))
     (out / "typicality_selector.txt").write_text(text + "\n")
     print(f"\nwrote {out / 'typicality_selector.json'}")
