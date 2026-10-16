@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=glp-fold
 #SBATCH --account=bsc70
-#SBATCH --qos=acc_ehpc
+#SBATCH --qos=acc_debug
 #SBATCH --partition=acc
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=20

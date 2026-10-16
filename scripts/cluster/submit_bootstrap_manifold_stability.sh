@@ -9,14 +9,18 @@
 #SBATCH --error=%x-%j.err
 #
 # Manifold Region Discovery Step 3 (scripts/bootstrap_manifold_stability.py): ~200x
-# protein-level bootstrap resample + rerun HDBSCAN, so this is ~200x one Step-2
-# clustering call — CPU-only but the dominant cost. Start with --n-resamples well
-# below 200 on a small extraction (few hundred proteins) to gauge wall-clock before
-# committing to the full 200 at production scale; bump --time accordingly.
+# protein-level bootstrap resample, each one refitting the FULL Step-2 pipeline
+# (GraphicalLassoCV + graph embedding + HDBSCAN) — CPU-only but now noticeably
+# heavier per resample than the old HDBSCAN-only bootstrap (each resample is its own
+# GraphicalLassoCV fit). Start with --n-resamples well below 200 on a small
+# extraction to gauge wall-clock before committing to the full 200; a full-scale run
+# past acc_debug's own time cap needs `sbatch --qos=<other> --time=<longer>` overrides
+# on top of this script, same convention as submit_pipeline.sh.
 #
 # Submit from the repo root:
 #   sbatch scripts/cluster/submit_bootstrap_manifold_stability.sh <FEATURES_NPZ> \
-#       <OUT_DIR> <MIN_CLUSTER_SIZE> [MIN_SAMPLES] [N_RESAMPLES] [MIN_MEAN_RECOVERY]
+#       <OUT_DIR> <MIN_CLUSTER_SIZE> [MIN_SAMPLES] [N_RESAMPLES] [MIN_MEAN_RECOVERY] \
+#       [EMBEDDING_DIM]
 
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:-.}"
@@ -28,10 +32,12 @@ MIN_CLUSTER_SIZE="${3:?min_cluster_size required}"
 MIN_SAMPLES="${4:-none}"
 N_RESAMPLES="${5:-200}"
 MIN_MEAN_RECOVERY="${6:-0.5}"
+EMBEDDING_DIM="${7:-10}"
 
 record_launch "$(basename "$OUT_DIR")" "$@"
 
 python scripts/bootstrap_manifold_stability.py \
   --features "$FEATURES" --out-dir "$OUT_DIR" \
   --min-cluster-size "$MIN_CLUSTER_SIZE" --min-samples "$MIN_SAMPLES" \
-  --n-resamples "$N_RESAMPLES" --min-mean-recovery "$MIN_MEAN_RECOVERY"
+  --n-resamples "$N_RESAMPLES" --min-mean-recovery "$MIN_MEAN_RECOVERY" \
+  --embedding-dim "$EMBEDDING_DIM"

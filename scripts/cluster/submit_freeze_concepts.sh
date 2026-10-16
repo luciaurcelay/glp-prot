@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=glp-freeze-concepts
 #SBATCH --account=bsc70
-#SBATCH --qos=gp_bsccs
+#SBATCH --qos=gp_debug
 #SBATCH --partition=gpp
 #SBATCH --cpus-per-task=16
 #SBATCH --time=01:00:00

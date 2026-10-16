@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=glp-report
 #SBATCH --account=bsc70
-#SBATCH --qos=gp_bsccs
+#SBATCH --qos=gp_debug
 #SBATCH --partition=gpp
 #SBATCH --cpus-per-task=4
 #SBATCH --time=00:15:00

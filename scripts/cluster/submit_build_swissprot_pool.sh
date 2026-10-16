@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=glp-sp-pool
 #SBATCH --account=bsc70
-#SBATCH --qos=gp_bsccs
+#SBATCH --qos=gp_debug
 #SBATCH --cpus-per-task=112
 #SBATCH --time=02:00:00
 #SBATCH --output=%x-%j.out
