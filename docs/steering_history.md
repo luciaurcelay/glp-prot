@@ -2175,3 +2175,70 @@ control gets its best sign — conservative for the claim under test. The true g
    same gap the degeneracy gate covers (§13.3). An independent learned predictor (an
    ESM-2 head trained on these two training splits, which we have not built) is what
    would close it, and is the only way to score a generation non-circularly.
+
+## §21 A typicality selector over finished generations (2026-10-16)
+
+Experiment 1B. Zhang et al. (arXiv:2608.18597) keep only guided candidates that stay
+typical under a cheap density prior over natural activations, and report that this
+recovers structural plausibility at matched guidance. Their statistic is a diagonal
+Mahalanobis distance; ours would be the GLP's own flow-matching loss — the expensive end
+of the same idea, which their App. F prices at ~90x Mahalanobis. Does the GLP loss carry
+the signal at all?
+
+No new generation and no re-embedding was needed: every Exp B run already persists
+`diffusion_loss` for the finished, re-embedded sequence. `scripts/analyze_typicality_selector.py`
+is a pure re-analysis of the three canonical runs (1,120 rows each, 3,360 pooled). Outcome
+metric: fraction of rows the degeneracy gate rejects, in the selected top-k vs the parent
+pool.
+
+### §21.1 Headline: ranking by ASCENDING diffusion loss works, and survives stratification
+
+Pooled over the three properties (74 degenerate of 3,360 = 2.2%):
+
+| selector | k | pooled %degen | stratified %degen | Fisher p (strat.) |
+|---|---|---|---|---|
+| `glp_low` (ascending loss) | 0.05 | **0.0%** | 1.2% | 0.28 |
+| `glp_low` | 0.10 | **0.0%** | 0.6% | 0.017 |
+| `glp_low` | 0.20 | **0.0%** | **0.4%** | **7e-05** |
+| `glp_low` | 0.50 | 0.2% | 0.8% | 5e-09 |
+| `glp_high` (descending) | 0.20 | 3.3% | 4.3% | 1.0 |
+| `glp_central` (nearest the real-activation baseline) | 0.20 | 4.3% | 5.2% | 1.0 |
+| pseudo-perplexity | 0.05 | **34.5%** | 27.4% | 1.0 |
+
+**Stratification is the load-bearing control.** Degeneracy rises with alpha, so a
+selector merely correlated with alpha scores well by preferring low-alpha rows. Taking
+the same top-k fraction *within* each (alpha, arm, direction) cell fixes the composition
+by construction, and `glp_low` still cuts 2.2% → 0.4% at k=0.20. The effect is real, not
+alpha leakage.
+
+### §21.2 The direction is the opposite of what the "inward collapse" framing predicts
+
+89% of generations score BELOW the real-activation diffusion-loss baseline (0.869) — they
+are already "too typical", which is exactly the inward collapse Zhang et al. describe. The
+natural inference is that a two-sided selector should win, and it does not: both
+`glp_high` and `glp_central` are indistinguishable from the pool (p≈1) in every property
+and at every k. Within the generated pool, *lower is better* despite the pool sitting on
+the wrong side of the real-activation reference.
+
+This is consistent with, and sharpens, §19.3's ban on absolute diffusion loss as a quality
+metric: the absolute value is uninformative (and inverted) against real activations, while
+the *relative ranking inside one pool* is informative. Quote it that way — as a
+within-pool ranking, never as a quality score.
+
+### §21.3 Pseudo-perplexity is not a weak baseline, it is an inverted one
+
+The top 5% by pseudo-perplexity is **34.5% degenerate** against a 2.2% pool rate — a 15x
+enrichment *for* junk, consistent in all three properties (39%, 27%, 39%). This is
+finding 3 (§13.3) measured as a selector rather than as a group mean: pppl does not fail
+to detect degeneracy, it actively prefers it. Any pipeline that selects candidates on
+pseudo-perplexity is selecting junk.
+
+### §21.4 What this does and does not establish
+
+It establishes that the GLP loss ranks within-pool quality. It does NOT establish that
+flow matching is needed for it: that is Step 2, the Mahalanobis baseline on the same
+protocol (`scripts/rescore_typicality_baselines.py`, `submit_typicality_baselines.sh`),
+whose job is to find out whether a ~90x cheaper Gaussian ties. If it ties, the paper says
+flow matching adds nothing as a selector. Also bounded by the gate's low base rate: ~2%
+means even the pooled test has limited power, and per-property rows (~20-30 degenerate
+each) should not carry a conclusion alone.
