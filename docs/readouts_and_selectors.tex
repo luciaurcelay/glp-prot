@@ -1,0 +1,390 @@
+% ============================================================================
+%  Readouts and selectors — companion note to the GLP/PLM working draft
+%
+%  Scope: what a property number from our pipeline is worth (measured-property
+%  benchmarks, learned oracles), and whether the GLP can be used to SELECT good
+%  generations after the fact. Two further controls are preregistered here and were
+%  still running when this was written; their decision rules are stated so the
+%  outcome cannot be chosen after the fact.
+%
+%  BUILD NOTES
+%  -----------
+%  Self-contained: uses `article` + a `thebibliography` block, so it compiles with
+%  no .bib and no NeurIPS style file. Switch \documentclass to match
+%  docs/5pages_new.tex if these sections are folded into the main draft.
+%
+%  NOT COMPILABLE ON THE MN5 LOGIN NODES: their TeX Live ships almost no font
+%  metrics (cmbx10/cmti10/T1/TS1 all absent, and mktextfm cannot generate them for
+%  want of modes.mf), so even \textbf fails there. Build on Overleaf or any full
+%  TeX installation. The structure was checked with scripts/check_tex_structure.py.
+%
+%  Every number here traces to a committed artifact; the path is given in the
+%  margin-free \emph{source} lines so a reader can regenerate it.
+% ============================================================================
+
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{graphicx}
+
+\newcommand{\source}[1]{\par\smallskip{\footnotesize\textsf{source:} \texttt{#1}}\par}
+
+\title{\large Readouts and selectors for GLP-steered protein generation:\\
+measured-property benchmarks, learned oracles, and a typicality selector}
+\author{Working note}
+\date{16 October 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This note addresses two questions that sit upstream of every steering claim we make.
+First, \emph{what is a property number worth?} We benchmark the two compositional
+property proxies we had added to the steering registry against published measured data,
+and find that one of them (thermostability) carries a weak but real signal in the length
+band we generate in, while the other (solubility) is statistically indistinguishable from
+sequence length and is therefore not validated as a readout. Second, \emph{can the prior
+be used to select good generations after the fact?} Ranking finished generations by
+ascending GLP flow-matching loss reduces the fraction rejected by our degeneracy gate
+from $2.2\%$ to $0.4\%$ at a $20\%$ keep rate, and the effect survives stratification by
+steering strength, arm and direction. Two findings cut against the obvious reading of
+the literature: the selector works in the \emph{opposite} direction to what an
+``inward-collapse'' account predicts, and pseudo-perplexity is not a weak selector but an
+inverted one, concentrating degenerate sequences $15\times$ in its top $5\%$. We also
+state two preregistered controls, with their decision rules, that were still running when
+this note was written.
+\end{abstract}
+
+\section{Why these two questions come first}
+
+Our steering results are differences in a property score between arms. Two distinct
+things can make such a difference meaningless, and neither is visible in the difference
+itself.
+
+The first is \textbf{circularity of the readout}. Three of the five properties in our
+steering registry (hydrophobicity, net charge, instability index) are \emph{definitions}:
+the number is the property, by construction, and there is nothing to validate. The other
+two, thermostability and solubility, were added as compositional proxies for a laboratory
+measurement. Steering a compositional axis and then scoring the result with the same
+compositional formula will report a large effect whether or not the protein became more
+soluble. Section~\ref{sec:proxy} measures the proxies against measured data;
+Section~\ref{sec:oracles} describes the independent learned readouts that replace them.
+
+The second is \textbf{the oracle's own blindness}. Zhang et al.~\cite{zhang2026offmanifold}
+show that a guided generation can collapse to a glycine homopolymer that a solubility
+oracle rates $0.99$ while ESMFold confidence falls to $0.35$: ``the property score alone
+is not a reliable indicator of successful steering'', and for solubility the oracle can
+actively reward the collapse. Their response is a cheap post-hoc typicality filter over
+activations. Section~\ref{sec:selector} asks whether our prior supports the same move,
+and Section~\ref{sec:prereg} states the control that decides whether it does so for a
+reason worth the cost.
+
+\section{Are the proxy properties worth anything against measured data?}
+\label{sec:proxy}
+
+\paragraph{References.} We use two published, measured, held-out datasets. For
+thermostability, the Meltome Atlas~\cite{jarzab2020meltome} melting temperatures, taken
+through the FLIP benchmark's~\cite{dallago2021flip} \texttt{meltome} splits, whose train/test boundary follows
+MMseqs2 clusters at $20\%$ sequence identity; we read the test side only
+($n=3{,}127$ after dropping 7 sequences with non-canonical residues). For solubility,
+DeepSol's binary soluble/insoluble benchmark~\cite{khurana2018deepsol}, the
+$1{,}999$-sequence test split the solubility literature reports against. Nothing is
+fitted anywhere in this section, so no number can be inflated by leakage.
+
+\paragraph{Protocol.} Every one of the five registry properties is scored on both
+references, \emph{plus sequence length}. Length is included because it is the classic
+confound of both tasks --- long proteins are harder to express solubly --- and a proxy
+that cannot beat \texttt{len(seq)} is not measuring chemistry. The headline comparison is
+a paired bootstrap ($2{,}000$ resamples) of the proxy against the strongest control,
+resampling sequences jointly so the interval is on the \emph{difference}.
+
+\paragraph{Predictors are oriented before they are differenced.} A control whose metric
+falls on the far side of the null predicts the measurement just as well as one on the near
+side: $\rho = -0.19$ against melting temperature is a predictor with a sign, not a
+non-predictor. Negating a score maps $\rho \mapsto -\rho$ and $\mathrm{AUC} \mapsto
+1-\mathrm{AUC}$, so orienting is simply ``use this predictor the right way round''. We
+flag this because the first version of our own analysis differenced \emph{signed} metrics
+and reported thermostability beating length by $+0.40$ ($p=0.0025$), which was length's
+$\rho=-0.19$ being added to the proxy's magnitude. The true gap is $+0.019$. Orientation
+is chosen on the full sample and held fixed across resamples, which gives the control its
+best sign and is therefore conservative for the claim under test.
+
+\begin{table}[t]
+\centering
+\caption{Registry properties as 1-D predictors of measured thermostability (Spearman
+$\rho$ against melting temperature) and measured solubility (ROC-AUC against the binary
+label). All values \emph{oriented}; the null is $0$ for $\rho$ and $0.5$ for AUC. The
+property each reference is ground truth for is in bold.}
+\label{tab:proxy}
+\small
+\begin{tabular}{lcccc}
+\toprule
+ & \multicolumn{2}{c}{Meltome test ($\rho$)} & \multicolumn{2}{c}{DeepSol test (AUC)} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+predictor & all lengths & $\leq 400$ aa & all lengths & $\leq 400$ aa \\
+\midrule
+thermostability (IVYWREL)\,\cite{zeldovich2007ivywrel} & \textbf{0.210} & \textbf{0.276} & 0.524 & 0.526 \\
+solubility (SWI residual)\,\cite{bhandari2020swi} & 0.038 & 0.073 & \textbf{0.564} & \textbf{0.562} \\
+sequence length                & 0.191 & 0.115 & 0.563 & 0.569 \\
+hydrophobicity (GRAVY)         & 0.178 & 0.183 & 0.502 & 0.509 \\
+instability index              & 0.044 & 0.016 & 0.502 & 0.518 \\
+charge per residue             & 0.027 & 0.012 & 0.553 & 0.553 \\
+\midrule
+$n$ & 3{,}127 & 1{,}615 & 1{,}999 & 1{,}568 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Thermostability is usable, with its length band quoted.} Across unrestricted
+lengths the IVYWREL fraction ($\rho=0.210$) only ties sequence length ($0.191$): paired
+$\Delta = +0.019$, 95\% CI $[-0.025, +0.062]$, $p=0.39$. Restricted to $\leq 400$ aa ---
+the band our generations occupy, at 100--200 aa --- it reaches $\rho=0.276$ and beats the
+strongest control, GRAVY, by $+0.093$, CI $[+0.032, +0.156]$, $p=0.004$. That specific
+comparison is what makes a thermostability steering experiment not a relabelled
+hydrophobicity experiment, so it should be reported alongside any such result.
+
+\paragraph{Solubility is not validated.} The hydrophobicity-orthogonalized SWI residual
+reaches AUC $0.564$, against sequence length at $0.563$: paired $\Delta = +0.001$, CI
+$[-0.034, +0.035]$, $p=0.93$, and $-0.007$ ($p=0.73$) in the restricted band. For scale,
+DeepSol's own model reports $0.771$ accuracy on this split. The proxy carries almost
+nothing about whether a protein actually dissolves, and a steering result scored with it
+should not be described as a solubility result.
+
+\paragraph{The orthogonalization is not the cause.} The natural suspicion is that
+subtracting the hydrophobicity-parallel component discarded the predictive part. It did
+not: raw published SWI is \emph{worse} (DeepSol AUC $0.556$ vs $0.564$ for the residual;
+on melting temperature $\rho=-0.094$ raw vs $+0.038$). The limit belongs to the SWI family
+as a single mean-weight score, not to our modification of it.
+\source{scripts/benchmark\_property\_proxies.py; runs/property\_benchmarks\{,\_len400\}/proxy\_benchmark.json}
+
+\section{Independent learned readouts}
+\label{sec:oracles}
+
+Because a compositional readout of a compositionally-steered sequence is circular, we
+build readouts whose input is a learned representation instead. Two, deliberately:
+
+\paragraph{(a) A retrain of the published recipe.} Following
+Zhang et al.~\cite{zhang2026offmanifold} (App.~A), a frozen ESM-2 650M mean-pooled feature
+extractor with an MLP head, trained on DeepSol for solubility and on Meltome
+\emph{median} $T_m$ for thermostability. Their retrains reach test accuracy $0.651$ and
+test Spearman $0.687$. We train on FLIP's $20\%$-identity-clustered split, whereas they
+note their $T_m$ oracle had no redundancy reduction and its held-out figure is ``if
+anything optimistic''; a Spearman above $0.687$ on our split would therefore be evidence
+of leakage rather than of success.
+
+\paragraph{(b) The published DeepSol predictor itself.} Khurana et al.\ deposited their
+trained models alongside their data. Only \texttt{deepsol1} is usable here --- the other
+two variants consume 57 features from a SCRATCH secondary-structure installation we do not
+have --- but \texttt{deepsol1} is sequence-only. Its Keras 2.0.4/Theano weights load in no
+currently installable stack, so we rebuild the graph in PyTorch from the architecture
+stored in the deposited HDF5 itself: \texttt{Embedding}$(23,64) \to$
+\texttt{SpatialDropout1D} $\to$ 14 parallel \texttt{Conv1D} (valid, ReLU, kernels 2--15,
+64 filters $\times 7$ then 128 $\times 7$) $\to$ whole-output \texttt{MaxPooling1D} $\to$
+\texttt{Flatten} $\to$ \texttt{Merge}(1344) $\to$ \texttt{Dense}(64) $\to$ ReLU $\to$
+\texttt{Dense}(2, sigmoid).
+
+Two details could silently yield a wrong-but-plausible predictor, so both are resolved by
+measurement on the validation split and only then reported on test: the Theano-versus-%
+PyTorch kernel-flip convention, and the token encoding. The encoding is not a fixed
+table --- their preprocessing fits a character-level Keras tokenizer, so the vocabulary is
+ordered by \emph{descending frequency}; recovered from their training file it is
+\texttt{LAEGVSKIDRTPNQFHYMCW}. One quirk of their pipeline must be replicated rather than
+fixed, because the deposited weights were trained with it: an index offset of 3 pushes
+residues to indices 4--23 while the vocabulary bound is computed as the maximum index
+(23) and every token at or above it is overwritten with the out-of-vocabulary symbol, so
+\textbf{the rarest residue (W) collapses into the OOV token}. This is why the deposited
+embedding has 23 rows rather than 24, and it is an independent check that the frequency
+ordering is right, tryptophan being the rarest amino acid.
+
+\paragraph{Status.} Both are implemented and verified end-to-end on smoke-scale inputs;
+the full training and the port's test-accuracy verification against the published $0.771$
+had not completed at the time of writing, and no number from either is quoted anywhere in
+this note. The verification script refuses to score sequences with a port whose test
+accuracy misses the published figure by more than $0.05$.
+\source{glp\_plm/eval/property\_oracles.py; glp\_plm/eval/deepsol\_published.py; scripts/run\_published\_deepsol.py}
+
+\paragraph{An oracle number is never reported alone.} This is the lesson of the paper
+whose recipe we are reusing, not a hedge. We report an oracle score jointly with a
+structural referee (pLDDT/pTM), with composition (the degeneracy gate), and with an
+activation-typicality statistic; and under predictor-gradient guidance, where the same
+oracle supplies the gradient, its own increase is not evidence at all.
+
+\section{A typicality selector over finished generations}
+\label{sec:selector}
+
+\paragraph{The move.} Zhang et al.\ keep only guided candidates that remain typical under a
+cheap density prior over natural activations, a training-free post-hoc step. Their
+statistic is a diagonal Mahalanobis distance; ours would be the GLP's own flow-matching
+loss, the expensive end of the same idea --- their App.~F prices an exact GLP likelihood at
+roughly $90\times$ the Mahalanobis cost. The question in this section is only whether the
+GLP loss carries the signal at all.
+
+\paragraph{Setup.} No new generation and no re-embedding were required: every Exp~B run
+already persists a per-generation \texttt{diffusion\_loss} for the finished, re-embedded
+sequence. This is a pure re-analysis of the three canonical runs (hydrophobicity, charge,
+instability; $1{,}120$ rows each, $3{,}360$ pooled). The outcome metric is the fraction of
+rows rejected by our degeneracy gate --- a calibrated, pre-existing definition that fires
+on $3.8\%$ of real proteins and $2.9\%$ of our output, so it is not tuned against us ---
+in the selected top-$k$ versus the parent pool.
+
+\paragraph{Stratification is the load-bearing control.} Degeneracy rises with steering
+strength, so a selector merely correlated with $\alpha$ scores well by preferring
+low-$\alpha$ rows, which is $\alpha$ leakage and not a density prior. Every number is
+therefore reported both pooled and stratified, the latter taking the same top-$k$ fraction
+\emph{within} each $(\alpha, \text{arm}, \text{direction})$ cell so that the selected set
+has the parent pool's composition by construction.
+
+\begin{table}[t]
+\centering
+\caption{Degenerate fraction in the selected top-$k$, pooled over the three properties
+($n=3{,}360$; pool rate $2.2\%$, 74 rows). $p$ is a one-sided Fisher test that the
+selected set is less degenerate than the rest. \textsc{strat.} takes the same fraction
+within every $(\alpha, \text{arm}, \text{direction})$ cell.}
+\label{tab:selector}
+\small
+\begin{tabular}{llcccc}
+\toprule
+selector & ordering & $k$ & pooled & \textsc{strat.} & $p$ (\textsc{strat.}) \\
+\midrule
+\texttt{glp\_low}    & ascending loss  & 0.05 & 0.0\% & 1.2\% & 0.28 \\
+\texttt{glp\_low}    & ascending loss  & 0.10 & 0.0\% & 0.6\% & 0.017 \\
+\texttt{glp\_low}    & ascending loss  & 0.20 & 0.0\% & \textbf{0.4\%} & \textbf{7.1e-05} \\
+\texttt{glp\_low}    & ascending loss  & 0.50 & 0.2\% & 0.8\% & 4.9e-09 \\
+\addlinespace
+\texttt{glp\_high}   & descending loss & 0.20 & 3.3\% & 4.3\% & 1.0 \\
+\texttt{glp\_central} & nearest real baseline & 0.20 & 4.3\% & 5.2\% & 1.0 \\
+\addlinespace
+pseudo-perplexity    & ascending pppl  & 0.05 & 34.5\% & 27.4\% & 1.0 \\
+pseudo-perplexity    & ascending pppl  & 0.20 & 10.6\% & 9.5\% & 1.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Result.} Ranking by \emph{ascending} diffusion loss works and survives
+stratification: $2.2\% \to 0.4\%$ at $k=0.20$ ($p=7\times10^{-5}$), and $\to 0.8\%$ at
+$k=0.50$ ($p=5\times10^{-9}$). At $k \leq 0.20$ the pooled selection contains \emph{no}
+degenerate sequence at all.
+
+\paragraph{The working direction contradicts the inward-collapse account.} $88.8\%$ of
+our generations score \emph{below} the real-activation loss baseline ($0.869$): by the
+prior's own measure they are already ``too typical'', which is exactly the inward collapse
+Zhang et al.\ describe and which motivates their one-sided test. The natural inference is
+that a two-sided selector should win. It does not --- both \texttt{glp\_high} and
+\texttt{glp\_central} are indistinguishable from the pool ($p \approx 1$) at every $k$ and
+in all three properties. Within the generated pool, lower is better even though the pool
+as a whole sits on the wrong side of the real-activation reference. This sharpens rather
+than contradicts our standing ban on absolute diffusion loss as a quality metric: the
+absolute value is uninformative, and inverted, against real activations, while the
+relative ranking inside one pool is informative. It must be quoted as a within-pool
+ranking only.
+
+\paragraph{Pseudo-perplexity is inverted, not weak.} Its top $5\%$ is $34.5\%$ degenerate
+against a $2.2\%$ pool rate, a $15\times$ enrichment \emph{for} junk, consistent in all
+three properties ($39\%$, $27\%$, $39\%$). This is our earlier group-mean observation ---
+that pseudo-perplexity rates poly-Leu/Val junk better than our own clean output ---
+restated as a selector. Any pipeline that picks candidates by pseudo-perplexity is picking
+junk.
+
+\paragraph{Power.} The gate's low base rate bounds what this test can show: $\sim\!2\%$
+means a single run carries only 20--30 degenerate rows, so a top-$10\%$ selection from one
+run expects about three. The pooled number is the result; per-property rows are reported
+but should not carry a conclusion alone.
+\source{scripts/analyze\_typicality\_selector.py; runs/typicality\_selector/typicality\_selector.json}
+
+\section{Two preregistered controls, with decision rules}
+\label{sec:prereg}
+
+Both were submitted and still queued when this note was written. \textbf{No results are
+reported for either.} The decision rules are fixed here so the outcome cannot be chosen
+afterwards.
+
+\paragraph{(1A) Is the probing claim about what the prior learned, or about its search
+budget?} Our headline probing result selects, for each concept, the best single GLP
+meta-neuron by validation AUC. The candidate pool is
+$n_\text{blocks} \times d_\text{mlp} \times |u\text{-grid}| = 24 \times 1280 \times 3 =
+92{,}160$ units, against the SAE's $10{,}240$ --- a $9\times$ larger pool searched with
+validation selection. A sufficiently large pool of \emph{arbitrary} nonlinear features
+plus selection can win on its own, and nothing in the existing run separates that from
+learned structure. The control probes the same architecture \emph{at initialization}
+through the identical pipeline, in the same job as the trained arm so the comparison is
+internal; the trained arm reproducing its published mean is the setup check.
+\begin{quote}
+\textbf{Decision.} If the untrained arm lands clearly below the trained arm, the claim
+stands as a result. If it lands close, the corresponding section is rewritten as a
+methodological caveat: the candidate budget, not the training, is doing the work.
+\end{quote}
+
+\paragraph{(2) Does flow matching earn its cost as a selector?} Section~\ref{sec:selector}
+shows the GLP loss ranks within-pool quality; it does not show that a GLP is needed for it.
+The control scores the same generations with a Mahalanobis distance over the standardized
+activation store, re-embedding each sequence once and reading both statistics off the same
+activations, under the same stratified protocol. Our version uses the full covariance where
+theirs is diagonal, which makes it the \emph{stronger} cheap baseline --- the right
+direction for this test. The script prints a self-check correlating its recomputed
+diffusion loss against the stored column; a Spearman below $0.95$ means the protocols
+differ and voids the comparison.
+\begin{quote}
+\textbf{Decision.} If the Gaussian baseline ties, we say so: flow matching adds nothing as
+a selector, and the cheap statistic is the right tool. If the GLP wins under
+stratification, that is a result of our own.
+\end{quote}
+
+\section{What would change these conclusions}
+
+\begin{itemize}
+\item \textbf{Both property references measure natural proteins.} A good benchmark number
+licenses a readout on natural-like sequences, not on steered generations that have left the
+natural manifold --- which is the regime we actually score. Closing that gap needs the
+learned oracles of Section~\ref{sec:oracles} applied to generations, and even then the
+oracle is not a referee of its own success.
+\item \textbf{The selector is evaluated against our own degeneracy gate.} The gate is
+calibrated against real proteins rather than tuned against our output, but it is still one
+definition of ``bad'', and it is deliberately not a complexity filter. A selector that
+reduces gate rejections has not thereby been shown to improve foldability; pLDDT and pTM of
+the selected subsets are recorded alongside and are the independent check.
+\item \textbf{The selector selects, it does not repair.} It can only recover sequences a
+run already produced, so it helps while a viable tail remains and cannot manufacture one.
+\end{itemize}
+
+\begin{thebibliography}{9}
+\bibitem{zhang2026offmanifold}
+S.~Zhang, X.~Liu, F.~Z.~Peng, Z.~Yang, S.~Wu, Y.~Ma, and J.~Zhang.
+\newblock Off-manifold collapse in guided protein language models.
+\newblock arXiv:2608.18597, 2026.
+
+\bibitem{khurana2018deepsol}
+S.~Khurana, R.~Rawi, K.~Kunji, G.-Y.~Chuang, H.~Bensmail, and R.~Mall.
+\newblock DeepSol: a deep learning framework for sequence-based protein solubility
+prediction.
+\newblock \emph{Bioinformatics}, 34(15):2605--2613, 2018.
+
+\bibitem{jarzab2020meltome}
+A.~Jarzab, N.~Kurzawa, T.~Hopf, et al.
+\newblock Meltome atlas---thermal proteome stability across the tree of life.
+\newblock \emph{Nature Methods}, 17(5):495--503, 2020.
+
+\bibitem{dallago2021flip}
+C.~Dallago, J.~Mou, K.~E.~Johnston, B.~J.~Wittmann, N.~Bhattacharya, S.~Goldman,
+A.~Madani, and K.~K.~Yang.
+\newblock FLIP: benchmark tasks in fitness landscape inference for proteins.
+\newblock \emph{NeurIPS Datasets and Benchmarks}, 2021.
+
+\bibitem{bhandari2020swi}
+B.~K.~Bhandari, P.~P.~Gardner, and C.~S.~Lim.
+\newblock Solubility-weighted index: fast and accurate prediction of protein solubility.
+\newblock \emph{Bioinformatics}, 36(18):4691--4698, 2020.
+
+\bibitem{zeldovich2007ivywrel}
+K.~B.~Zeldovich, I.~N.~Berezovsky, and E.~I.~Shakhnovich.
+\newblock Protein and DNA sequence determinants of thermophilic adaptation.
+\newblock \emph{PLoS Computational Biology}, 3(1):e5, 2007.
+\end{thebibliography}
+
+\end{document}
