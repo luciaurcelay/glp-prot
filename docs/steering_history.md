@@ -2092,3 +2092,86 @@ reported.
   reference and price it at ~90x Mahalanobis), App. G (32-condition factorial concluding
   generator-side repair is property-specific — the direct counter-argument to our editing
   claim).
+
+## §20 The two proxy properties, benchmarked against measured data (2026-10-16)
+
+`thermostability` and `solubility` were added to the registry as compositional
+one-liners — IVYWREL fraction (Zeldovich) and the hydrophobicity-orthogonalized SWI
+residual (Bhandari) — and were never run. They differ in kind from the first three:
+GRAVY, charge and instability *are* their definitions, so there is nothing to validate,
+whereas these two are **proxies for a laboratory measurement** and can simply be wrong.
+
+Steering cannot detect that. Steering a compositional axis and then scoring the result
+with the same compositional formula is circular: it reports a large effect whether or not
+the sequences got more thermostable. So before any Exp B run on either, both were scored
+against published measured references.
+
+**Fetched** (`scripts/fetch_property_benchmarks.sh`, ~126 MB, into
+`$GLP_DATA_ROOT/benchmarks/`):
+
+- **Meltome Atlas** melting temperatures (Jarzab et al. 2020) via **FLIP**'s `meltome`
+  splits — `mixed_split.csv` test side, MMseqs2-clustered at 20% identity, n=3,127 after
+  dropping 7 non-canonical sequences.
+- **DeepSol**'s binary soluble/insoluble benchmark (Khurana et al. 2018, Zenodo
+  1162886) — the canonical `test_src`/`test_tgt` pair, n=1,999, 0 dropped. DeepSol's own
+  model scores 0.771 accuracy / 0.779 AUC on it.
+
+Loaders live in `glp_plm/eval/property_benchmarks.py`; the benchmark is
+`scripts/benchmark_property_proxies.py`. Nothing is fitted and only held-out splits are
+read, so no number here can be inflated by leakage.
+
+### §20.1 Headline: thermostability is weak-but-real, solubility is not validated
+
+All five registry properties plus **sequence length** are scored on both references —
+length because it is the classic confound of both tasks and a proxy that cannot beat
+`len(seq)` is not measuring chemistry.
+
+| reference | property under test | its metric | best control | paired delta (95% CI) | p |
+|---|---|---|---|---|---|
+| Meltome test, all lengths | thermostability | ρ = **0.210** | length (ρ = −0.191) | +0.019 [−0.025, +0.062] | 0.39 |
+| Meltome test, ≤400 aa | thermostability | ρ = **0.276** | GRAVY (ρ = 0.183) | **+0.093 [+0.032, +0.156]** | 0.004 |
+| DeepSol test, all lengths | solubility | AUC = **0.564** | length (AUC = 0.437) | +0.001 [−0.034, +0.035] | 0.93 |
+| DeepSol test, ≤400 aa | solubility | AUC = **0.562** | length (AUC = 0.432) | −0.007 [−0.045, +0.033] | 0.73 |
+
+- **Thermostability is usable in the length band we generate in.** Our generations are
+  100–200 aa; capped at ≤400 aa, IVYWREL reaches ρ=0.276 and beats every control
+  including GRAVY significantly. Across all lengths it merely ties sequence length, which
+  itself predicts Tm at |ρ|=0.19 — so always quote it with the length band, and never
+  across the unrestricted meltome.
+- **Solubility is not validated.** The SWI residual is statistically indistinguishable
+  from sequence length on measured solubility, in both length bands, against a reference
+  model at 0.779. It carries almost nothing about whether a protein actually dissolves.
+
+### §20.2 The orthogonalization is not what cost the solubility signal
+
+The obvious suspicion is that subtracting the hydrophobicity-parallel component
+(`_solubility_beta`) threw away the predictive part. It did not — raw published SWI is
+**worse**: DeepSol AUC 0.556 raw vs 0.564 for the residual (and on Tm, ρ=−0.094 raw vs
++0.038). So the registry's design decision stands, and the limit belongs to the SWI
+family as a single-number mean-weight score, not to our modification of it.
+
+### §20.3 A bug worth remembering: compare predictors ORIENTED
+
+The first version of the benchmark differenced *signed* metrics and reported
+thermostability beating length by **+0.40, p=0.0025**. That was an artifact: length
+predicts Tm at ρ=−0.19, and differencing signed values adds the two magnitudes together.
+A control on the far side of the null is a predictor with a sign, not a non-predictor.
+Every comparison now orients each predictor (negating a score maps ρ→−ρ and AUC→1−AUC)
+on the full sample, with the orientation held fixed across bootstrap resamples so the
+control gets its best sign — conservative for the claim under test. The true gap was
++0.019.
+
+### §20.4 Consequences
+
+1. **Do not run Exp B on `solubility` and report it as a solubility result.** The axis
+   can be steered and the move will be measurable, but the readout is not known to mean
+   solubility. Either report it explicitly as "the SWI-residual axis" with §20.1 attached,
+   or get an oracle first.
+2. **Exp B on `thermostability` is defensible**, scored within the ≤400 aa band and
+   reported alongside the control row — IVYWREL beats GRAVY there, which is the specific
+   thing that makes it not a relabelled hydrophobicity experiment.
+3. **Both references measure natural proteins.** A good number licenses a proxy as a
+   readout on natural-like sequences, not on steered generations off the manifold — the
+   same gap the degeneracy gate covers (§13.3). An independent learned predictor (an
+   ESM-2 head trained on these two training splits, which we have not built) is what
+   would close it, and is the only way to score a generation non-circularly.
