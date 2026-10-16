@@ -93,15 +93,16 @@ def main() -> None:
     from glp_plm.data.activation_extractor import ActivationExtractor
 
     extractor = ActivationExtractor(cfg.data.model_name, cfg.data.layer, device=device)
-    scaler = Scaler.load(args.scaler)
+    # .to(device) is REQUIRED, not tidiness: Scaler.standardize does
+    # `x.to(self.mean.device)`, so a CPU-loaded scaler silently drags z0 back to the CPU
+    # while per_sample_loss builds t and eps on the GPU, and the loss dies on a device
+    # mismatch. run_steering.py:1913 does the same.
+    scaler = Scaler.load(args.scaler).to(device)
     model = GLPDenoiser(cfg.model).to(device).eval()
     model.load_state_dict(torch.load(args.ckpt, map_location=device))
+    # No .to() for the Mahalanobis fit: `whiten` calls `self._on(x.device)`, which caches
+    # (mean, chol) per device and meets whatever device its input arrives on.
     maha = MahalanobisModel.load(args.mahalanobis)
-    if hasattr(maha, "to"):
-        try:
-            maha.to(device)
-        except Exception:
-            pass
 
     gen = torch.Generator(device=device).manual_seed(cfg.seed)
     t0 = time.time()
@@ -114,7 +115,7 @@ def main() -> None:
                 r[c] = ""
             continue
         acts = torch.from_numpy(extractor.extract_single(seq)).float()
-        d = maha.distance(acts.to(device) if device != "cpu" else acts)
+        d = maha.distance(acts.to(device))
         dl = fm.per_sample_loss(model, scaler, acts, n_repeats=args.n_repeats,
                                 device=device, generator=gen).mean()
         r["mahalanobis_mean"] = f"{float(d.mean()):.6f}"
