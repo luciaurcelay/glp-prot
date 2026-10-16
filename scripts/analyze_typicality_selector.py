@@ -245,6 +245,35 @@ def fisher(sel_degen: int, sel_n: int, pool_degen: int, pool_n: int) -> float:
     return float(p)
 
 
+def _clean_structure(tab: dict, mask: np.ndarray) -> dict:
+    """pLDDT/pTM of the selected GATE-PASSING rows, against the unselected gate-passing rows.
+
+    Clean-only is the metric that matters and the one the preregistration names. Computed
+    over all rows, a structural mean is confounded by the gate: degenerate sequences score
+    pLDDT ~66 against ~53 for clean output (docs/steering_history.md §13.3, §21.2), so a
+    selector that merely removes junk looks like it *lowered* foldability, and one that
+    imports junk looks like it raised it. Restricting both sides of the comparison to
+    gate-passing rows removes that entirely.
+    """
+    out: dict = {}
+    for name in ("plddt", "ptm"):
+        vals = tab.get(name)
+        if vals is None:
+            continue
+        ok = np.isfinite(vals) & ~tab["degenerate"]
+        sel, rest = mask & ok, (~mask) & ok
+        if sel.sum() < 3 or rest.sum() < 3:
+            continue
+        from scipy.stats import mannwhitneyu
+
+        out[f"{name}_clean_selected"] = float(np.mean(vals[sel]))
+        out[f"{name}_clean_rest"] = float(np.mean(vals[rest]))
+        out[f"{name}_clean_delta"] = float(np.mean(vals[sel]) - np.mean(vals[rest]))
+        out[f"{name}_clean_n"] = int(sel.sum())
+        out[f"{name}_clean_p"] = float(mannwhitneyu(vals[sel], vals[rest]).pvalue)
+    return out
+
+
 def evaluate(tab: dict, ks: Sequence[float], include_baselines: bool) -> dict:
     out: dict = {"n": tab["n"], "n_dropped_no_loss": tab["n_dropped_no_loss"],
                  "pool_degenerate_frac": float(tab["degenerate"].mean()),
@@ -274,6 +303,7 @@ def evaluate(tab: dict, ks: Sequence[float], include_baselines: bool) -> dict:
                                    if np.isfinite(tab["plddt"][m]).any() else None),
                     "ptm_mean": (float(np.nanmean(tab["ptm"][m]))
                                  if np.isfinite(tab["ptm"][m]).any() else None),
+                    **_clean_structure(tab, m),
                 }
             per_k[f"{k:.2f}"] = entry
         out["selectors"][name] = per_k
@@ -296,9 +326,14 @@ def format_block(label: str, res: dict, ks: Sequence[float]) -> str:
             if not e:
                 continue
             p_, s_ = e["pooled"], e["stratified"]
-            L.append(f"    {name:<18}{k:>6.2f}  "
-                     f"{100 * p_['degenerate_frac']:>13.1f}%  {p_['fisher_p_less']:>8.3g}   "
-                     f"{100 * s_['degenerate_frac']:>17.1f}%  {s_['fisher_p_less']:>8.3g}")
+            pl = s_.get("plddt_clean_selected")
+            dl = s_.get("plddt_clean_delta")
+            struct = (f"  | clean pLDDT {pl:5.1f} ({dl:+5.1f}, p={s_['plddt_clean_p']:.2g})"
+                      if pl is not None else "")
+            L.append(f"    {name:<22}{k:>5.2f}  "
+                     f"{100 * p_['degenerate_frac']:>12.1f}%  {p_['fisher_p_less']:>8.3g}   "
+                     f"{100 * s_['degenerate_frac']:>16.1f}%  {s_['fisher_p_less']:>8.3g}"
+                     f"{struct}")
     L.append(f"    (pool rate {100 * res['pool_degenerate_frac']:.1f}% is the number to beat)")
     return "\n".join(L)
 

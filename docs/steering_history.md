@@ -2327,3 +2327,77 @@ runs under `uniref50_500m_4096_d24_steering`.
 - §21.5's residual selector is a hypothesis, not a finding.
 - Absolute diffusion loss remains banned as a quality score (§19.3). Everything here is a
   within-pool, within-stratum ranking.
+
+## §22 Experiment 1A: the probing claim is NOT a candidate-budget artifact (2026-10-16)
+
+The worry: for each concept the headline probing result picks the best single GLP
+meta-neuron by validation AUC out of `n_blocks x d_mlp x |u_grid|` = 24 x 1280 x 3 =
+**92,160** candidates, against the SAE's **10,240**. A 9x larger pool searched with
+validation selection can win on its own, and nothing in the original run separated that
+from learned structure. `run_probing.py --methods glp,glp_rand,sae` adds the untrained
+arm: identical architecture at initialization, identical pipeline, same job.
+
+**Setup check first.** The trained and SAE arms reproduce the headline run exactly — glp
+0.8967 (headline 0.8969, diff −0.0002) and sae 0.8416 (exact) — so the control is
+interpretable against them rather than against a stored number.
+
+| arm | mean test AUC (104 concepts) | 95% CI |
+|---|---|---|
+| `glp` (trained) | **0.8967** | [0.8791, 0.9140] |
+| `sae` | 0.8416 | [0.8207, 0.8623] |
+| `glp_rand` (untrained) | **0.7853** | [0.7661, 0.8053] |
+
+- `glp` − `glp_rand` = **+0.1113**, Wilcoxon p=9.3e-19; trained wins **103/104** concepts.
+- `glp_rand` − `sae` = **−0.0563**, p=1.4e-13 — the untrained pool *loses to the SAE*.
+- Of the 94 trained-GLP wins over the SAE, only **16 survive** with random weights.
+- `glp_rand` picked u=0.9 for all 104 concepts (trained: 95x 0.9, 9x 0.5).
+
+**Decision (preregistered in `scripts/cluster/submit_randinit_probing.sh`): §3.2 stands as
+a result.** A 9x candidate budget of untrained nonlinear features does not beat the SAE,
+so the margin is not the search budget. Job 47395974, 9m50s on one H100 — this control was
+cheap and should have been run long ago.
+
+Caveat: one init seed (1234). Additional seeds are queued; a single draw is itself a
+sample, though a 0.11 AUC gap is far outside anything seed noise plausibly moves.
+
+## §23 Held-out test of the residual selector (650M): partially confirmed
+
+Preregistered in `docs/PREREG_residual_selector.md` **before** these numbers were seen.
+Held-out data: the three ESM-2 650M steering runs (3,360 rows, 86 degenerate = 2.6%), a
+different model scale from the 8M runs §21 searched.
+
+Stratified, k=0.10 primary; clean pLDDT is over gate-passing rows on both sides:
+
+| selector | %degen (pool 2.6%) | p | clean pLDDT | Δ | p |
+|---|---|---|---|---|---|
+| `resid_high` | **0.3%** | 0.0011 | 61.6 | +1.6 | 0.17 |
+| `glp_high` | **0.9%** | 0.022 | **70.5** | **+11.5** | 2e-31 |
+| `glp_low` | 0.6% | 0.006 | 49.5 | −11.9 | 1e-35 |
+| `glp_central` | 0.6% | 0.006 | 67.0 | +7.6 | 5e-15 |
+| `pppl_low` (published) | 16.4% | 1.0 | 72.8 | +13.8 | 4e-37 |
+| `pppl_high` (inverted) | 0.0% | 1e-04 | 44.3 | −17.7 | 1e-79 |
+
+**Verdict on the preregistered hypothesis: PARTIALLY CONFIRMED.** `resid_high` clears the
+degeneracy criterion (0.3% ≤ 2.6% pool, p=0.0011) and **fails** the foldability criterion,
+which required ≥ +3 clean pLDDT at p<0.01: it gets +1.6 (p=0.17) at k=0.10 and +2.4
+(p=0.0018) at k=0.20. Per the rule, it is reported as a one-sided selector — junk removal
+at no foldability cost — and **not** as resolving the trade-off. The +6 pLDDT seen at 8M
+did not transfer.
+
+**The bigger finding is that `glp_high` works on BOTH axes at 650M**: +11.5 clean pLDDT
+(p=2e-31) *and* degeneracy 0.9% against a 2.6% pool. This is exactly Zhang et al.'s
+result, in their direction (keep the less-typical/high-loss candidates), and it is on
+held-out data at a different scale. It is also *better* than at 8M, where `glp_high`
+enriched junk 2x (4.3% vs 2.2%).
+
+**So the loss-vs-junk relationship is scale-dependent and the 8M trade-off is the
+exception, not the rule.** At 650M there is no trade-off to resolve, which is why the
+residual — built to resolve one — adds nothing there. Caveat on multiplicity: `glp_high`
+was among the selectors searched at 8M, so its held-out number is a legitimate
+out-of-sample estimate, but choosing it *because* it won here would be a fresh search;
+the effect size (p=2e-31) is not plausibly a multiplicity artifact.
+
+**Still true at both scales:** pseudo-perplexity as published is inverted for junk
+(16.4% at 650M, 34.5% at 8M), and its inverse is junk-free but structurally terrible
+(−17.7 pLDDT). The only selector that is good on both axes is the GLP's, in the high-loss
+direction.
