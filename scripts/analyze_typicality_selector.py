@@ -188,6 +188,25 @@ def selector_scores(tab: dict, include_baselines: bool) -> Dict[str, np.ndarray]
     if include_baselines and np.isfinite(tab["pppl"]).any():
         # Pseudo-perplexity: lower = more natural, same orientation as glp_low.
         sel["pseudo_perplexity"] = np.where(np.isfinite(tab["pppl"]), tab["pppl"], np.inf)
+        # ...and backwards, which is what actually removes junk (§21.5): pppl rates
+        # low-complexity output as MORE natural than our clean output, so its worst end
+        # is the clean one. Scored because it is the free baseline the GLP must beat.
+        sel["pseudo_perplexity_high"] = np.where(np.isfinite(tab["pppl"]), -tab["pppl"], np.inf)
+
+    # The residual selector. Spearman(loss, pppl) = -0.59 on clean rows, so most of the
+    # loss is pppl with a flipped sign; this removes that shared component and keeps only
+    # what the GLP knows that pppl does not. Fitted WITHIN this pool by ordinary least
+    # squares on the two columns, which is a within-pool re-expression and so inherits
+    # the same "ranking only, never an absolute score" restriction as the loss itself.
+    if np.isfinite(tab["pppl"]).any():
+        m = np.isfinite(tab["pppl"]) & np.isfinite(loss)
+        if m.sum() > 10:
+            A = np.vstack([np.ones(m.sum()), tab["pppl"][m]]).T
+            beta = np.linalg.lstsq(A, loss[m], rcond=None)[0]
+            resid = np.full(len(loss), np.nan)
+            resid[m] = loss[m] - A @ beta
+            sel["resid_high"] = np.where(np.isfinite(resid), -resid, np.inf)
+            sel["resid_low"] = np.where(np.isfinite(resid), resid, np.inf)
     return sel
 
 
@@ -378,7 +397,7 @@ def main() -> None:
 
     best = None
     for name, per_k in pooled_res["selectors"].items():
-        if not name.startswith("glp_"):
+        if not (name.startswith("glp_") or name.startswith("resid_")):
             continue
         for k, e in per_k.items():
             lift = e["stratified"]["lift_vs_pool"]
