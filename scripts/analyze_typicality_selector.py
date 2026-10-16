@@ -73,16 +73,22 @@ DEFAULT_RUNS: List[Tuple[str, str]] = [
 DEFAULT_KS = (0.05, 0.10, 0.20, 0.50)
 
 
-def _run_csv(run_dir: Path) -> Path:
+def _run_csv(run_dir: Path, typicality_dir: Optional[Path] = None) -> Path:
     """The augmented CSV if `rescore_typicality_baselines.py` has been run, else the run's own.
 
     Preferring the augmented copy is what makes the Mahalanobis baseline appear
     automatically once it exists, without a second code path: it is the same rows plus
     extra columns, so every GLP number is unchanged by the switch.
+
+    `typicality_dir/<run leaf>/` is checked first: the steering_crg runs belong to another
+    user and are read-only to us, so the rescore writes its copy there instead.
     """
     base = find_run_csv(run_dir)
-    aug = base.with_name(f"{base.stem}_typicality.csv")
-    return aug if aug.exists() else base
+    name = f"{base.stem}_typicality.csv"
+    for aug in ([typicality_dir / run_dir.name / name] if typicality_dir else []) + [base.with_name(name)]:
+        if aug.exists():
+            return aug
+    return base
 
 
 def _merge_fold_confidence(run_dir: Path, rows: List[dict]) -> int:
@@ -109,7 +115,7 @@ def _merge_fold_confidence(run_dir: Path, rows: List[dict]) -> int:
     return n
 
 
-def load_run(run_dir: Path) -> Tuple[List[dict], Optional[float]]:
+def load_run(run_dir: Path, typicality_dir: Optional[Path] = None) -> Tuple[List[dict], Optional[float]]:
     """Rows of a finished Exp B run, plus that run's real-activation loss baseline.
 
     The baseline is `diagnostic_{A,B}_means['baseline']` in the run's own summary.json:
@@ -117,7 +123,9 @@ def load_run(run_dir: Path) -> Tuple[List[dict], Optional[float]]:
     what `glp_central` measures distance from, and it is read per run rather than pooled
     because it is a property of that run's start set.
     """
-    rows = list(csv.DictReader(_run_csv(run_dir).open(newline="")))
+    src = _run_csv(run_dir, typicality_dir)
+    print(f"[load] {run_dir.name}: {src}")
+    rows = list(csv.DictReader(src.open(newline="")))
     n_fold = _merge_fold_confidence(run_dir, rows)
     baseline = None
     summary = run_dir / "metrics" / "summary.json"
@@ -354,7 +362,11 @@ def main() -> None:
                          "own repair work (corrected activations were explicitly pulled "
                          "toward this very model's manifold)")
     ap.add_argument("--out-dir", default="runs/typicality_selector")
+    ap.add_argument("--typicality-dir", default=os.environ.get("GLP_TYPICALITY_DIR"),
+                    help="where rescore_typicality_baselines.py wrote <run leaf>/*_typicality.csv "
+                         "when the run dir itself is not writable")
     args = ap.parse_args()
+    typ_dir = Path(args.typicality_dir) if args.typicality_dir else None
 
     ks = [float(k) for k in args.ks.split(",") if k.strip()]
     root = Path(args.runs_root)
@@ -374,7 +386,7 @@ def main() -> None:
         if not run_dir.exists():
             print(f"[skip] {label}: {run_dir} not found")
             continue
-        rows, baseline = load_run(run_dir)
+        rows, baseline = load_run(run_dir, typ_dir)
         if args.arm != "all":
             want = "True" if args.arm == "corrected" else "False"
             rows = [r for r in rows

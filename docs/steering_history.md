@@ -2357,8 +2357,21 @@ a result.** A 9x candidate budget of untrained nonlinear features does not beat 
 so the margin is not the search budget. Job 47395974, 9m50s on one H100 — this control was
 cheap and should have been run long ago.
 
-Caveat: one init seed (1234). Additional seeds are queued; a single draw is itself a
-sample, though a 0.11 AUC gap is far outside anything seed noise plausibly moves.
+~~Caveat: one init seed (1234). Additional seeds are queued.~~ Superseded — three seeds
+now (jobs 47397156 / 47398262, 2026-10-16; `probing_randinit_s{7,2026}.json` in
+`randinit_control_d24/metrics/`; seed 1234 re-derived from the per-concept rows matches
+the table above exactly):
+
+| init seed | `glp_rand` AUC | trained − rand | trained wins | rand − SAE | wins surviving |
+|---|---|---|---|---|---|
+| 1234 | 0.7853 | +0.1113 (p=9.3e-19) | 103/104 | −0.0563 (p=1.4e-13) | 16/94 |
+| 7 | 0.7913 | +0.1053 (p=8.5e-19) | 104/104 | −0.0503 (p=3.9e-13) | 21/94 |
+| 2026 | 0.7772 | +0.1195 (p=9.9e-19) | 102/104 | −0.0645 (p=3.8e-15) | 17/94 |
+
+Seed-to-seed SD of the mean is **0.007** (range 0.014) against a 0.11 gap: the verdict
+does not depend on the draw. Stronger still, taking the **best of the three seeds per
+concept** — tripling the untrained budget again, to ~276k candidates — reaches only
+0.8086, still below the SAE (p=3.4e-08). Wilcoxon tests are paired over 104 concepts.
 
 ## §23 Held-out test of the residual selector (650M): partially confirmed
 

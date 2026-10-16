@@ -77,6 +77,9 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=0, help="first N rows only (smoke test)")
     ap.add_argument("--device", default=None)
     ap.add_argument("--out-csv", default=None)
+    ap.add_argument("--out-dir", default=None,
+                    help="write <out-dir>/<stem>_typicality.csv instead of into --run-dir "
+                         "(for runs we cannot write to); --out-csv takes precedence")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
@@ -150,7 +153,10 @@ def main() -> None:
               f"means {check['mean_stored']:.4f} / {check['mean_recomputed']:.4f}")
         print(f"[self-check] {verdict}")
 
-    dest = Path(args.out_csv) if args.out_csv else run_dir / f"{src.stem}_typicality.csv"
+    name = f"{src.stem}_typicality.csv"
+    dest = (Path(args.out_csv) if args.out_csv else
+            Path(args.out_dir) / name if args.out_dir else run_dir / name)
+    dest.parent.mkdir(parents=True, exist_ok=True)
     fields = list(rows[0].keys())
     with dest.open("w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=fields)
