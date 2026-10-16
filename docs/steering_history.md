@@ -2437,9 +2437,12 @@ so both statistics sit on the same protocol. Augmented CSVs:
 | `resid_high` | 0.20 | 0.3% | +5.8 |
 | `maha_resid_high` | 0.20 | 0.0% | +6.4 |
 
-**Decision (rule stated in `submit_typicality_baselines.sh` before the run): the Gaussian
-ties, so at 8M flow matching earns nothing as a post-hoc selector, and the paper must say
-so.** Every direction the GLP selects in, the Gaussian matches or slightly beats, at ~90x
+**Decision: the Gaussian ties.** The launcher's preregistered wording was "flow matching
+earns nothing as a selector"; the project framing (user, 2026-10-17) is that the GLP does
+not need to *beat* Mahalanobis here — **parity is the claim**: the GLP is as good a
+post-hoc selector as the dedicated statistic, *and* is a generative prior that can edit
+and generate on-manifold, which a Gaussian cannot (the remaining tests). What the paper
+must not claim is a selector advantage. Every direction the GLP selects in, the Gaussian matches or slightly beats, at ~90x
 less cost — including the residual construction of §21/§23, which was the last candidate
 for "something only the GLP knows". The residual's value is real but it is a property of
 *atypicality net of pseudo-perplexity*, not of the diffusion prior.
@@ -2447,4 +2450,4 @@ for "something only the GLP knows". The residual's value is real but it is a pro
 **Not yet tested: 650M**, where §23's held-out result (glp_high good on both axes) was the
 strongest. That needs a 650M Mahalanobis fit (`scripts/fit_mahalanobis.py` on the 650M
 store) before the scale dependence can be credited to the GLP rather than to atypicality.
-Until then the selector subsection should not claim a GLP-specific advantage at any scale.
+Until then the selector subsection should claim parity, not an advantage, at any scale.
