@@ -2414,3 +2414,37 @@ the effect size (p=2e-31) is not plausibly a multiplicity artifact.
 (16.4% at 650M, 34.5% at 8M), and its inverse is junk-free but structurally terrible
 (−17.7 pLDDT). The only selector that is good on both axes is the GLP's, in the high-loss
 direction.
+
+## §24 Step 2: the Gaussian ties the GLP as a selector at 8M (2026-10-17)
+
+Job 47412157 (1m40s, acc_debug) rescored the three canonical 8M Exp B runs with the
+Mahalanobis distance from the same re-embedding pass that recomputes the GLP loss. The
+self-check passes on all three (Spearman recomputed vs stored loss 0.986 / 0.981 / 0.985),
+so both statistics sit on the same protocol. Augmented CSVs:
+`$GLP_RUNS_ROOT/typicality_rescored/<run>/`; table: `runs/typicality_selector/`.
+
+**The two statistics are nearly the same ranking:** Spearman(GLP loss, d_M) = 0.952 /
+0.946 / 0.958 per run, unchanged on clean rows only. Pooled, stratified, n=3360:
+
+| selector | k | %degen (pool 2.2%) | clean pLDDT Δ |
+|---|---|---|---|
+| `glp_high` | 0.20 | 4.3% | +9.7 (p=2e-63) |
+| `mahalanobis_high` | 0.20 | 4.5% | +10.2 (p=2e-68) |
+| `glp_low` | 0.20 | 0.4% | −10.7 |
+| `mahalanobis_low` | 0.20 | 0.3% | −11.4 |
+| `resid_high` (GLP, pppl removed) | 0.10 | 0.0% | +6.6 (p=8e-20) |
+| `maha_resid_high` (same, on d_M) | 0.10 | 0.0% | +7.6 (p=2e-24) |
+| `resid_high` | 0.20 | 0.3% | +5.8 |
+| `maha_resid_high` | 0.20 | 0.0% | +6.4 |
+
+**Decision (rule stated in `submit_typicality_baselines.sh` before the run): the Gaussian
+ties, so at 8M flow matching earns nothing as a post-hoc selector, and the paper must say
+so.** Every direction the GLP selects in, the Gaussian matches or slightly beats, at ~90x
+less cost — including the residual construction of §21/§23, which was the last candidate
+for "something only the GLP knows". The residual's value is real but it is a property of
+*atypicality net of pseudo-perplexity*, not of the diffusion prior.
+
+**Not yet tested: 650M**, where §23's held-out result (glp_high good on both axes) was the
+strongest. That needs a 650M Mahalanobis fit (`scripts/fit_mahalanobis.py` on the 650M
+store) before the scale dependence can be credited to the GLP rather than to atypicality.
+Until then the selector subsection should not claim a GLP-specific advantage at any scale.

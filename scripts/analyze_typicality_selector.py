@@ -215,6 +215,15 @@ def selector_scores(tab: dict, include_baselines: bool) -> Dict[str, np.ndarray]
             resid[m] = loss[m] - A @ beta
             sel["resid_high"] = np.where(np.isfinite(resid), -resid, np.inf)
             sel["resid_low"] = np.where(np.isfinite(resid), resid, np.inf)
+        # The same construction on the Gaussian. Spearman(loss, d_M) is ~0.95 per run, so
+        # if this matches resid_high the residual is not something only the GLP knows.
+        mm = m & np.isfinite(tab.get("maha", np.full(len(loss), np.nan)))
+        if include_baselines and mm.sum() > 10:
+            A = np.vstack([np.ones(mm.sum()), tab["pppl"][mm]]).T
+            beta = np.linalg.lstsq(A, tab["maha"][mm], rcond=None)[0]
+            mres = np.full(len(loss), np.nan)
+            mres[mm] = tab["maha"][mm] - A @ beta
+            sel["maha_resid_high"] = np.where(np.isfinite(mres), -mres, np.inf)
     return sel
 
 
