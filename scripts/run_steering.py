@@ -580,6 +580,7 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
                           selection: str = "random", n_mutations: Optional[int] = None,
                           no_revisit: bool = False,
                           score_vec: Optional[torch.Tensor] = None,
+                          density_fn: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
                           diag_fn: Optional[Callable[[int, torch.Tensor, torch.Tensor], None]] = None,
                           select_fn: Optional[Callable[[int, str], float]] = None,
                           log_fn: Optional[Callable[[int, str], None]] = None
@@ -641,7 +642,8 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
     # relatedness and confidence both rank positions and take a fixed edit budget; honor
     # --n-mutations if set, else default to the same round(mask_fraction * L) the random loop
     # uses so the modes are compared at an identical number of edits per round.
-    k = n_mutations if (selection in ("relatedness", "confidence") and n_mutations) else max(1, round(mask_fraction * L))
+    k = n_mutations if (selection in ("relatedness", "confidence", "off_manifold", "typical")
+                        and n_mutations) else max(1, round(mask_fraction * L))
     k = min(max(1, k), L)
     # Positions still eligible this round. Under --mask-without-replacement this shrinks
     # as positions get used up (the pool Huang et al. draw from); otherwise it stays all
@@ -694,6 +696,26 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
             cur = tokens[0, 1:L + 1].to(probs.device)
             conf = probs.gather(1, cur.unsqueeze(1)).squeeze(1)
             order = torch.argsort(conf[cand.to(conf.device)])[:kk].cpu()
+        elif selection in ("off_manifold", "typical") and density_fn is not None:
+            # Step 3A: let the PRIOR choose where to edit. `density_fn` returns the GLP's
+            # per-position flow-matching loss on the current (unmasked) activations, so a
+            # HIGH value means "this residue's activation is atypical for real proteins".
+            #
+            # The two directions are opposite hypotheses about what an edit budget is for,
+            # and only the experiment can say which (if either) beats a random mask at the
+            # same k:
+            #   off_manifold -- rewrite what the prior finds least protein-like, i.e. spend
+            #                   the budget repairing the sequence's own worst residues;
+            #   typical      -- rewrite what it finds most ordinary, on the view that a
+            #                   well-determined residue is the cheapest one to change.
+            # Both are ranked on the SAME k as random, so this swaps WHICH positions move,
+            # never how many -- the matched-budget requirement the plan fixes in advance.
+            with torch.no_grad():
+                _, h_clean = steerer.forward(tokens, attn, override=None)
+            dens = density_fn(h_clean[0, 1:L + 1, :]).to(cand.device).float()
+            # descending for off_manifold (highest loss first), ascending for typical
+            keys = -dens if selection == "off_manifold" else dens
+            order = torch.argsort(keys[cand])[:kk].cpu()
         else:
             order = torch.randperm(cand.numel(), generator=generator)[:kk]
         perm = cand[order]
@@ -1674,7 +1696,8 @@ def main():
                     help="[--generation-pilot] sampling temperatures to sweep. Repeatedly "
                          "sampling at T=1.0 from an 8M model is the suspected drift source: "
                          "30 rounds at 10%% masking resample each position ~3x")
-    ap.add_argument("--mask-selection", choices=["random", "relatedness", "confidence"],
+    ap.add_argument("--mask-selection",
+                    choices=["random", "relatedness", "confidence", "off_manifold", "typical"],
                     default="random",
                     help="[B] how each round picks positions to mutate. 'random': a uniform "
                          "mask_fraction subset (what this repo has always done). "
@@ -1688,7 +1711,13 @@ def main():
                          "Random masking rewrites every position ~3x over 30 rounds and destroys "
                          "the fold (starting proteins pTM 0.501 -> 0.256 after five rounds, with "
                          "no steering at all); relatedness and confidence both leave "
-                         "already-good residues alone.")
+                         "already-good residues alone. "
+                         "'off_manifold'/'typical' (step 3A): rank by the GLP's own "
+                         "per-position diffusion loss and mask the k most atypical, or the k "
+                         "most ordinary, respectively — the prior choosing WHERE to edit, "
+                         "which is a job the Mahalanobis baseline that ties it as a selector "
+                         "(§24-§25) cannot do. Same k as random, so the comparison is at a "
+                         "matched edit budget.")
     ap.add_argument("--mask-without-replacement", action="store_true",
                     help="[B] draw each round's masked positions from the ones NOT YET "
                          "resampled, so --n-rounds x --mask-fraction = 1.0 covers every "
@@ -2490,6 +2519,13 @@ def main():
                             seed_i = args.seed * 1_000_003 + sample_id
                             g = torch.Generator().manual_seed(seed_i)
                             g_dev = torch.Generator(device=device).manual_seed(seed_i)
+                            # Step 3A's density scoring draws its own (t, eps), so it must
+                            # NOT share g_dev: scoring positions would otherwise advance the
+                            # sampling stream and the new selection modes would differ from
+                            # `random` in the generation noise as well as in which positions
+                            # move, which is not the matched-budget comparison the plan asks
+                            # for. Offset is an arbitrary fixed prime.
+                            g_dens = torch.Generator(device=device).manual_seed(seed_i + 7919)
 
                             (init_tokens, length, init_sequence_id, init_score,
                              init_seq) = build_init(i, g, direction)
@@ -2638,7 +2674,15 @@ def main():
                                     # cosine is scale-invariant, so the alpha_scale on diffmean_vec
                                     # is irrelevant here and only the sign matters. Inert for
                                     # random/confidence (they ignore score_vec).
-                                    score_vec=None if is_a else sign * diffmean_vec)
+                                    score_vec=None if is_a else sign * diffmean_vec,
+                                    # Step 3A's per-position signal. Raw (un-standardized)
+                                    # activations in, one loss per residue out — the same
+                                    # statistic the selector ranked whole sequences by,
+                                    # applied per position. Built unconditionally; inert for
+                                    # the selection modes that ignore it.
+                                    density_fn=lambda a: fm.per_sample_loss(
+                                        model, scaler, a, n_repeats=args.n_repeats,
+                                        device=device, generator=g_dens))
 
                             if args.n_candidates > 1:
                                 cand_scorer = make_sequence_scorer(
