@@ -1,0 +1,297 @@
+% ============================================================================
+%  Controls, parity, and the full evaluation set
+%  Companion note to the GLP/PLM working draft — results of 16–17 October 2026
+%
+%  Scope: three things that were open when docs/readouts_and_selectors.tex was
+%  written, now measured.
+%    (1) the untrained-GLP control for the probing claim, across three init seeds;
+%    (2) whether a cheap Gaussian (Mahalanobis) matches the GLP as a post-hoc
+%        selector — at 8M and at 650M;
+%    (3) whether the 8M probing numbers survive the whole evaluation set, since
+%        every 8M number published so far used 25% of it.
+%
+%  FRAMING (set by the project lead, 2026-10-17): on selection the claim is
+%  PARITY, not superiority. The GLP need not beat the Gaussian at ranking; it
+%  needs to be as good, while also being a generative prior that can edit and
+%  generate on-manifold, which a covariance cannot. Those generative tests are
+%  not in this note — they are the remaining work.
+%
+%  BUILD NOTES
+%  -----------
+%  Self-contained: `article` + a \thebibliography block, so it compiles with no
+%  .bib and no style file. Matches docs/readouts_and_selectors.tex so the two can
+%  be folded together.
+%
+%  NOT COMPILABLE ON THE MN5 LOGIN NODES: their TeX Live ships almost no font
+%  metrics (cmbx10/cmti10/T1/TS1 absent, mktextfm cannot generate them for want of
+%  modes.mf), so even \textbf fails. Build on Overleaf or any full TeX install.
+%  Structure checked with scripts/check_tex_structure.py.
+%
+%  Every number traces to a committed artifact named in a \source line.
+%  Lab-notebook record: docs/steering_history.md §22, §24, §25, §26.
+% ============================================================================
+
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{graphicx}
+
+\newcommand{\source}[1]{\par\smallskip{\footnotesize\textsf{source:} \texttt{#1}}\par}
+
+\title{\large Controls for the GLP probing claim, selector parity against a
+Gaussian, and the probing numbers on the full evaluation set}
+\author{}
+\date{17 October 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent Three open questions, measured. First, the probing claim survives its
+strongest control: an \emph{untrained} GLP of identical architecture, searched over the
+same candidate pool, reaches $0.785$--$0.791$ mean test AUC across three
+initialisation seeds and \emph{loses} to the SAE's $0.846$, while the trained GLP
+reaches $0.902$. The margin is therefore not a search-budget artifact. Second, a
+Mahalanobis distance fitted in minutes matches the GLP as a post-hoc selector of
+generated sequences at both model scales (Spearman $\approx 0.95$ between the two
+rankings); we report this as \emph{parity}, which is the honest reading, and locate
+the prior's distinct value in on-manifold editing and generation rather than in
+ranking. Third, every 8M probing number published so far used one quarter of the
+evaluation set; on the full set all arms rise by $\approx 0.005$ and every margin is
+unmoved, so the comparison was always sound, though the quoted absolutes shift in the
+third decimal.
+\end{abstract}
+
+% ===========================================================================
+\section{The probing margin is not a search-budget artifact}
+% ===========================================================================
+
+For each concept the probing protocol selects the single best meta-neuron by
+validation AUC from $n_{\text{blocks}} \times d_{\text{mlp}} \times |u\text{-grid}|
+= 24 \times 1280 \times 3 = 92{,}160$ candidates, against the SAE's $10{,}240$ \cite{simon2024interplm}. A
+$9\times$ pool searched with validation selection can win on its own, and nothing in
+the original experiment separated that from learned structure.
+
+The control is an untrained GLP: identical architecture at initialisation, identical
+pipeline, identical candidate pool, same job. If the budget were doing the work, random
+weights would suffice.
+
+\begin{table}[h]
+\centering
+\caption{Untrained control across three initialisation seeds, 104 concepts, 8M host.
+Wilcoxon tests are paired over concepts. The trained and SAE arms were re-run inside
+the same job and reproduced the reference run exactly ($0.8967$ vs $0.8969$; SAE
+exact), so the control is interpretable against them rather than against a stored
+number.}
+\label{tab:randinit}
+\begin{tabular}{lccccc}
+\toprule
+init seed & untrained AUC & trained $-$ untrained & trained wins & untrained $-$ SAE & wins surviving \\
+\midrule
+1234 & 0.7853 & $+0.1113$ ($p{=}9.3\mathrm{e}{-}19$) & 103/104 & $-0.0563$ & 16/94 \\
+7    & 0.7913 & $+0.1053$ ($p{=}8.5\mathrm{e}{-}19$) & 104/104 & $-0.0503$ & 21/94 \\
+2026 & 0.7772 & $+0.1195$ ($p{=}9.9\mathrm{e}{-}19$) & 102/104 & $-0.0645$ & 17/94 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Seed-to-seed standard deviation of the mean is $0.007$ (range $0.014$) against a
+$0.11$ gap, so the verdict does not depend on the draw. A stronger version of the same
+test: taking the \emph{best of the three seeds per concept} triples the untrained
+budget again, to ${\sim}276$k candidates, and still reaches only $0.8086$ --- below the
+SAE ($p{=}3.4\mathrm{e}{-}08$). Of the 94 concepts where the trained GLP beats the
+SAE, only 16--21 survive with random weights.
+
+\source{runs/randinit\_control\_d24/metrics/probing\_randinit\{,\_s7,\_s2026\}.json; steering\_history.md §22}
+
+\paragraph{Scope.} This control has not been run at 650M, where the candidate
+asymmetry is larger still ($24 \times 5120 \times 3 = 368{,}640$ against $10{,}240$,
+a $36\times$ pool). The launcher and config are prepared
+(\texttt{submit\_randinit\_probing\_650m.sh}); until it runs, the 650M reproduction
+should not be quoted as an independent confirmation.
+
+% ===========================================================================
+\section{Selector parity against a Gaussian}
+% ===========================================================================
+
+Ranking finished generations by the prior's flow-matching loss selects real quality.
+The question this section settles is what that is worth against the cheap statistic it
+must be priced against: a Mahalanobis distance to the mean of real activations, which
+Zhang et al.\ \cite{zhang2026offmanifold} use as an on-manifold filter and which costs roughly $90\times$ less ---
+one pass over a row sample to estimate a $d \times d$ covariance, no training.
+
+\subsection{The two rankings are nearly the same}
+
+Both statistics were computed in the same re-embedding pass over the same generations,
+and a self-check correlating the recomputed loss against the stored column guards the
+protocol (Spearman $0.981$--$0.995$ on all six runs; below $0.95$ would void the
+comparison).
+
+Spearman correlation between the GLP loss and $d_M$, per run: $0.946$, $0.952$,
+$0.958$ at 8M and $0.944$, $0.944$, $0.948$ at 650M, unchanged when restricted to
+non-degenerate rows. The two statistics are near-collinear at both scales.
+
+\subsection{Neither dominates; the axes split}
+
+Selection keeps the top $k$ fraction within strata of (alpha, arm, direction), so the
+selected set has the parent pool's composition and cannot gain by shifting weight to
+easy cells. Junk is counted by a calibrated degeneracy gate; foldability is pLDDT over
+gate-passing rows on \emph{both} sides, because degenerate sequences score
+\emph{higher} pLDDT than clean output and a mean over all rows would make junk removal
+look like a loss of quality.
+
+\begin{table}[h]
+\centering
+\caption{Stratified selection at $k{=}0.10$, pooled over three properties
+($n{=}3360$ per scale). $\Delta$pLDDT is against the parent pool, clean rows only.
+\emph{Pool} junk rates: 2.2\% at 8M, 2.6\% at 650M.}
+\label{tab:parity}
+\begin{tabular}{llcccc}
+\toprule
+scale & selector & \% junk & $p$ & $\Delta$ clean pLDDT & $p$ \\
+\midrule
+8M   & GLP, high end      & 3.0\% & 0.885 (ns) & $+9.2$  & 7e-33 \\
+8M   & Gaussian, high end & 3.3\% & 0.939 (ns) & $+9.5$  & 5e-35 \\
+8M   & GLP residual       & 0.0\% & 4e-04      & $+6.6$  & 8e-20 \\
+8M   & Gaussian residual  & 0.0\% & 4e-04      & $+7.6$  & 2e-24 \\
+\midrule
+650M & GLP, high end      & \textbf{0.9\%} & \textbf{0.022} & $+11.5$ & 2e-31 \\
+650M & Gaussian, high end & 1.2\% & 0.058 (ns) & \textbf{$+14.1$} & 5e-46 \\
+650M & GLP residual       & 0.3\% & 0.001      & $+1.6$  & 0.17 (ns) \\
+650M & Gaussian residual  & 0.0\% & 1e-04      & $+3.3$  & 0.001 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+At 650M the two statistics split the two outcome axes. On junk removal under
+stratification the GLP is the one that clears the decision rule at the primary keep
+rate ($p{=}0.022$) where the Gaussian does not ($p{=}0.058$, and $p{=}0.434$ at
+$k{=}0.20$); on foldability the Gaussian leads by ${\sim}2.6$ pLDDT. Neither
+dominates.
+
+\paragraph{The honest reading is parity.} A covariance fitted in minutes is as good a
+post-hoc selector as a trained flow-matching prior. We therefore do not claim a
+selector advantage at any scale. What the comparison does establish is that the
+prior's ranking is \emph{not worse} than the dedicated statistic --- and the prior,
+unlike a covariance, can be sampled from and corrected towards, which is where its
+distinct value must come from. Those generative tests are not reported here.
+
+\paragraph{Two caveats against over-reading the Gaussian's foldability lead.} Its own
+fit diagnostic calls it crude: $p_{99}/p_{50} = 1.80$, where a Gaussian would give
+${\sim}1.1$, i.e.\ the activation distribution is far heavier-tailed than the fit
+assumes. And the lead is not evidence of a good selector in isolation --- pseudo-%
+perplexity tops the pLDDT column at $+17.6$ while selecting $9.7\%$ junk, so that
+column on its own rewards junk-seeking selectors.
+
+\paragraph{The fit is not undersampled.} Refitting at $2$M rows against the $500$k
+used for the headline moves no quantile past the third digit ($p_{50}$ $34.085
+\rightarrow 34.027$; $p_{99}$ $61.475 \rightarrow 61.461$; $\mathrm{cond}(\Sigma)$
+identical at $4.5\mathrm{e}3$). The Gaussian's performance is a property of the
+statistic, not of a thin covariance estimate.
+
+\source{runs/typicality\_selector\{,\_650m\}/; steering\_history.md §24, §25}
+
+\paragraph{What this costs the earlier residual claim.} A selector built on the GLP
+loss with pseudo-perplexity regressed out was the last candidate for ``something only
+the prior knows''. The same construction on $d_M$ matches it at 8M and beats it at
+650M, so the residual's value belongs to \emph{atypicality net of
+pseudo-perplexity}, not to the diffusion prior.
+
+% ===========================================================================
+\section{The 8M probing numbers on the full evaluation set}
+% ===========================================================================
+
+Every 8M probing number published so far --- the headline and the control of
+Table~\ref{tab:randinit} alike --- ran with one shard per split: $1.26$M of $5.05$M
+evaluation residues, \textbf{25\%}. The default came from a cluster launcher and
+existed to bound a cache on a 16\,GB laptop. All arms always saw the same residues, so
+the \emph{comparison} was never unfair; what was unverified is whether the absolute
+AUCs survive the other 75\%.
+
+The concept list is frozen (224 candidates), so nothing new was invented, but 110
+concepts now clear the minimum-positives bar against 104 before --- six that
+previously lacked positives.
+
+\begin{table}[h]
+\centering
+\caption{Probing on 25\% vs 100\% of the evaluation set, 8M host, restricted to the
+\emph{same} 104 concepts so the rows are comparable. Wilcoxon is paired over concepts.}
+\label{tab:fulldata}
+\begin{tabular}{lcccc}
+\toprule
+arm & 25\% & 100\% & $\Delta$ & Wilcoxon \\
+\midrule
+GLP (trained)   & 0.8967 & \textbf{0.9024} & $+0.0057$ & 0.12 (ns) \\
+SAE             & 0.8416 & \textbf{0.8462} & $+0.0045$ & 0.35 (ns) \\
+GLP (untrained) & 0.7853 & \textbf{0.7915} & $+0.0062$ & 0.12 (ns) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+All three arms rise by the same ${\approx}0.005$ and none significantly, so the
+margins --- which are what the probing claim and its control assert --- are unmoved:
+GLP $-$ SAE $+0.0550 \rightarrow +0.0562$ ($p{=}1.6\mathrm{e}{-}18$, 101/104 concepts);
+GLP $-$ untrained $+0.1113 \rightarrow +0.1109$ (104/104); untrained $-$ SAE $-0.0563
+\rightarrow -0.0547$. Over all 110 concepts: GLP $0.9026$, SAE $0.8453$, untrained
+$0.7911$; GLP $-$ SAE $+0.0574$ ($p{=}1.9\mathrm{e}{-}19$, 106/110).
+
+\paragraph{Consequence for the main draft.} The margin is safe; the quoted absolutes
+are not exactly right. The 8M column of the probing table should become
+$0.902/0.846$ on the full set, or $0.903/0.845$ over 110 concepts. Either is
+defensible; quoting the 25\% numbers as if they were the whole set is not.
+
+\paragraph{Caveat --- the table cannot yet be updated wholesale.} The full-set run
+covered the GLP, untrained and SAE arms only; the two further baselines in the
+published table (ESM's feedforward neurons and the raw residual stream) are still at
+25\%. A table mixing the two bases would be worse than one honest footnote, so the
+remaining two arms must be re-run on the full set before the column is replaced.
+
+\paragraph{Where the extra data went.} Median positives per concept rose $650
+\rightarrow 2{,}652$ and concepts at the sampling cap $11/104 \rightarrow 45/104$, so
+this was not a change at the margins: 89\% of concepts had more data. Per-concept AUC
+moved more in sparse concepts (mean $|\Delta|$ $0.0229$ in the sparsest quartile vs
+$0.0087$ in the already-saturated ones), but sample size and $|\Delta|$ are only
+weakly and non-significantly rank-correlated (Spearman $-0.125$, $p{=}0.20$) --- extra
+stability, not a bias the 25\% run was exploiting in one direction.
+
+\source{runs/randinit\_control\_d24/metrics/probing\_full.json; steering\_history.md §26}
+
+% ===========================================================================
+\section{What is still open}
+% ===========================================================================
+
+\begin{enumerate}
+\item \textbf{The generative tests.} Parity on selection is only half a claim. The
+prior's distinct value --- editing and generating on-manifold, which a covariance
+cannot do --- is not measured in this note and is the work that decides whether the
+parity result is worth reporting at all.
+\item \textbf{The untrained control at 650M}, where the candidate asymmetry is
+$36\times$ rather than $9\times$. Prepared and queued.
+\item \textbf{The two remaining baselines on the full evaluation set}, without which
+the probing table stays on its 25\% basis.
+\item \textbf{A 650M Gaussian for the held-out selector runs} is now fitted, but the
+650M untrained control is not, so neither the scaling claim nor the selector claim at
+that scale is fully controlled yet.
+\end{enumerate}
+
+\begin{thebibliography}{9}
+\bibitem{zhang2026offmanifold}
+S.~Zhang, X.~Liu, F.~Z.~Peng, Z.~Yang, S.~Wu, Y.~Ma, and J.~Zhang.
+\newblock Off-manifold collapse in guided protein language models.
+\newblock arXiv:2608.18597, 2026.
+
+\bibitem{simon2024interplm}
+E.~Simon and J.~Zou.
+\newblock InterPLM: Discovering interpretable features in protein language models via
+sparse autoencoders.
+\newblock \emph{bioRxiv}, 2024.
+\end{thebibliography}
+
+\end{document}
