@@ -34,6 +34,10 @@
 #
 # Resumable (metrics/probing_partial_randinit.jsonl). Submit from the repo root:
 #   sbatch scripts/cluster/submit_randinit_probing.sh [extra run_probing.py args]
+#
+# GLP_N_SHARDS   shards per split (default 1 = the 25% the headline and SS22 both used;
+#                4 = the whole eval set, ~5.05M residues)
+# GLP_SUFFIX     metrics suffix, so a full-data run does not overwrite SS22's files
 
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:-.}"
@@ -51,7 +55,7 @@ python scripts/run_probing.py \
   --eval-dir "$EVAL_DIR" \
   --ckpt "$TRAINED/checkpoints/glp_final.pt" \
   --scaler "$TRAINED/checkpoints/rep_statistics.pt" \
-  --n-shards-per-split 1 \
-  --metrics-suffix _randinit \
+  --n-shards-per-split "${GLP_N_SHARDS:-1}" \
+  --metrics-suffix "${GLP_SUFFIX:-_randinit}" \
   --skip-leakage-check \
   "$@"
