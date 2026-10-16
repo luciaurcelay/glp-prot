@@ -1,0 +1,58 @@
+# Experiment 1A at 650M: untrained-GLP control for the 650M probing/scaling claim.
+#
+# Same config as the run behind glp 0.9379 / sae 0.8899 over 166 concepts
+# (docs/plan_650m_scaling.md), output_dir changed so the control keeps its own metrics.
+# The candidate asymmetry is far starker here than at 8M: 24 x 5120 x 3 = 368,640 GLP
+# candidates against the SAE's 10,240 (36x), so this is where a search-budget artifact
+# would show up most. Probe with --methods glp,glp_rand,sae; the trained and SAE arms
+# re-deriving 0.9379/0.8899 is the setup check.
+device: cuda
+precision: fp32
+seed: 0
+output_dir: runs/randinit_control_650m_d24
+model:
+  activation_dim: 1280
+  d_model: 2560
+  d_mlp: 5120
+  n_blocks: 24
+data:
+  model_name: facebook/esm2_t33_650M_UR50D
+  layer: 18
+  n_train_activations: 100000000
+  store_mode: precache
+  activation_dtype: float16
+  train_fasta: uniref50
+  store_dir: esm650m_100m_l18/train_store
+  eval_dir: null
+  eval_uniprot_tsv: null
+  n_shards: 8
+  valid_shard_range:
+  - 0
+  - 3
+  test_shard_range:
+  - 4
+  - 7
+  min_aa_per_concept: 1500
+  min_domains_per_concept: 25
+diffusion:
+  num_train_timesteps: 1000
+sampler:
+  num_steps: 20
+  fd_num_steps: 1000
+  t_start: 1.0
+train:
+  lr: 5.0e-05
+  batch_size: 4096
+  num_epochs: 1
+  warmup_ratio: 0.01
+  lr_initial_factor: 0.01
+  lr_final_factor: 0.1
+  grad_clip: 1.0
+  log_every_n_steps: 50
+probing:
+  u_grid:
+  - 0.1
+  - 0.5
+  - 0.9
+  topk: 512
+  seed: 42
