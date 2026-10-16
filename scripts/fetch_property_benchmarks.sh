@@ -45,9 +45,12 @@ wc -l "$MELT/splits/mixed_split.csv"
 echo "==> DeepSol (Zenodo) -> $DSOL"
 if [ -z "$(find "$DSOL" -name 'test_tgt' -print -quit 2>/dev/null)" ]; then
   [ -f "$DSOL/dsol.zip" ] || curl -sSL --retry 3 -o "$DSOL/dsol.zip" "$DSOL_URL"
-  # Data files only. The archive also contains the authors' Theano/Keras code and
-  # pretrained models, which we neither run nor need for the proxy benchmark.
-  unzip -o -q "$DSOL/dsol.zip" '*/data/*_src' '*/data/*_tgt' -d "$DSOL"
+  # Data files, plus the authors' DEPOSITED TRAINED MODELS (results/models/deepsol{1,2,3})
+  # and the preprocessing/architecture sources needed to re-execute deepsol1 -- see
+  # glp_plm/eval/deepsol_published.py. We do not extract or run their Python; the port
+  # reads the HDF5's own stored architecture.
+  unzip -o -q "$DSOL/dsol.zip" '*/data/*_src' '*/data/*_tgt' \
+      '*/results/models/*' '*/parameters.json' -d "$DSOL"
 fi
 find "$DSOL" -name '*_tgt' -printf '%p %s bytes\n'
 
@@ -56,4 +59,6 @@ cat <<EOF
 Done. Benchmark root: $B
 Next:
   python scripts/benchmark_property_proxies.py --out-dir runs/property_benchmarks
+  python scripts/run_published_deepsol.py          # verify the deposited DeepSol1 port
+  sbatch scripts/cluster/submit_train_property_oracles.sh   # ESM-2 650M oracles
 EOF

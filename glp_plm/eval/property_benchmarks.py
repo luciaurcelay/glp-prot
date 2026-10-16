@@ -93,19 +93,34 @@ class Benchmark:
         return len(self.sequences)
 
 
-def _clean(pairs: Sequence[Tuple[str, float]]) -> Tuple[List[str], List[float], int, int]:
-    """Keep canonical-only sequences, de-duplicate, and report both losses.
+def _clean(pairs: Sequence[Tuple[str, float]], aggregate: str = "median"
+           ) -> Tuple[List[str], List[float], int, int]:
+    """Keep canonical-only sequences, collapse repeats of a sequence, report both losses.
 
-    De-duplication is by sequence: the meltome measures the same protein in several runs
-    and cell lines, so the same sequence can appear with different melting points. Left
-    in, those rows would inflate n (every significance statement treats rows as
-    independent) and would weight whichever proteins happened to be assayed most. We keep
-    the first occurrence rather than averaging, so the retained value is a single measured
-    number rather than a mean across incomparable experimental conditions.
+    De-duplication is by sequence: the meltome measures the same protein in several runs,
+    channels and cell lines, so one sequence can carry several melting points. Left in,
+    those rows would inflate n (every significance statement treats rows as independent)
+    and would weight whichever proteins happened to be assayed most.
+
+    `aggregate` picks what the retained value is:
+
+    - "median" (default): the median over that sequence's rows. This is the published
+      recipe we are replicating -- Zhang et al. (arXiv:2608.18597 App. A) train their Tm
+      oracle on "Meltome median Tm" -- and the median rather than the mean is what makes
+      it robust to the occasional wild run the FLIP README warns about ("can be higher or
+      lower due to experimental weirdness").
+    - "first": keep the first occurrence, i.e. one actually-measured number rather than a
+      statistic across experimental conditions that are not strictly comparable.
+
+    Both are defensible and they differ only where a sequence repeats. On the meltome
+    *test* split there are no repeats at all, so the choice does not touch the proxy
+    benchmark in docs/steering_history.md §20 -- it matters for the training splits, which
+    is where the oracle recipe needs it.
     """
-    seen: Dict[str, None] = {}
-    seqs: List[str] = []
-    targets: List[float] = []
+    if aggregate not in ("median", "first"):
+        raise ValueError(f"aggregate must be 'median' or 'first', got {aggregate!r}")
+    order: List[str] = []
+    groups: Dict[str, List[float]] = {}
     n_noncanon = 0
     n_dup = 0
     for raw, value in pairs:
@@ -113,13 +128,23 @@ def _clean(pairs: Sequence[Tuple[str, float]]) -> Tuple[List[str], List[float], 
         if not seq or not set(seq) <= CANONICAL_AA:
             n_noncanon += 1
             continue
-        if seq in seen:
+        if seq in groups:
             n_dup += 1
+            groups[seq].append(float(value))
             continue
-        seen[seq] = None
-        seqs.append(seq)
-        targets.append(float(value))
-    return seqs, targets, n_noncanon, n_dup
+        order.append(seq)
+        groups[seq] = [float(value)]
+
+    targets: List[float] = []
+    for seq in order:
+        vals = groups[seq]
+        if aggregate == "first" or len(vals) == 1:
+            targets.append(vals[0])
+        else:
+            s = sorted(vals)
+            mid = len(s) // 2
+            targets.append(s[mid] if len(s) % 2 else 0.5 * (s[mid - 1] + s[mid]))
+    return order, targets, n_noncanon, n_dup
 
 
 # --------------------------------------------------------------------------- #
@@ -134,7 +159,7 @@ def meltome_csv(root: Optional[str] = None, split: str = "mixed_split") -> Path:
 
 
 def load_meltome(root: Optional[str] = None, *, split: str = "mixed_split",
-                 subset: str = "test") -> Benchmark:
+                 subset: str = "test", aggregate: str = "median") -> Benchmark:
     """FLIP's meltome split as (sequence, melting temperature in C).
 
     `subset` is FLIP's own `set` column ("test", "train", or "all"). Default "test": the
@@ -156,7 +181,7 @@ def load_meltome(root: Optional[str] = None, *, split: str = "mixed_split",
             if not target:
                 continue
             pairs.append((row.get("sequence", ""), float(target)))
-    seqs, targets, n_nc, n_dup = _clean(pairs)
+    seqs, targets, n_nc, n_dup = _clean(pairs, aggregate)
     return Benchmark(name=f"meltome/{split}:{subset}", property_key="thermostability",
                      task="regression", target_label="melting temperature (C)",
                      sequences=tuple(seqs), targets=tuple(targets),
@@ -182,7 +207,8 @@ def deepsol_dir(root: Optional[str] = None) -> Path:
     return hits[0] if hits else base / "data"
 
 
-def load_deepsol(root: Optional[str] = None, *, subset: str = "test") -> Benchmark:
+def load_deepsol(root: Optional[str] = None, *, subset: str = "test",
+                 aggregate: str = "median") -> Benchmark:
     """DeepSol's `<subset>_src`/`<subset>_tgt` pair as (sequence, soluble 0/1).
 
     One sequence per line in `_src`, one label per line in `_tgt`, aligned by line number;
@@ -201,7 +227,13 @@ def load_deepsol(root: Optional[str] = None, *, subset: str = "test") -> Benchma
         raise ValueError(f"{src.name} has {len(seq_lines)} rows but {tgt.name} has "
                          f"{len(lab_lines)} — refusing to align them by truncation")
     pairs = [(s, float(l)) for s, l in zip(seq_lines, lab_lines) if s and l]
-    seqs, targets, n_nc, n_dup = _clean(pairs)
+    # A repeated sequence with conflicting 0/1 labels medians to 0.5, which is not a
+    # label; drop those rather than rounding a contradiction into a class.
+    seqs, targets, n_nc, n_dup = _clean(pairs, aggregate)
+    keep = [i for i, t in enumerate(targets) if t in (0.0, 1.0)]
+    n_dup += len(targets) - len(keep)
+    seqs = [seqs[i] for i in keep]
+    targets = [targets[i] for i in keep]
     return Benchmark(name=f"deepsol:{subset}", property_key="solubility",
                      task="binary", target_label="soluble (1) vs insoluble (0)",
                      sequences=tuple(seqs), targets=tuple(targets),
