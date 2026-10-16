@@ -2493,3 +2493,50 @@ while selecting 9.7% junk — a reminder that the pLDDT column alone ranks the j
 selectors highest. The §23 reading stands otherwise: `resid_high` still clears degeneracy
 and still fails its preregistered +3 pLDDT bar (+1.6, p=0.17), though its Gaussian twin
 `maha_resid_high` does clear it (+3.3, p=0.001).
+
+## §26 The 8M probing numbers hold on the whole eval set (2026-10-17)
+
+Job 47413867 step 2 (15m31s, acc_debug). Both the headline 0.8969 and §22's control ran
+with `--n-shards-per-split 1` — shard_0 + shard_4, **1.26M of 5.05M eval residues (25%)**,
+a default from `submit_probing_pipeline.sh:46` that existed to bound a cache on a 16GB Mac.
+All three arms always saw the same residues, so the comparison was never unfair; what was
+unverified is whether the absolute AUCs survive the other 75%. They do.
+
+Full set: valid (2,531,519 x 320), test (2,521,877 x 320). The concept list is frozen
+(`frozen_concepts.json`, 224 candidates) so nothing new was invented, but **110 concepts
+now clear `--min-pos 100` against 104 before** — six that previously lacked positives:
+Domain_GOLD, Domain_Orange, Domain_SOCS box, Motif_Effector region, Zinc finger_C2H2-type,
+Zinc finger_C2H2-type 4.
+
+**On the same 104 concepts** (so this is comparable with §22 row for row):
+
+| arm | 25% | 100% | Δ | Wilcoxon |
+|---|---|---|---|---|
+| `glp` | 0.8967 | **0.9024** | +0.0057 | p=0.12 (ns) |
+| `sae` | 0.8416 | **0.8462** | +0.0045 | p=0.35 (ns) |
+| `glp_rand` | 0.7853 | **0.7915** | +0.0062 | p=0.12 (ns) |
+
+All three rise by the same ~0.005 and none significantly: **the margins, which are what
+§3.2 and §22 claim, are unmoved.**
+
+| margin (104 concepts) | 25% | 100% | p at 100% | wins |
+|---|---|---|---|---|
+| GLP − SAE | +0.0550 | **+0.0562** | 1.6e-18 | 101/104 |
+| GLP − untrained | +0.1113 | **+0.1109** | 8.5e-19 | 104/104 |
+| untrained − SAE | −0.0563 | **−0.0547** | 1.2e-15 | 13/104 |
+
+On all **110**: glp 0.9026, sae 0.8453, glp_rand 0.7911; GLP − SAE +0.0574 (p=1.9e-19,
+106/110), GLP − untrained +0.1115 (110/110), untrained − SAE −0.0542.
+
+**Consequence for the paper:** the margin is safe, but the quoted absolute is not exactly
+right — Tab. 2's 0.897/0.842 become **0.902/0.846** on the full set (or 0.903/0.845 over
+110). Either is defensible; what is not defensible is quoting the 25% numbers as if they
+were the whole set. Prefer the 110-concept full-set row and say the eval set is complete.
+
+**Where the extra data landed.** Median positives per concept went 650 -> 2,652, and
+concepts at the 3,000 cap went 11/104 -> 45/104, so this was not a tweak at the margins:
+89% of concepts had more data to work with. The per-concept AUC moved more in the
+sparse ones (mean |Δ| 0.0229 in the sparsest quartile vs 0.0087 in the 11 already
+saturated), but the rank correlation between sample size and |Δ| is weak and not
+significant (Spearman −0.125, p=0.20) — so this is extra stability, not a bias that the
+25% run was exploiting in one direction.
