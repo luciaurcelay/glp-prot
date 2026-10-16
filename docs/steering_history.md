@@ -2451,3 +2451,39 @@ for "something only the GLP knows". The residual's value is real but it is a pro
 strongest. That needs a 650M Mahalanobis fit (`scripts/fit_mahalanobis.py` on the 650M
 store) before the scale dependence can be credited to the GLP rather than to atypicality.
 Until then the selector subsection should claim parity, not an advantage, at any scale.
+
+## §25 Step 2 at 650M: parity confirmed, and the two statistics split the two axes (2026-10-17)
+
+Job 47412667 (6m30s, acc_debug) fitted d_M on the 650M layer-18 store (500k rows, d=1280,
+cond 4.5e3) and rescored the three held-out §23 runs. Self-check passes on all three
+(Spearman recomputed vs stored loss 0.995 / 0.994 / 0.995). Spearman(loss, d_M) = 0.944 /
+0.944 / 0.948 — the same near-collinearity as 8M, so the parity finding of §24 is not
+scale-specific.
+
+Pooled, n=3360, pool 2.6% degenerate; the **stratified** column is the one the decision
+rule reads, and clean pLDDT is over gate-passing rows on both sides:
+
+| selector | k | %degen (strat) | p | clean pLDDT Δ |
+|---|---|---|---|---|
+| `glp_high` | 0.10 | **0.9%** | **0.0215** | +11.5 |
+| `mahalanobis_high` | 0.10 | 1.2% | 0.058 (ns) | **+14.1** |
+| `glp_high` | 0.20 | **1.3%** | **0.0132** | +10.3 |
+| `mahalanobis_high` | 0.20 | 2.4% | 0.434 (ns) | **+13.1** |
+| `resid_high` | 0.10 | 0.3% | 0.0011 | +1.6 (ns) |
+| `maha_resid_high` | 0.10 | 0.0% | 1e-04 | **+3.3** (p=0.001) |
+
+**Verdict: parity, with the axes split.** On **junk removal under stratification** the GLP
+is the one that clears the rule at the primary k — `glp_high` p=0.0215 where
+`mahalanobis_high` is non-significant (p=0.058, and p=0.434 at k=0.20). On **foldability**
+d_M leads by ~2.6 pLDDT. Neither dominates, which is exactly the parity claim: a 1280-d
+Gaussian fitted in minutes is as good a post-hoc selector as a trained flow-matching prior,
+and the prior's value has to come from what d_M structurally cannot do — editing and
+generating on-manifold (untested).
+
+Two caveats against over-reading d_M's pLDDT lead: the fit's own diagnostic says it is
+crude (p99/p50 = 1.80 against a Gaussian's ~1.1, i.e. the activation distribution is much
+heavier-tailed than the fit assumes), and `pseudo_perplexity` beats both on pLDDT (+17.6)
+while selecting 9.7% junk — a reminder that the pLDDT column alone ranks the junk-seeking
+selectors highest. The §23 reading stands otherwise: `resid_high` still clears degeneracy
+and still fails its preregistered +3 pLDDT bar (+1.6, p=0.17), though its Gaussian twin
+`maha_resid_high` does clear it (+3.3, p=0.001).
