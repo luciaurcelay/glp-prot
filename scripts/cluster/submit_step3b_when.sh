@@ -60,7 +60,7 @@ PATIENCE="${GLP_STOP_PATIENCE:-3}"
 TAG="${GLP_TAG:-n${NSEQ}}"
 
 if [ "${PILOT:-0}" = "1" ]; then
-  NSEQ=3; ALPHAS="0,5"; TAG="pilot"
+  NSEQ=3; ALPHAS="0,5"; TAG="${GLP_TAG:-pilot}"
   echo "=== PILOT: adaptive arm only, $NSEQ starts/direction, alphas $ALPHAS"
 fi
 
@@ -84,6 +84,7 @@ python scripts/run_steering.py \
   --t-start 0.7 \
   --stop-criterion glp_patience \
   --stop-patience "$PATIENCE" \
+  --stop-n-repeats "${GLP_STOP_N_REPEATS:-16}" \
   --stop-trace \
   --contrast "$CONTRAST" \
   --eval-dir "$EVAL_DIR" \

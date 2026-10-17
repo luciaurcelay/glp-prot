@@ -2713,3 +2713,53 @@ number of passes, which is the signature of iterative repair rather than of a be
 choice. Whether that is worth having is a separate question from the one §28 asked: it buys
 +8.5 pLDDT at an operating point that is already past the cliff, and r1 reaches pLDDT 70.8
 without any help from the prior at all.
+
+## §30 Step 3B's criterion, before the arms: the GLP loss does not track the damage (2026-10-17)
+
+Two pilots (jobs 47436421, 47437418/47437*) plus an estimator-noise diagnostic (47437120)
+run before the real arms exist, so the criterion could be fixed on the monitored signal
+alone and never on pTM. `--stop-criterion glp_patience` stops a sequence once the GLP's
+sequence-level diffusion loss has failed to improve on its running minimum for 3 rounds.
+
+**The criterion is well-posed.** Mean stop round 6.50 of a 30 ceiling, SD 2.60, range 4-14,
+nine distinct values, 0/24 hitting the ceiling. The spread is what the permuted control
+needs; without it the control would equal the treatment by construction.
+
+**But it was partly reading its own Monte-Carlo noise, and the fix barely moves it.** The
+loss is an estimate over `--n-repeats` draws of (t, eps), 4 by default.
+`adhoc_3b_estimator_noise.py` measured the estimator's SD on fixed activations against the
+mean round-to-round change (0.02246 over 129 consecutive pairs):
+
+| n_repeats | estimator SD | ratio to signal | share of compared variance that is noise |
+|---|---|---|---|
+| 4 (default) | 0.01025 | 0.46 | **~27%** |
+| 8 | 0.00748 | 0.33 | ~14% |
+| 16 | 0.00504 | 0.22 | ~6% |
+| 32 | 0.00362 | 0.16 | ~3% |
+
+Noise in a running-minimum rule is **not symmetric** -- it turns real improvements into
+"failed to improve" but not the reverse -- so it biases the criterion toward stopping early,
+which is what the 7/24 pile-up at the floor (round 4, the earliest possible at patience 3)
+looked like. Re-running at 16 repeats changed almost nothing: mean 6.38 -> 6.50, SD
+2.24 -> 2.60, floor 7/24 -> 6/24. The noise decomposition does check out quantitatively
+(mean |delta| fell 0.02246 -> 0.01920 against 0.0201 predicted), so the measurement was
+right; the criterion simply was not noise-driven. `--stop-n-repeats` is its own flag, 16 in
+the launcher, so every other column stays comparable with existing runs.
+
+**The premise behind the criterion is NOT supported, and this is the part that matters.**
+The rationale was that the natural start is on-manifold and the Gibbs loop drifts it off, so
+the loss should rise and the first sustained failure to improve marks where the sequence
+breaks. It does not rise. At 16 repeats the loss is higher at the last round than the first
+in only **11 of 24** sequences -- a coin flip -- and a typical trajectory wobbles without
+trend (0.6315 0.6436 0.6297 0.6434 0.6540 0.6527 at 4 repeats).
+
+Read against §29 this is sharp: over the same stretch of rounds, clean pTM collapses from
+0.444 (r1) to 0.265 (r10) while the GLP's own loss stays flat. **The prior's loss does not
+track the degradation that actually destroys the protein.** This predicts 3B's adaptive arm
+will not beat its matched control, and names the reason -- not "there were spare rounds" but
+"the monitored signal is not a damage signal". The existing ban on absolute diffusion loss as
+a quality metric (§19.3) extends here: it does not work within a trajectory either.
+
+The arms are still worth running, because the plan's decision rule needs the matched control
+to say any of this, and because a stop-round distribution that correlates with nothing is a
+different (stronger) negative than one never measured.

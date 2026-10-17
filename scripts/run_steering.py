@@ -1733,6 +1733,18 @@ def main():
     ap.add_argument("--stop-patience", type=int, default=3,
                     help="[--stop-criterion glp_patience] consecutive non-improving rounds "
                          "before stopping.")
+    ap.add_argument("--stop-n-repeats", type=int, default=None,
+                    help="[--stop-criterion glp_patience] (t, eps) repeats for the STOPPING "
+                         "monitor only; defaults to --n-repeats. Its own flag because the "
+                         "criterion compares two consecutive loss ESTIMATES and the default "
+                         "4 repeats leaves ~27%% of the variance it reads as sampling noise "
+                         "(measured: estimator SD 0.0103 against a mean round-to-round "
+                         "change of 0.0225, scripts/adhoc_3b_estimator_noise.py). Noise in "
+                         "a running-minimum rule is not symmetric -- it turns real "
+                         "improvements into 'failed to improve' and so biases the criterion "
+                         "toward stopping EARLY. 16 repeats puts it at ~6%%. Separate from "
+                         "--n-repeats so every other column stays comparable with existing "
+                         "runs.")
     ap.add_argument("--stop-rounds-file", default=None,
                     help="[--stop-criterion preset] JSON of "
                          "'direction|corrected|alpha|init_id' -> stop round.")
@@ -2786,8 +2798,9 @@ def main():
                                     if args.stop_criterion == "glp_patience" or stoptrace_writer:
                                         loss = float(fm.per_sample_loss(
                                             model, scaler, clean_acts.detach(),
-                                            n_repeats=args.n_repeats, device=device,
-                                            generator=_g).mean())
+                                            n_repeats=(args.stop_n_repeats
+                                                       or args.n_repeats),
+                                            device=device, generator=_g).mean())
                                     if args.stop_criterion == "glp_patience":
                                         if _h["best"] is None or loss < _h["best"]:
                                             _h["best"], _h["stale"] = loss, 0
@@ -3023,6 +3036,10 @@ def main():
                 json.dump({
                     "stop_criterion": args.stop_criterion,
                     "stop_patience": args.stop_patience,
+                    # provenance: the criterion's resolution. At 4 repeats ~27% of the
+                    # variance it compares is sampling noise, so a stop-round
+                    # distribution is not interpretable without this number.
+                    "stop_n_repeats": args.stop_n_repeats or args.n_repeats,
                     "n_rounds_requested": args.n_rounds,
                     "mean_stop_round": float(np.mean(rounds)),
                     "n_hit_ceiling": int(sum(r >= args.n_rounds for r in rounds)),
