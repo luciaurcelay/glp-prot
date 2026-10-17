@@ -57,8 +57,9 @@ say "smoke [$jid] -> $st"
 # Both new arms must have written generations, not merely exited 0.
 ok=1
 for sel in off_manifold typical random; do
-  d="$GLP_RUNS_ROOT/steering_3a_${sel}_gravy_smoke"
-  [ -d "$d" ] || d="$(ls -d "$GLP_RUNS_ROOT"/*/steering_3a_${sel}_gravy_smoke 2>/dev/null | head -1)"
+  # run_steering prefixes the leaf with the property tag, e.g.
+  # steering_diffmean_hydro_3a_random_gravy_smoke, so match on the suffix.
+  d="$(ls -d "$GLP_RUNS_ROOT"/*3a_${sel}_gravy_smoke "$GLP_RUNS_ROOT"/*/*3a_${sel}_gravy_smoke 2>/dev/null | head -1)"
   n="$(cat "$d"/expB_*.csv 2>/dev/null | wc -l)"
   say "  smoke arm $sel: ${n:-0} csv lines in ${d:-<not found>}"
   [ "${n:-0}" -gt 1 ] || ok=0

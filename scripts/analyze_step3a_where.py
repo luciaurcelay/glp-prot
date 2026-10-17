@@ -141,9 +141,12 @@ def main() -> None:
             paths[a] = Path(p)
     else:
         for a in ARMS:
-            leaf = f"steering_3a_{a}_{args.property}_{args.tag}"
-            cands = [root / leaf] + sorted(root.glob(f"*/{leaf}"))
-            hit = next((c for c in cands if c.exists()), None)
+            # run_steering prefixes the out-dir leaf with the contrast/property tag, e.g.
+            # steering_diffmean_hydro_3a_random_gravy_smoke -- so match on the suffix
+            # rather than assuming the leaf starts with "steering_".
+            leaf = f"3a_{a}_{args.property}_{args.tag}"
+            cands = (sorted(root.glob(f"*{leaf}")) + sorted(root.glob(f"*/*{leaf}")))
+            hit = next((c for c in cands if c.is_dir()), None)
             if hit:
                 paths[a] = hit
 

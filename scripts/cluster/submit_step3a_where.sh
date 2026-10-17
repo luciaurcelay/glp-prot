@@ -29,7 +29,7 @@
 # if neither variant beats random at the same budget, we discard it and report that.
 #
 # Settings follow the Exp B canon (CLAUDE.md): t_start 0.7, 30 rounds, temperature 1.0,
-# mask_fraction 0.10, relative alpha mode with an explicit grid, GRAVY only, both
+# mask_fraction 0.10, raw alphas from the canonical run's grid, GRAVY only, both
 # directions, 20 starts per direction (--max-heldout: --n-sequences is IGNORED for Exp B,
 # which otherwise uses every held-out sequence). Each arm gets its own --exp-name because RunLogger
 # keys its metrics/figures redirect on the out-dir leaf alone and a shared name silently
@@ -50,15 +50,24 @@ TRAINED="${GLP_TRAINED_RUN:-$GLP_RUNS_ROOT/uniref50_500m_4096_d24}"
 CONTRAST="${GLP_CONTRAST:-$GLP_RUNS_ROOT/steering_crg/steering_diffmean_hydro_bidir_n40/gravy_contrast.json}"
 EVAL_DIR="${GLP_EVAL_DIR_STEER:-$GLP_DATA_ROOT/uniref50_100m/swissprot/processed}"
 
-# The same relative-alpha grid the canonical GRAVY run used: 0 is the drift control the
-# plan's "steering_attributable" differencing needs, and must stay in the grid.
-ALPHAS="${GLP_ALPHAS:-0,0.257,1}"
+# RAW alphas, three values from the canonical GRAVY run's own grid (0,0.25,0.5,1,2,3,5):
+# 0 is the drift control the plan's steering_attributable differencing needs and must stay
+# in the grid, then one mid and one strong effect size.
+#
+# NOT --alpha-mode relative: that needs `mean_act_norm` in the contrast json, and the
+# canonical GRAVY contrast was built in August before that field existed. Rebuilding it is
+# not an option -- it lives in another user's read-only directory, and a rebuilt vector
+# would no longer be the one every published GRAVY number used. Raw is also the right
+# choice here on its own merits: relative mode exists to share one grid ACROSS properties
+# (CLAUDE.md), and step 3A is GRAVY-only, so raw keeps it directly comparable to the
+# canonical run instead.
+ALPHAS="${GLP_ALPHAS:-0,1,5}"
 NSEQ="${GLP_NSEQ:-20}"
 ROUNDS="${GLP_ROUNDS:-30}"
 TAG="${GLP_TAG:-n20}"
 
 if [ "${SMOKE:-0}" = "1" ]; then
-  NSEQ=2; ROUNDS=5; ALPHAS="0,1"; TAG="smoke"
+  NSEQ=2; ROUNDS=5; ALPHAS="0,5"; TAG="smoke"
   echo "=== SMOKE MODE: $NSEQ starts/direction, $ROUNDS rounds, alphas $ALPHAS"
 fi
 
@@ -73,7 +82,6 @@ for SEL in random off_manifold typical; do
     --alphas "$ALPHAS" \
     --max-heldout "$NSEQ" \
     --property gravy \
-    --alpha-mode relative \
     --directions up,down \
     --mask-selection "$SEL" \
     --mask-fraction 0.10 \
