@@ -1,0 +1,365 @@
+%%%%%%%% ICML 2025 EXAMPLE LATEX SUBMISSION FILE %%%%%%%%%%%%%%%%%
+
+\documentclass{article}
+
+% Recommended, but optional, packages for figures and better typesetting:
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{subfigure}
+\usepackage{booktabs} % for professional tables
+
+% hyperref makes hyperlinks in the resulting PDF.
+% If your build breaks (sometimes temporarily if a hyperlink spans a page)
+% please comment out the following usepackage line and replace
+% \usepackage{icml2025} with \usepackage[nohyperref]{icml2025} above.
+\usepackage{hyperref}
+
+
+% Attempt to make hyperref and algorithmic work together better:
+\newcommand{\theHalgorithm}{\arabic{algorithm}}
+
+% Use the following line for the initial blind version submitted for review:
+% \usepackage{icml2025}
+
+% If accepted, instead use the following line for the camera-ready submission:
+\usepackage[accepted]{icml2025}
+
+% For theorems and such
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{mathtools}
+\usepackage{amsthm}
+
+% if you use cleveref..
+\usepackage[capitalize,noabbrev]{cleveref}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% THEOREMS
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{assumption}[theorem]{Assumption}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+% Todonotes is useful during development; simply uncomment the next line
+%    and comment out the line below the next line to turn off comments
+%\usepackage[disable,textsize=tiny]{todonotes}
+\usepackage[textsize=tiny]{todonotes}
+
+
+% The \icmltitle you define below is probably too long as a header.
+% Therefore, a short form for the running title is supplied here:
+\icmltitlerunning{Concept-Conditioned Activation Flows for Interpretable Protein Engineering}
+
+\begin{document}
+
+\twocolumn[
+\icmltitle{Annotation-Activation Flows for Interpretable Protein Engineering}
+
+% It is OKAY to include author information, even for blind
+% submissions: the style file will automatically remove it for you
+% unless you've provided the [accepted] option to the icml2025
+% package.
+
+% List of affiliations: The first argument should be a (short)
+% identifier you will use later to specify author affiliations
+% Academic affiliations should list Department, University, City, Region, Country
+% Industry affiliations should list Company, City, Region, Country
+
+% You can specify symbols, otherwise they are numbered in order.
+% Ideally, you should not use this facility. Affiliations will be numbered
+% in order of appearance and this is the preferred way.
+\icmlsetsymbol{equal}{*}
+
+\begin{icmlauthorlist}
+\icmlauthor{Daniel Hinjos}{bsc,upc}
+\icmlauthor{Pablo Agustín Martín-Torres}{bsc,upc}
+\end{icmlauthorlist}
+
+\icmlaffiliation{bsc}{Barcelona Supercomputing Center, Spain}
+\icmlaffiliation{upc}{Universitat Politècnica de Catalunya, Spain}
+
+\icmlcorrespondingauthor{Daniel Hinjos}{daniel.hinjos@bsc.es}
+
+% You may provide any keywords that you
+% find helpful for describing your paper; these are used to populate
+% the "keywords" metadata in the PDF but will not be shown in the document
+\icmlkeywords{Machine Learning, ICML}
+
+\vskip 0.3in
+]
+
+% this must go after the closing bracket ] following \twocolumn[ ...
+
+% This command actually creates the footnote in the first column
+% listing the affiliations and the copyright notice.
+% The command takes one argument, which is text to display at the start of the footnote.
+% The \icmlEqualContribution command is standard text for equal contribution.
+% Remove it (just {}) if you do not need this facility.
+
+%\printAffiliationsAndNotice{}  % leave blank if no need to mention equal contribution
+\printAffiliationsAndNotice{\icmlEqualContribution} % otherwise use the standard text.
+
+\begin{abstract}
+\TODO{Write last. Target shape:}
+% (1) Inference-time control of PLMs is evaluated on a handful of hand-picked
+%     concepts, almost all of them local.
+% (2) We condition a flow on Swiss-Prot residue-level annotations, giving
+%     per-residue, per-span control over N verifiable concepts without
+%     retraining the host.
+% (3) Steerability is not uniform and it is predictable: local concepts move,
+%     concepts requiring distant residue pairing do not — independently of
+%     detection quality, concept frequency, and steering strength.
+% (4) Mechanism: additive composition in a shared activation space cannot
+%     express joint constraints. This is a property of the representation,
+%     not of the decoder (whose cost we measure separately and hold fixed).
+\end{abstract}
+ 
+% ============================================================================
+\section{Introduction}
+% ---------------------------------------------------------------------------
+% PARA 1 — the setting.
+% Inference-time control of PLMs: activation steering, SAE clamping, predictor
+% gradients. All avoid retraining. Cite Huang et al., Villegas & Ansuini,
+% Zhang et al. 2026.
+%
+% PARA 2 — the gap, stated carefully.
+% Existing work evaluates a handful of targets. CB-pLM trains on 718 concepts
+% but *evaluates control on 14*, all Biopython scalars computable from the
+% sequence by formula. Steerling scales the concept vocabulary past 100k but
+% in text, and says nothing about which concepts move. FLAS evaluates on
+% Concept16k — stylistic, and local by construction. Nobody asks which
+% concepts are steerable, or why.
+% --> DO NOT frame this as "nobody did it in proteins". It is a calendar gap
+%     and inviting someone with 8B of infrastructure to close it.
+%
+% PARA 3 — our question.
+% Given a concept and a per-residue intervention, can we predict whether it
+% will move? We hypothesise locality: an intervention that sets one vector per
+% position can bias local propensities but cannot arrange residues that must
+% pair across the sequence.
+%
+% PARA 4 — why proteins make this visible.
+% Two reasons text cannot give: (i) external, non-gameable referees exist
+% (DSSP, profile HMMs, folding) — and we show in [paper 1] that the usual
+% naturalness metrics ARE gamed; (ii) Swiss-Prot gives curated, residue-level,
+% span-structured annotations spanning local and non-local concepts.
+%
+% PARA 5 — contributions.
+\TODO{Contributions list. Draft:}
+% (i) An annotation-conditioned cross-flow over ESM-2 activations: per-residue,
+%     Swiss-Prot-conditioned, host frozen, no retraining of ESM-2.
+% (ii) A steerability census over N independently verifiable concepts, with a
+%      decoding budget held fixed and the decoder's own cost quantified.
+% (iii) Evidence that steerability is predicted by concept locality rather than
+%       by detection AUC, concept frequency, or steering strength.
+% (iv) A mechanism: additive composition cannot express joint constraints,
+%      which bounds every method built on that assumption.
+ 
+\begin{figure}[t]
+\centering
+% \includegraphics[width=0.99\textwidth]{figures/pipeline2.png}
+\caption{\TODO{Pipeline. (a) Flow conditioned on a Swiss-Prot annotation
+produces a per-residue activation. (b) Masked decoding at a fixed budget.
+(c) Independent verification per concept class. (d) The locality axis:
+local concepts vs.\ concepts requiring distant pairing.}}
+\label{fig:pipeline}
+\end{figure}
+ 
+% ============================================================================
+\section{Related work}
+\label{sec:related}
+% Four blocks. Keep each short and do not overclaim distance from any of them.
+%
+% \paragraph{Inference-time control of PLMs.}
+% Diff-of-means steering, SAE clamping, predictor-gradient guidance, logit-diff
+% amplification, lookback MC sampling. Zhang et al. 2026 for the off-manifold
+% diagnosis and the Mahalanobis filter.
+%
+% \paragraph{Concept-conditioned generation.}
+% CB-pLM (concept bottleneck inside a masked pLM, 718 concepts, 14 evaluated,
+% all global scalars); CAST (CBM-derived steering vectors for molecules);
+% Steerling (additive CBM, >100k concepts, text). Our conditioning is
+% per-residue and per-span; theirs is global.
+%
+% \paragraph{Flow-based steering.}
+% FLAS and the 2026 line (spherical, curveball, multi-attribute, ODESteer,
+% TruthFlow). State plainly: the flow formulation is theirs, in LLMs. Our
+% contribution is the question, the domain and the verification, not the
+% velocity field. ALSO: FLAS trains through the decoder with an LM loss rather
+% than a flow-matching regression target — discuss in Section~\ref{sec:method}.
+%
+% \paragraph{Interpretability as a lens on pLMs.}
+% InterPLM, SAEs on ESM-2, GLP [paper 1].
+\TODO{Write related work. See notas-papers-glp.md §1 for the full set.}
+ 
+% ============================================================================
+\section{Data}
+\label{sec:data}
+ 
+\subsection{Training pool and homology leakage}
+\label{sec:data-pool}
+ 
+% This subsection carries a result, not just bookkeeping. Keep it in the body.
+We build the training pool from annotated Swiss-Prot (\texttt{reviewed:true},
+downloaded 2026-09-29; 575{,}748 entries). Three filters are applied in order:
+(i) entries longer than 1{,}022 residues are dropped (18{,}483), since ESM-2's
+1{,}024-token context with \texttt{cls}/\texttt{eos} would truncate them and
+misalign stored rows with residues; (ii) all 20{,}000 evaluation accessions are
+removed, leaving 537{,}265 candidates; and (iii) every candidate with an MMseqs2
+hit to an evaluation protein at ${\ge}30\%$ sequence identity and ${\ge}80\%$
+bidirectional coverage (e-value $10^{-3}$) is removed.
+ 
+\textbf{Step (iii) discards a further 157{,}266 proteins that had already
+survived accession-level exclusion}, i.e.\ $29.3\%$ of the surviving pool. Exact
+accession disjointness therefore leaves close homologs on both sides of the
+split; any work that excludes by accession alone leaks at approximately this
+rate. The final pool is \TODO{verify: 379{,}999} proteins and
+$136{,}094{,}172$ residues.
+ 
+\subsection{Per-residue representations}
+\label{sec:data-acts}
+For each retained protein we store the ESM-2 (\texttt{esm2\_t6\_8M}) residual
+stream at layers 2, 4 and 6 as fp16 memmaps of shape
+$136{,}094{,}172 \times 320$, extracted with \TODO{embedder} so that
+representations are byte-identical to those InterPLM's SAEs were trained on.
+ 
+\subsection{Concept channels}
+\label{sec:data-labels}
+Labels are parsed from 36 UniProt feature families (20 categories) following
+InterPLM's position and subtype conventions, with 21{,}431 columns stored at
+build time. The default selection merges ordinal series, excludes
+\texttt{\_any} unions, and drops Domain, Natural variant, Mutagenesis,
+Alternative sequence, Sequence uncertainty, Non-adjacent residues and
+Non-terminal residue \TODO{confirm this list}, which record what was
+experimentally studied rather than protein biology. This yields
+\textbf{879 concept channels} at $0.0415\%$ density ($0.365$ labels per
+residue). Train/validation splits are taken at the protein level.
+ 
+\paragraph{Provenance families as negative controls.} The excluded families are
+not discarded: Mutagenesis, Natural variant, Alternative sequence and Sequence
+uncertainty record \emph{what someone studied}, not what the protein is. A
+conditioner that steers these as well as it steers Binding site is learning
+annotation artefacts rather than biology. We therefore report them as a
+negative control (§\ref{sec:res-controls}), not as concepts.
+
+
+% ============================================================================
+\section{Learning a Navigable Manifold of Protein Representations}
+\subsection{Annotation-Conditioned Activation Flow Matching}
+\label{sec:method}
+
+\subsection{Multimodal Annotation-Activation Flow Matching}
+\label{sec:method}
+
+\subsection{Interpretable Flow Activation Steering}
+
+
+\section{Experiments}
+\subsection*{Training Protocol}
+\subsection*{Evaluation Protocol}
+\subsection{Results}
+
+
+% ============================================================================
+\section{Results}
+ 
+% ============================================================================
+\section{Limitations}
+\label{sec:limitations}
+% Own section, own label. (Paper 1 referenced sec:limitations without defining
+% it; do not repeat that.)
+% - Verification coverage: the claim holds over the concepts with an
+%   independent detector, not over all 879 channels.
+% - One host (ESM-2-8M), one hook layer, one decoding family.
+% - Locality is operationalised by a proxy; other proxies may reorder
+%   borderline concepts.
+% - In silico throughout; no wet-lab validation.
+% - The flow formulation follows FLAS and the 2026 flow-steering line; the
+%   contribution here is the question and the verification, not the method.
+ 
+\section{Conclusion}
+\TODO{Write last. One paragraph: steerability is a property of the concept,
+not only of the method, and locality predicts it. Close on what this bounds
+for additive concept representations generally.}
+ 
+% \section*{Acknowledgements}
+% Generación D / Red.es fellowship; MareNostrum 5.
+ 
+\bibliographystyle{plain}
+\bibliography{references}
+ 
+\appendix
+ 
+\section{Concept census and detectors}
+\label{app:census}
+\TODO{Full per-concept table: annotation, class, detector, independence,
+n positives in the evaluation split.}
+ 
+\section{Flow training and hyperparameters}
+\label{app:training}
+\TODO{}
+ 
+\section{Conditioning ablations}
+\label{app:conditioning}
+\TODO{Global vs per-position conditioning; the control against trivially
+dictating the answer.}
+ 
+\section{Training objective ablation}
+\label{app:objective}
+\TODO{Flow-matching regression vs through-the-decoder LM loss. This is the
+ablation that carries the method claim.}
+ 
+\section{Per-concept results}
+\label{app:per-concept}
+\TODO{}
+ 
+% In the unusual situation where you want a paper to appear in the
+% references without citing it in the main text, use \nocite
+\nocite{langley00}
+
+\bibliography{example_paper}
+\bibliographystyle{icml2025}
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% APPENDIX
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\newpage
+\appendix
+\onecolumn
+\section{You \emph{can} have an appendix here.}
+
+You can have as much text here as you want. The main body must be at most $8$ pages long.
+For the final version, one more page can be added.
+If you want, you can use an appendix like this one.  
+
+The $\mathtt{\backslash onecolumn}$ command above can be kept in place if you prefer a one-column appendix, or can be removed if you prefer a two-column appendix.  Apart from this possible change, the style (font size, spacing, margins, page numbering, etc.) should be kept the same as the main body.
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
+\end{document}
+
+
+% This document was modified from the file originally made available by
+% Pat Langley and Andrea Danyluk for ICML-2K. This version was created
+% by Iain Murray in 2018, and modified by Alexandre Bouchard in
+% 2019 and 2021 and by Csaba Szepesvari, Gang Niu and Sivan Sabato in 2022.
+% Modified again in 2023 and 2024 by Sivan Sabato and Jonathan Scarlett.
+% Previous contributors include Dan Roy, Lise Getoor and Tobias
+% Scheffer, which was slightly modified from the 2010 version by
+% Thorsten Joachims & Johannes Fuernkranz, slightly modified from the
+% 2009 version by Kiri Wagstaff and Sam Roweis's 2008 version, which is
+% slightly modified from Prasad Tadepalli's 2007 version which is a
+% lightly changed version of the previous year's version by Andrew
+% Moore, which was in turn edited from those of Kristian Kersting and
+% Codrina Lauth. Alex Smola contributed to the algorithmic style files.
