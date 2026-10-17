@@ -1,10 +1,11 @@
 #!/usr/bin/env python
 """Manifold Region Discovery Step 4, method 3 (secondary cross-check) —
-"InterPLM-as-intermediate": for each stable cluster, regress its activation-score
-onto InterPLM's FULL SAE feature dictionary and report held-out R^2. Mirrors the
-paper's falsification-test regression (glp_plm/eval/falsification.py) but the
-target here is a whole CLUSTER's direction (mean-centroid projection,
-`manifold_regions.cluster_activation_score`), not one meta-neuron.
+"InterPLM-as-intermediate": for each stable NEURON-CLUSTER subspace, regress its
+activation-score onto InterPLM's FULL SAE feature dictionary and report held-out R^2.
+Mirrors the paper's falsification-test regression (glp_plm/eval/falsification.py) but
+the target here is a whole subspace's projection score
+(`manifold_regions.subspace_score`, equal-weighted over the cluster's member
+neurons), not one meta-neuron.
 
 High R^2 -> the SAE dictionary already spans this cluster's direction; low R^2 ->
 something the SAE's linear span doesn't capture. Per the spec this is a secondary
@@ -52,8 +53,8 @@ def main():
     unit = "residue" if "residue_index" in meta.columns else "protein"
 
     stability = json.loads(Path(args.stability).read_text())
-    labels = np.asarray(stability["canonical_labels"])
-    assert len(labels) == X.shape[0]
+    labels = np.asarray(stability["canonical_labels"])  # one label per NEURON, not per row
+    assert len(labels) == X.shape[1], "stability report doesn't match this feature matrix's neuron axis"
     threshold = args.min_mean_recovery if args.min_mean_recovery is not None \
         else stability.get("min_mean_recovery_threshold", 0.5)
     stable = mr.stable_cluster_ids(stability, min_mean_recovery=threshold)
@@ -102,13 +103,13 @@ def main():
 
     results = []
     for c in stable:
-        direction = mr.cluster_direction(X, labels, c)
-        target = mr.cluster_activation_score(X, direction)
+        neuron_idx = np.where(labels == c)[0]
+        target = mr.subspace_score(X, neuron_idx)
         r2 = fals.regress_on_sae_dict(sae_feats[train_idx], target[train_idx],
                                        sae_feats[test_idx], target[test_idx])
         print(f"[regress_on_sae] cluster {c} (n={int((labels == c).sum())}): "
               f"held-out R^2 vs full SAE dict = {r2:.3f}", flush=True)
-        results.append({"cluster_id": int(c), "n_members": int((labels == c).sum()),
+        results.append({"cluster_id": int(c), "n_neurons": int((labels == c).sum()),
                         "r2_vs_sae_dict": r2, "n_train": len(train_idx), "n_test": len(test_idx)})
 
     out_dir = Path(args.out_dir)

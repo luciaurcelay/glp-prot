@@ -583,7 +583,8 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
                           density_fn: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
                           diag_fn: Optional[Callable[[int, torch.Tensor, torch.Tensor], None]] = None,
                           select_fn: Optional[Callable[[int, str], float]] = None,
-                          log_fn: Optional[Callable[[int, str], None]] = None
+                          log_fn: Optional[Callable[[int, str], None]] = None,
+                          stop_fn: Optional[Callable[[int, torch.Tensor], bool]] = None
                           ) -> str:
     """Shared masked-Gibbs refinement loop (spec Part 2A/2B): starting from
     `init_tokens` (already containing cls/eos, shape (1, L+2)), run `n_rounds` of
@@ -612,6 +613,14 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
     `log_fn(round_idx, seq)`, if given, is called every round purely for
     diagnostic/pilot logging (e.g. per-round GRAVY trajectory for Exp B's round-count
     pilot) — unlike `select_fn` it has no effect on which round is returned.
+
+    `stop_fn(round_idx, clean_acts) -> bool` (step 3B) is called at the end of every
+    round with the CURRENT sequence's clean layer-4 activations, shape (L, d); returning
+    True breaks the loop, so the sequence receives `round_idx + 1` rounds. The whole
+    stopping POLICY lives in the caller's closure — this loop only asks and obeys, which
+    is what keeps the adaptive arm and its preset-round control running byte-identical
+    code everywhere except the one decision. Costs one extra clean forward per round,
+    paid only by arms that actually monitor.
 
     `no_revisit=True` draws each round's positions from the ones NOT YET resampled
     instead of from all L, so `1/mask_fraction` rounds cover every position exactly
@@ -750,6 +759,16 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
             score = select_fn(round_idx, cur_seq)
             if score > best_score:
                 best_seq, best_score = cur_seq, score
+
+        # Step 3B: ask the stopping policy whether this sequence is done. Placed before
+        # the convergence break so the policy sees every round it would have seen, and
+        # given the CLEAN activations of the sequence as it now stands -- the same
+        # statistic 3A ranked positions by, read at sequence level.
+        if stop_fn is not None:
+            with torch.no_grad():
+                _, h_now = steerer.forward(tokens, attn, override=None)
+            if stop_fn(round_idx, h_now[0, 1:L + 1, :]):
+                break
 
         changed = (tokens[0, pos] != prev).float().mean().item()
         if changed < stabilize_tol:
@@ -1072,6 +1091,22 @@ MAHA_COLUMNS: List[str] = ["mahalanobis_mean", "mahalanobis_max", "mahalanobis_p
 CANDIDATE_COLUMNS: List[str] = ["n_candidates", "candidate_select_by",
                                 "candidate_score_best", "candidate_score_mean",
                                 "candidate_score_sd"]
+
+#: Step 3B bookkeeping (`--stop-criterion` != none only). `stop_round` is the number of
+#: rounds the sequence actually received, which is the quantity the matched control has to
+#: equal in distribution; `n_rounds_requested` is the ceiling it was allowed, so a run
+#: where the criterion never fired is visible rather than indistinguishable from a fixed
+#: one.
+STOP_COLUMNS: List[str] = ["stop_criterion", "stop_round", "n_rounds_requested"]
+
+
+def stop_key(direction: str, corrected: bool, alpha: float, init_id: str) -> str:
+    """Key identifying ONE generation across the adaptive arm and its preset control.
+
+    Must pin every coordinate the analysis pairs on, or the control's permutation would
+    silently mix cells and stop matching the distribution it is supposed to reproduce.
+    `alpha` is formatted with %g so 5 and 5.0 cannot become two different keys."""
+    return f"{direction}|{int(bool(corrected))}|{alpha:g}|{init_id}"
 
 
 def target_signal(method: str, acts_raw: torch.Tensor, device: str, sae=None, feat_idxs=None,
@@ -1676,6 +1711,37 @@ def main():
                          "below this. Default 0.0 effectively disables early stopping — the "
                          "spec wants fixed round counts for both experiments, not "
                          "convergence-gated ones; raise this to re-enable early stop.")
+    ap.add_argument("--stop-criterion", choices=["none", "glp_patience", "preset"],
+                    default="none",
+                    help="[B] step 3B: let the PRIOR decide WHEN to stop, per sequence. "
+                         "'none': fixed --n-rounds (current behaviour, the third arm). "
+                         "'glp_patience': track the GLP's sequence-level diffusion loss "
+                         "after every round and stop once it has failed to improve on its "
+                         "running minimum for --stop-patience consecutive rounds. The "
+                         "natural start is on-manifold and the Gibbs loop drifts it off "
+                         "(SS13 finding 5), so the first sustained failure to improve is "
+                         "where the sequence stops becoming more protein-like. Chosen "
+                         "because it calibrates no threshold and is scale-free. "
+                         "'preset': read each sequence's stop round from "
+                         "--stop-rounds-file -- THE INDISPENSABLE CONTROL, built by "
+                         "scripts/build_stop_round_control.py by permuting the adaptive "
+                         "arm's own realized stop rounds within each "
+                         "(direction, corrected, alpha) cell, so the control matches not "
+                         "merely the mean round but the whole distribution, and any win is "
+                         "attributable to WHICH sequence stopped when rather than to "
+                         "having spent fewer rounds.")
+    ap.add_argument("--stop-patience", type=int, default=3,
+                    help="[--stop-criterion glp_patience] consecutive non-improving rounds "
+                         "before stopping.")
+    ap.add_argument("--stop-rounds-file", default=None,
+                    help="[--stop-criterion preset] JSON of "
+                         "'direction|corrected|alpha|init_id' -> stop round.")
+    ap.add_argument("--stop-trace", action="store_true",
+                    help="[B] write per-round GLP diffusion loss per sequence to "
+                         "stop_trace.csv. This is step 3B's monitoring deliverable and what "
+                         "the criterion must be fixed from BEFORE any pTM or divergence is "
+                         "looked at; it has its own file so it cannot perturb the existing "
+                         "round-log schema. Implied by --stop-criterion glp_patience.")
     ap.add_argument("--generation-pilot", action="store_true",
                     help="[B] sweep round count x sampling temperature at the anchor and a mid "
                          "alpha, and exit. Diagnoses the foldability loss: the alpha=0 NAIVE "
@@ -2421,6 +2487,7 @@ def main():
                           # for no reason
                           + (MAHA_COLUMNS if maha is not None else [])
                           + (CANDIDATE_COLUMNS if args.n_candidates > 1 else [])
+                          + (STOP_COLUMNS if args.stop_criterion != "none" else [])
                           + ["sequence"])
 
         mode = "a" if existing else "w"
@@ -2474,6 +2541,41 @@ def main():
             roundlog_writer = csv.DictWriter(roundlog_file, fieldnames=roundlog_fieldnames)
             if rl_mode == "w":
                 roundlog_writer.writeheader()
+
+        # Step 3B's monitoring deliverable: the GLP's sequence-level diffusion loss round
+        # by round, per sequence. Its own file, never the round log, so adding it cannot
+        # change an existing run's schema. Written for the ADAPTIVE arm (where it is what
+        # the criterion reads) and for `preset` too when asked, since the control's
+        # trajectories are what show the two arms stopped at the same rounds for different
+        # reasons.
+        stoptrace_path = out_dir / "stop_trace.csv"
+        stoptrace_file = stoptrace_writer = None
+        want_trace = args.stop_trace or args.stop_criterion == "glp_patience"
+        if not is_a and want_trace:
+            st_mode = "a" if stoptrace_path.exists() and not args.restart else "w"
+            stoptrace_file = open(stoptrace_path, st_mode, newline="")
+            stoptrace_writer = csv.DictWriter(
+                stoptrace_file, fieldnames=["sample_id", "stop_key", "direction", "alpha",
+                                            "corrected", "round", "glp_loss",
+                                            "running_min", "n_stale", "stopped"])
+            if st_mode == "w":
+                stoptrace_writer.writeheader()
+
+        # The adaptive arm's realized stop rounds, keyed by `stop_key`. Dumped at the end
+        # so build_stop_round_control.py can permute them into the matched control.
+        stop_rounds_realized: Dict[str, int] = {}
+        stop_rounds_preset: Dict[str, int] = {}
+        if args.stop_criterion == "preset":
+            if not args.stop_rounds_file:
+                ap.error("--stop-criterion preset needs --stop-rounds-file (built by "
+                         "scripts/build_stop_round_control.py from the adaptive arm's "
+                         "stop_rounds.json)")
+            with open(args.stop_rounds_file) as fh:
+                loaded = json.load(fh)
+            stop_rounds_preset = {k: int(v) for k, v in
+                                  (loaded.get("stop_rounds", loaded)).items()}
+            print(f"[step3b] preset stop rounds: {len(stop_rounds_preset)} entries from "
+                  f"{args.stop_rounds_file}")
 
         # Per-round selection scores: written whenever --select-by is active, not gated on
         # --log-round-diagnostics, because this IS the record of what selection chose. Its
@@ -2649,6 +2751,73 @@ def main():
                                         roundsel_file.flush()
                                     return sc
 
+                            # ---- step 3B: the stopping policy ----------------------
+                            # Built per generation so each sequence gets its own loss
+                            # history. `_stopped_at` is a one-element list because the
+                            # closure has to write a value the enclosing scope reads back
+                            # after generation, and the row needs the realized round.
+                            stop_fn = None
+                            _skey = stop_key(direction, corrected, alpha,
+                                             str(init_sequence_id))
+                            _stopped_at: List[Optional[int]] = [None]
+                            if not is_a and args.stop_criterion != "none":
+                                # Its own RNG stream, like 3A's density scoring: the
+                                # monitoring draws (t, eps) to evaluate the loss, and
+                                # sharing g_dev would make the adaptive arm differ from its
+                                # control in the SAMPLING noise as well as in when it
+                                # stopped. Arbitrary fixed prime offset.
+                                g_stop = torch.Generator(device=device).manual_seed(
+                                    seed_i + 104729)
+                                _hist: Dict[str, Any] = {"best": None, "stale": 0}
+                                _preset = stop_rounds_preset.get(_skey)
+
+                                def stop_fn(round_idx, clean_acts, _skey=_skey,
+                                            _h=_hist, _g=g_stop, _preset=_preset,
+                                            _sample_id=sample_id, _alpha=alpha,
+                                            _corrected=corrected, _direction=direction,
+                                            _at=_stopped_at):
+                                    # The loss is only COMPUTED when something reads it:
+                                    # the preset arm needs no monitoring, and paying for it
+                                    # there would make the control slower for no reason —
+                                    # but we still trace it when asked, because the two
+                                    # arms' trajectories at equal rounds are the evidence
+                                    # that they stopped for different reasons.
+                                    loss = None
+                                    if args.stop_criterion == "glp_patience" or stoptrace_writer:
+                                        loss = float(fm.per_sample_loss(
+                                            model, scaler, clean_acts.detach(),
+                                            n_repeats=args.n_repeats, device=device,
+                                            generator=_g).mean())
+                                    if args.stop_criterion == "glp_patience":
+                                        if _h["best"] is None or loss < _h["best"]:
+                                            _h["best"], _h["stale"] = loss, 0
+                                        else:
+                                            _h["stale"] += 1
+                                        stop = _h["stale"] >= args.stop_patience
+                                    else:
+                                        # preset: stop once this sequence has had the
+                                        # rounds its control assignment allots it. A key
+                                        # missing from the file means the adaptive arm
+                                        # never produced that cell, and silently running
+                                        # the full --n-rounds there would put an unmatched
+                                        # generation in the control; fail loudly instead.
+                                        if _preset is None:
+                                            raise KeyError(
+                                                f"--stop-criterion preset: no stop round "
+                                                f"for '{_skey}' in {args.stop_rounds_file}")
+                                        stop = (round_idx + 1) >= _preset
+                                    if stoptrace_writer is not None:
+                                        stoptrace_writer.writerow({
+                                            "sample_id": _sample_id, "stop_key": _skey,
+                                            "direction": _direction, "alpha": _alpha,
+                                            "corrected": _corrected, "round": round_idx,
+                                            "glp_loss": loss, "running_min": _h["best"],
+                                            "n_stale": _h["stale"], "stopped": stop})
+                                        stoptrace_file.flush()
+                                    if stop:
+                                        _at[0] = round_idx + 1
+                                    return stop
+
                             def generate_once(_sel=select_fn):
                                 if args.decoder == "beam":
                                     # beam search shares steer_fn/correct_fn (steering + GLP enter
@@ -2682,7 +2851,11 @@ def main():
                                     # the selection modes that ignore it.
                                     density_fn=lambda a: fm.per_sample_loss(
                                         model, scaler, a, n_repeats=args.n_repeats,
-                                        device=device, generator=g_dens))
+                                        device=device, generator=g_dens),
+                                    # Step 3B's per-sequence stopping policy; None unless
+                                    # --stop-criterion is set, so the fixed-round arm runs
+                                    # the identical loop with no extra forward.
+                                    stop_fn=stop_fn)
 
                             if args.n_candidates > 1:
                                 cand_scorer = make_sequence_scorer(
@@ -2714,6 +2887,20 @@ def main():
                             else:
                                 seq = generate_once()
                                 cand_cols = {}
+
+                            # Step 3B bookkeeping. `_stopped_at` stays None when the
+                            # criterion never fired, which means the sequence ran the full
+                            # ceiling -- recorded as n_rounds so the mean stop round is
+                            # computed over what actually happened, with
+                            # n_rounds_requested alongside to show the ceiling was hit.
+                            stop_cols = {}
+                            if args.stop_criterion != "none":
+                                realized = (_stopped_at[0] if _stopped_at[0] is not None
+                                            else args.n_rounds)
+                                stop_rounds_realized[_skey] = int(realized)
+                                stop_cols = {"stop_criterion": args.stop_criterion,
+                                             "stop_round": int(realized),
+                                             "n_rounds_requested": args.n_rounds}
 
                             pppl = pseudo_perplexity(steerer, seq, device, batch_size=args.pppl_batch_size)
                             acts_final = torch.from_numpy(extractor.extract_single(seq)).float()
@@ -2786,6 +2973,7 @@ def main():
                                       "plddt": plddt, "ptm": ptm, "direction": direction,
                                       **maha_columns(maha, acts_final, tau_filter),
                                       **cand_cols,
+                                      **stop_cols,
                                       "sequence": seq}
                                 concept_score = delta_prop
                                 fold_str = (f" plddt={plddt:.1f} ptm={ptm:.3f}"
@@ -2817,6 +3005,33 @@ def main():
         if cand_file is not None:
             cand_file.close()
             print(f"[steering] wrote {cand_path}")
+        if stoptrace_file is not None:
+            stoptrace_file.close()
+            print(f"[steering] wrote {stoptrace_path}")
+        if stop_rounds_realized:
+            # The adaptive arm's realized stop rounds, which
+            # scripts/build_stop_round_control.py permutes into the matched control. The
+            # per-cell means go in the same file so the control can be checked against
+            # them without recomputing, and so a run whose criterion never fired (every
+            # stop round == the ceiling) is obvious at a glance.
+            sr_path = out_dir / "stop_rounds.json"
+            rounds = list(stop_rounds_realized.values())
+            per_cell: Dict[str, List[int]] = {}
+            for k, v in stop_rounds_realized.items():
+                per_cell.setdefault("|".join(k.split("|")[:3]), []).append(v)
+            with open(sr_path, "w") as fh:
+                json.dump({
+                    "stop_criterion": args.stop_criterion,
+                    "stop_patience": args.stop_patience,
+                    "n_rounds_requested": args.n_rounds,
+                    "mean_stop_round": float(np.mean(rounds)),
+                    "n_hit_ceiling": int(sum(r >= args.n_rounds for r in rounds)),
+                    "per_cell_mean": {k: float(np.mean(v)) for k, v in per_cell.items()},
+                    "stop_rounds": stop_rounds_realized,
+                }, fh, indent=2)
+            print(f"[steering] wrote {sr_path}  mean stop round "
+                  f"{np.mean(rounds):.2f} / {args.n_rounds}, "
+                  f"{sum(r >= args.n_rounds for r in rounds)}/{len(rounds)} hit the ceiling")
 
         if maha is not None and tau_filter is not None:
             # The pass RATE is the result; dropping is opt-in and warned about, because the

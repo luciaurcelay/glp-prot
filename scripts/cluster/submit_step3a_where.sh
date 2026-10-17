@@ -28,8 +28,8 @@
 # so it is where a trained prior has to earn its cost. The decision rule is already fixed:
 # if neither variant beats random at the same budget, we discard it and report that.
 #
-# Settings follow the Exp B canon (CLAUDE.md): t_start 0.7, 30 rounds, temperature 1.0,
-# mask_fraction 0.10, raw alphas from the canonical run's grid, GRAVY only, both
+# Settings follow the Exp B canon (CLAUDE.md): t_start 0.7, temperature 1.0,
+# mask_fraction 0.10, raw alphas from the canonical run's grid, both
 # directions, 20 starts per direction (--max-heldout: --n-sequences is IGNORED for Exp B,
 # which otherwise uses every held-out sequence). Each arm gets its own --exp-name because RunLogger
 # keys its metrics/figures redirect on the out-dir leaf alone and a shared name silently
@@ -37,9 +37,14 @@
 #
 # pTM needs the separate folding stage afterwards (submit_fold.sh, its own venv).
 #
-# Submit from the repo root:
-#   sbatch scripts/cluster/submit_step3a_where.sh            # all three arms
+# One job per PROPERTY, looping over a rounds grid x the three selections. Submit from the
+# repo root:
+#   GLP_PROPERTY=gravy GLP_ROUNDS_LIST=1,10 sbatch scripts/cluster/submit_step3a_where.sh
+#   GLP_PROPERTY=charge GLP_ROUNDS_LIST=1,10,30 sbatch scripts/cluster/submit_step3a_where.sh
 #   SMOKE=1 sbatch scripts/cluster/submit_step3a_where.sh    # 2 starts, 5 rounds
+#
+# GRAVY at 30 rounds is already on disk as tag `n20` (SS28) and must NOT be re-run: it is
+# the cell every other GRAVY number is paired against.
 
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:-.}"
@@ -47,54 +52,99 @@ source scripts/cluster/env_mn5.sh
 
 CONFIG="${GLP_STEER_CONFIG:-configs/configs_lucia/esm8m_500m_4096_d24.yaml}"
 TRAINED="${GLP_TRAINED_RUN:-$GLP_RUNS_ROOT/uniref50_500m_4096_d24}"
-CONTRAST="${GLP_CONTRAST:-$GLP_RUNS_ROOT/steering_crg/steering_diffmean_hydro_bidir_n40/gravy_contrast.json}"
 EVAL_DIR="${GLP_EVAL_DIR_STEER:-$GLP_DATA_ROOT/uniref50_100m/swissprot/processed}"
+
+# One property per job: the 2h acc_debug cap fits one property's full rounds x selection
+# grid (~35 min) but not all three, and splitting by property keeps each job's failure
+# contained to one property instead of the whole extension.
+PROPERTY="${GLP_PROPERTY:-gravy}"
+
+# Contrast per property. There is exactly one contrast per property except GRAVY, which
+# has two with a BYTE-IDENTICAL vector but different held-out sets -- `hydro_bidir_n40` is
+# the one SS28 and every published GRAVY number used, so GRAVY must keep it or the new
+# rounds are not paired with the 30-round cell already on disk.
+case "$PROPERTY" in
+  gravy)       DEFAULT_CONTRAST="$GLP_RUNS_ROOT/steering_crg/steering_diffmean_hydro_bidir_n40/gravy_contrast.json" ;;
+  charge)      DEFAULT_CONTRAST="$GLP_RUNS_ROOT/steering_crg/steering_diffmean_charge/charge_contrast.json" ;;
+  instability) DEFAULT_CONTRAST="$GLP_RUNS_ROOT/steering_crg/steering_diffmean_instability/instability_contrast.json" ;;
+  *) echo "unknown GLP_PROPERTY '$PROPERTY' (gravy|charge|instability)" >&2; exit 2 ;;
+esac
+CONTRAST="${GLP_CONTRAST:-$DEFAULT_CONTRAST}"
 
 # RAW alphas, three values from the canonical GRAVY run's own grid (0,0.25,0.5,1,2,3,5):
 # 0 is the drift control the plan's steering_attributable differencing needs and must stay
 # in the grid, then one mid and one strong effect size.
 #
-# NOT --alpha-mode relative: that needs `mean_act_norm` in the contrast json, and the
-# canonical GRAVY contrast was built in August before that field existed. Rebuilding it is
-# not an option -- it lives in another user's read-only directory, and a rebuilt vector
-# would no longer be the one every published GRAVY number used. Raw is also the right
-# choice here on its own merits: relative mode exists to share one grid ACROSS properties
-# (CLAUDE.md), and step 3A is GRAVY-only, so raw keeps it directly comparable to the
-# canonical run instead.
+# RAW alphas, kept raw even though this now spans all three properties and CLAUDE.md
+# prefers --alpha-mode relative for cross-property work. Three reasons, in order:
+#
+#  1. The quantity step 3A compares is a WITHIN-property, WITHIN-alpha paired delta
+#     (off_manifold minus random on the same starts, same k, same alpha). Relabelling the
+#     grid cannot touch it -- relative mode exists so that a SHARED grid means the same
+#     perturbation across properties, which matters when comparing absolute effect sizes,
+#     and step 3A never does that.
+#  2. The canonical GRAVY contrast has no `mean_act_norm`, so relative is impossible for
+#     it. The other GRAVY contrast has the field and a byte-identical vector but a
+#     DIFFERENT held-out set, so switching would unpair the new rounds from the 30-round
+#     GRAVY cell already on disk (SS28) -- the one cell we do not want to re-run.
+#  3. Raw keeps one grid definition for all three properties and all three round settings.
+#
+# The cost, which the analysis must respect: ||v|| is 3.70 / 2.94 / 3.33 for gravy /
+# charge / instability, so alpha=5 is a perturbation that differs by up to 23% across
+# properties. ABSOLUTE effects are therefore not comparable property-to-property; only
+# each arm's delta against its own random control is. The starts differ per property too
+# (each contrast carries its own held-out set), so they never were comparable.
 ALPHAS="${GLP_ALPHAS:-0,1,5}"
 NSEQ="${GLP_NSEQ:-20}"
-ROUNDS="${GLP_ROUNDS:-30}"
-TAG="${GLP_TAG:-n20}"
+
+# Rounds grid. 30 is the Exp B canon (CLAUDE.md) and the setting SS28 measured; 1 and 10
+# probe the other end on purpose. Finding 5 (SS13) says the decoding loop mixes away from
+# the starting protein to a start-independent foldability fixed point, and at 10% masking
+# 30 rounds rewrites each position ~3x. At 10 rounds x 10% each position is touched ~1x,
+# and at 1 round only 10% of the protein moves at all -- so if WHERE you edit matters, the
+# effect should be largest where the loop has not yet mixed the choice away. 1 round is
+# also the cleanest possible test of the selection rule: one ranking, one edit, no chain.
+# Expect small steering efficacy there; that is the trade this grid is measuring.
+ROUNDS_LIST="${GLP_ROUNDS_LIST:-${GLP_ROUNDS:-30}}"
 
 if [ "${SMOKE:-0}" = "1" ]; then
-  NSEQ=2; ROUNDS=5; ALPHAS="0,5"; TAG="smoke"
-  echo "=== SMOKE MODE: $NSEQ starts/direction, $ROUNDS rounds, alphas $ALPHAS"
+  NSEQ=2; ROUNDS_LIST="5"; ALPHAS="0,5"
+  echo "=== SMOKE MODE: $NSEQ starts/direction, rounds $ROUNDS_LIST, alphas $ALPHAS"
 fi
 
-for SEL in random off_manifold typical; do
-  NAME="3a_${SEL}_gravy_${TAG}"
-  echo
-  echo "=== step 3A arm: --mask-selection $SEL  -> steering_$NAME"
-  python scripts/run_steering.py \
-    --config "$CONFIG" \
-    --experiment B \
-    --exp-name "$NAME" \
-    --alphas "$ALPHAS" \
-    --max-heldout "$NSEQ" \
-    --property gravy \
-    --directions up,down \
-    --mask-selection "$SEL" \
-    --mask-fraction 0.10 \
-    --n-rounds "$ROUNDS" \
-    --temperature 1.0 \
-    --t-start 0.7 \
-    --contrast "$CONTRAST" \
-    --eval-dir "$EVAL_DIR" \
-    --ckpt "$TRAINED/checkpoints/glp_final.pt" \
-    --scaler "$TRAINED/checkpoints/rep_statistics.pt" \
-    "$@"
+for ROUNDS in $(echo "$ROUNDS_LIST" | tr ',' ' '); do
+  # Rounds go in the tag so each (property, rounds) cell is its own set of three arms and
+  # the analyzer -- which already keys on --property and --tag -- needs no change. SMOKE
+  # keeps its own tag so a smoke test can never land on a real cell.
+  if [ "${SMOKE:-0}" = "1" ]; then TAG="smoke"; else TAG="${GLP_TAG:-r${ROUNDS}_n${NSEQ}}"; fi
+  for SEL in random off_manifold typical; do
+    NAME="3a_${SEL}_${PROPERTY}_${TAG}"
+    echo
+    echo "=== step 3A arm: $PROPERTY, $ROUNDS rounds, --mask-selection $SEL  -> steering_$NAME"
+    python scripts/run_steering.py \
+      --config "$CONFIG" \
+      --experiment B \
+      --exp-name "$NAME" \
+      --alphas "$ALPHAS" \
+      --max-heldout "$NSEQ" \
+      --property "$PROPERTY" \
+      --directions up,down \
+      --mask-selection "$SEL" \
+      --mask-fraction 0.10 \
+      --n-rounds "$ROUNDS" \
+      --temperature 1.0 \
+      --t-start 0.7 \
+      --contrast "$CONTRAST" \
+      --eval-dir "$EVAL_DIR" \
+      --ckpt "$TRAINED/checkpoints/glp_final.pt" \
+      --scaler "$TRAINED/checkpoints/rep_statistics.pt" \
+      "$@"
+  done
 done
 
 echo
-echo "=== all three arms done. Next: submit_fold.sh on each out-dir for pTM, then"
-echo "    scripts/analyze_step3a_where.py to compare at matched edit budget."
+echo "=== $PROPERTY done for rounds $ROUNDS_LIST. Next: fold each cell, then compare:"
+for ROUNDS in $(echo "$ROUNDS_LIST" | tr ',' ' '); do
+  echo "    sbatch scripts/cluster/submit_fold_step3a.sh r${ROUNDS}_n${NSEQ} $PROPERTY"
+  echo "    python scripts/analyze_step3a_where.py --tag r${ROUNDS}_n${NSEQ} --property $PROPERTY"
+done
