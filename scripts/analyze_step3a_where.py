@@ -141,12 +141,16 @@ def main() -> None:
             paths[a] = Path(p)
     else:
         for a in ARMS:
-            # run_steering prefixes the out-dir leaf with the contrast/property tag, e.g.
-            # steering_diffmean_hydro_3a_random_gravy_smoke -- so match on the suffix
-            # rather than assuming the leaf starts with "steering_".
+            # Two traps in one lookup. run_steering prefixes the out-dir leaf with the
+            # contrast/property tag (steering_diffmean_hydro_3a_random_gravy_smoke), so
+            # match on the suffix; and RunLogger's redirect leaves an EMPTY directory of
+            # the same name at the runs root while the generations land one level deeper,
+            # under <config run>/. Matching on name alone silently picks the empty decoy
+            # and reports "arm missing" over data that is present.
             leaf = f"3a_{a}_{args.property}_{args.tag}"
-            cands = (sorted(root.glob(f"*{leaf}")) + sorted(root.glob(f"*/*{leaf}")))
-            hit = next((c for c in cands if c.is_dir()), None)
+            cands = [d for d in (sorted(root.glob(f"*{leaf}")) + sorted(root.glob(f"*/*{leaf}")))
+                     if d.is_dir() and any(d.glob("expB_*.csv"))]
+            hit = cands[0] if cands else None
             if hit:
                 paths[a] = hit
 

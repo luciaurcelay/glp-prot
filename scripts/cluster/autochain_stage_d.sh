@@ -57,9 +57,12 @@ say "smoke [$jid] -> $st"
 # Both new arms must have written generations, not merely exited 0.
 ok=1
 for sel in off_manifold typical random; do
-  # run_steering prefixes the leaf with the property tag, e.g.
-  # steering_diffmean_hydro_3a_random_gravy_smoke, so match on the suffix.
-  d="$(ls -d "$GLP_RUNS_ROOT"/*3a_${sel}_gravy_smoke "$GLP_RUNS_ROOT"/*/*3a_${sel}_gravy_smoke 2>/dev/null | head -1)"
+  # The leaf carries the property prefix (steering_diffmean_hydro_3a_random_gravy_smoke),
+  # AND RunLogger's redirect leaves an empty directory of that name at the runs root while
+  # the real output lands under <config run>/. Pick the match that actually has a CSV, or
+  # this check fails a smoke that in fact succeeded.
+  d="$(find "$GLP_RUNS_ROOT" -maxdepth 3 -type d -name "*3a_${sel}_gravy_smoke" \
+        -exec sh -c 'ls "$1"/expB_*.csv >/dev/null 2>&1' _ {} \; -print 2>/dev/null | head -1)"
   n="$(cat "$d"/expB_*.csv 2>/dev/null | wc -l)"
   say "  smoke arm $sel: ${n:-0} csv lines in ${d:-<not found>}"
   [ "${n:-0}" -gt 1 ] || ok=0
