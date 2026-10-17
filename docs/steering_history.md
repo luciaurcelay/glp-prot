@@ -2645,3 +2645,71 @@ well-determined residues spends the budget where the property is already settled
 3. **Both arms remain structurally mediocre.** pTM 0.31 against ~0.74 for a natural
    protein: this moves the decoding loop's fixed point (§13 finding 5), it does not escape
    it.
+
+## §29 Step 3A across the rounds grid: the effect is 30-round-specific (2026-10-17)
+
+Jobs 47433793 (generation, 9m27s, six arms) + 47434203 (folding, 59m54s, 1440 sequences).
+GRAVY, raw alphas 0/1/5, both directions, 20 starts each, `--mask-selection` x
+`--n-rounds` {1, 10}; the 30-round cell is §28's, unchanged and re-read from disk. Paired
+per (direction, corrected, alpha, init) on rows clean in both arms.
+
+The question was the opposite of what came out. At 10% masking, 30 rounds rewrites every
+position ~3x, so position *choice* should matter LEAST there and most at 1 round, where
+the ranking is applied once and nothing is mixed away. Measured, against `random`:
+
+| cell | arm | n | Δ pTM | p | Δ pLDDT | p | efficacy Δ (α=5) | p |
+|---|---|---|---|---|---|---|---|---|
+| r1 | `off_manifold` | 234 | **−0.0093** | 4.2e-03 | −0.18 | 0.14 | −0.022 | 0.50 |
+| r1 | `typical` | 234 | −0.0007 | 0.71 | −0.66 | 0.18 | −0.045 | 0.042 |
+| r10 | `off_manifold` | 232 | +0.0182 | 2.0e-02 | **+6.01** | 4.9e-09 | −0.015 | 0.78 |
+| r10 | `typical` | 234 | **+0.0309** | 2.8e-03 | −0.87 | 0.48 | −0.181 | 0.013 |
+| r30 | `off_manifold` | 227 | **+0.0463** | 6.2e-08 | **+8.47** | 8.3e-12 | +0.079 | 0.63 |
+| r30 | `typical` | 229 | −0.0316 | 1.5e-05 | −9.20 | 1.3e-16 | −0.248 | 0.003 |
+
+**`off_manifold`'s advantage grows monotonically with round count and reverses sign at 1
+round**: −0.009 → +0.018 → +0.046 pTM. Under the preregistered rule (foldability at
+p<0.01, no significant cost in junk or efficacy) r1 **LOSES** — significantly worse than
+random — and r10 is **not significant**; only r30 wins. Both new cells are a DISCARD.
+
+**Three consequences, in order of how much they cost.**
+
+1. **§28's result must be quoted as 30-round-specific.** It is not "the prior knows where
+   to edit"; it is "at 30 rounds, concentrating a repeated edit budget on the prior's worst
+   residues helps". Nothing in the 1-round cell supports the general claim, and the general
+   claim is what the §28 note reads as.
+2. **The mirror symmetry — §28's strongest evidence — does not replicate at 10 rounds.**
+   There `typical` *improves* pTM (+0.031, p=0.003) while `off_manifold` is marginal, i.e.
+   both directions move the same way, which is what §28 said a spurious rule would look
+   like. What does survive at every round count is the **efficacy** asymmetry: `typical`
+   steers monotonically worse (−0.045 / −0.181 / −0.248, significant at r10 and r30) while
+   `off_manifold` is indistinguishable from random throughout. The sign-dependence is real
+   in *efficacy*; in *foldability* it exists only at r30.
+3. **pTM and pLDDT disagree for `typical` at r10** (+0.031 pTM, p=0.003 vs −0.87 pLDDT,
+   ns). Per §13 finding 3 that is a reason to report both and trust neither alone — and
+   the two metrics agree everywhere else in the grid, so the disagreement is specific to
+   that cell.
+
+**A new measurement worth more than the step-3A verdict: the decoding loop's fixed point is
+reached by round 10, not gradually over 30.** The `random` control's own absolute level:
+
+| rounds | clean pTM | clean pLDDT |
+|---|---|---|
+| 1 | **0.4440** | **70.78** |
+| 10 | 0.2653 | 53.41 |
+| 30 | 0.2667 | 55.26 |
+
+r10 and r30 are indistinguishable while r1 sits far above both. §13 finding 5 established
+that the loop converges to a start-independent fixed point (0.214 pTM); this locates *when*
+— the damage is essentially complete by 10 rounds, and rounds 10→30 buy no further
+foldability loss. Steering efficacy, meanwhile, keeps growing over that same stretch (the
+α=5 attributable effect is +0.07..+0.12 at r1 against +0.4..+1.0 at r10). So the round count
+is not a single quality/efficacy dial: it is cheap in foldability terms after round 10,
+because there is nothing left to lose.
+
+**This reframes what `off_manifold` does.** It is not "pick better positions so you damage
+less" — at 1 round, where that mechanism would show, it is slightly *harmful*. The benefit
+appears only once the loop is at its fixed point and keeps rewriting, and scales with the
+number of passes, which is the signature of iterative repair rather than of a better first
+choice. Whether that is worth having is a separate question from the one §28 asked: it buys
++8.5 pLDDT at an operating point that is already past the cliff, and r1 reaches pLDDT 70.8
+without any help from the prior at all.
