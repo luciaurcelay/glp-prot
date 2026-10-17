@@ -425,7 +425,9 @@ nominally edges it ($0.569$ vs $0.545$, overlapping CIs).
 For each concept the protocol selects the best single meta-neuron from
 $92{,}160$ candidates against the SAE's $10{,}240$. A $9\times$ pool searched
 with validation selection could win on that alone, and nothing in the comparison
-as usually reported separates that from learned structure.
+as usually reported separates that from learned structure. (The \emph{effective}
+pool is smaller: \cref{sec:probing-where} shows the noise grid is nearly inert, so
+the asymmetry is closer to $3\times$.)
 
 \begin{table}[t]
 \centering
@@ -482,6 +484,37 @@ Active site\_Proton acceptor ($+0.14$) and Domain\_Ubiquitin-like ($+0.09$) as t
 only candidates for concept-level structure the dictionary does not jointly span.
 We read the probing result, therefore, as predominantly \emph{concentration} and
 not new information --- and those two concepts as the leads worth following.
+
+\subsubsection{Where the winning unit is read}
+\label{sec:probing-where}
+
+Two coordinates index the candidate bank: the block a meta-neuron sits in, and the
+noise level $u$ at which it is read. One of them turns out to be nearly inert.
+
+\textbf{The noise grid is nearly inert.} Of 110 concepts the winning meta-neuron
+is read at the cleanest grid point ($u{=}0.9$) for 104, at $u{=}0.5$ for 6, and at
+$u{=}0.1$ for none; for the untrained control it is $u{=}0.9$ for all 110.
+Readability therefore rises monotonically toward clean input across the measured
+grid and no concept prefers a noisier read. This matters twice. Methodologically,
+the effective candidate pool is $30{,}720$ rather than $92{,}160$, so the search
+asymmetry against the SAE is $3\times$ rather than $9\times$ --- which strengthens
+the control of \cref{sec:probing-control} rather than weakening it. Substantively,
+it is a negative result against the analogous finding in image diffusion models,
+where concept content varies strongly with diffusion time and interventions have a
+time window \cite{tinaz2025emergence}: here, at this granularity, noise is simply
+harmful for reading and selects no scale. We cannot exclude an optimum beyond our
+grid's clean endpoint.
+
+\textbf{Depth behaves as expected, and is not what carries the result.} Winning
+units span all 24 blocks (quartiles $7/13/19$), with composition-defined concepts
+read early (median block 1) and domain/motif concepts late (median 15,
+Mann--Whitney $p{=}2.3\times10^{-4}$). This is the familiar local-to-global
+ordering of deep networks and we claim nothing from it. It does raise one confound
+worth closing: early blocks predict amino-acid identity almost perfectly (best
+held-out AUC $0.995$ at block 0, decaying to $0.72$ by block 23), so a concept
+\emph{defined} by composition could be won trivially by a unit that reads residue
+identity. That is not what drives the lead --- the GLP-over-SAE margin is $+0.049$
+on the seven composition-defined concepts against $+0.058$ on the other 103.
 
 \subsubsection{The numbers on the complete evaluation set}
 \label{sec:probing-fulldata}
