@@ -224,6 +224,12 @@ def main() -> None:
         report["arms"].setdefault(a, {}).update(verdict[a])
 
     # ---- the preregistered decision rule ----
+    #
+    # Applied with PAIRED TESTS on the cells all arms share, not by comparing arm means.
+    # An eyeballed improvement on one axis is not a win: the first version of this
+    # function called "EXTEND" for an arm that had 1.9x the junk, because any improvement
+    # on any axis counted. The rule needs divergence, %degen AND pTM, so all three are
+    # tested and an arm that trades one for another is reported as a trade-off.
     print("\n=== decision rule (docs/PLAN_steps_3_4.md, fixed before the run)")
     if not any(verdict.get(a, {}).get("clean_ptm") is not None for a in ARMS):
         print("  pTM/pLDDT are absent -- the folding stage (submit_fold.sh) has not run on")
@@ -231,22 +237,71 @@ def main() -> None:
         print("  AND pTM at matched budget. Run folding, then re-run this script.")
         report["verdict"] = "pending_folding"
     else:
-        wins = []
+        from scipy.stats import wilcoxon, fisher_exact
+        cells = {a: {(r["init"], r["alpha"], r["corrected"], r["direction"]): r
+                     for r in data[a]["rows"]} for a in data}
+        shared = sorted(set.intersection(*[set(c) for c in cells.values()]))
+        print(f"  paired on {len(shared)} cells shared by every arm")
+        ctl = cells["random"]
+        wins, notes = [], {}
         for a in ("off_manifold", "typical"):
-            if a not in verdict:
+            if a not in cells:
                 continue
-            better_deg = verdict[a]["pct_degen"] < verdict["random"]["pct_degen"]
-            cp, rp = verdict[a]["clean_ptm"], verdict["random"]["clean_ptm"]
-            better_fold = (cp is not None and rp is not None and cp > rp)
-            if better_deg or better_fold:
+            arm = cells[a]
+            # junk: Fisher on the paired cells
+            ja = sum(arm[k]["degenerate"] for k in shared)
+            jr = sum(ctl[k]["degenerate"] for k in shared)
+            p_j = fisher_exact([[ja, len(shared) - ja], [jr, len(shared) - jr]])[1]
+            # foldability: paired, clean in BOTH arms (see the module docstring)
+            kk = [k for k in shared if not arm[k]["degenerate"] and not ctl[k]["degenerate"]
+                  and arm[k]["ptm"] is not None and ctl[k]["ptm"] is not None]
+            x = np.array([arm[k]["ptm"] for k in kk]); y = np.array([ctl[k]["ptm"] for k in kk])
+            d_f = float(x.mean() - y.mean())
+            p_f = float(wilcoxon(x, y).pvalue) if len(kk) > 5 else 1.0
+            # efficacy must not be bought with effect size: compare the attributable
+            # effect at the largest alpha, paired per cell.
+            att_a, att_r = attributable(data[a]["rows"]), attributable(ctl_rows := data["random"]["rows"])
+            amax = max((k[2] for k in att_a), default=None)
+            d_e, p_e = float("nan"), 1.0
+            if amax is not None:
+                ea = np.concatenate([np.array(att_a[k]) for k in att_a if k[2] == amax])
+                er = np.concatenate([np.array(att_r[k]) for k in att_r if k[2] == amax])
+                n = min(len(ea), len(er))
+                if n > 5:
+                    d_e = float(ea[:n].mean() - er[:n].mean())
+                    p_e = float(wilcoxon(ea[:n], er[:n]).pvalue)
+            print(f"\n  {a}")
+            print(f"    %degen      {100*ja/len(shared):5.1f} vs {100*jr/len(shared):5.1f} "
+                  f"(random)   Fisher p={p_j:.3f}"
+                  + ("  <- worse" if ja > jr else "  <- better" if ja < jr else ""))
+            print(f"    clean pTM   {x.mean():.4f} vs {y.mean():.4f}   diff {d_f:+.4f}  "
+                  f"p={p_f:.2e}  n={len(kk)}")
+            print(f"    efficacy    attributable effect at alpha={amax}: diff {d_e:+.4f}  p={p_e:.3f}")
+            better_fold = d_f > 0 and p_f < 0.01
+            worse_fold = d_f < 0 and p_f < 0.01
+            worse_junk = ja > jr and p_j < 0.05
+            worse_eff = d_e < 0 and p_e < 0.05
+            if better_fold and not worse_junk and not worse_eff:
                 wins.append(a)
-            print(f"  {a:13s} less junk than random: {better_deg};  better clean pTM: {better_fold}")
+                print("    -> WINS: better foldability at matched budget, with no significant")
+                print("       cost in junk or in steering efficacy.")
+            elif better_fold:
+                print("    -> TRADE-OFF: foldability improves but something else significantly")
+                print("       worsens. Not a win under the rule.")
+            elif worse_fold or worse_eff:
+                print("    -> LOSES to random.")
+            else:
+                print("    -> no significant difference from random.")
+            notes[a] = {"pct_degen": 100 * ja / len(shared), "p_degen": float(p_j),
+                        "d_ptm": d_f, "p_ptm": p_f, "d_efficacy": d_e, "p_efficacy": p_e}
+        report["tests"] = notes
         report["verdict"] = "extend" if wins else "discard"
+        print()
         if wins:
-            print(f"  -> at least one variant improves on random: {', '.join(wins)}. EXTEND.")
+            print(f"  => EXTEND: {', '.join(wins)} beats random at the same edit budget.")
         else:
-            print("  -> neither variant beats random at the same edit budget. DISCARD, and")
-            print("     report it alongside Huang's relatedness result, as the plan says.")
+            print("  => DISCARD: no variant beats random at the same edit budget. Report it")
+            print("     alongside Huang's relatedness result, as the plan says.")
 
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)

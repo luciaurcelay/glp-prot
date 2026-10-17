@@ -2598,3 +2598,50 @@ distorting any single number. Paired margins over 110 concepts:
 0.827 at n=104) becomes **0.903 / 0.845 / 0.877 / 0.833 at n=110**, with the untrained
 control as a fifth row. The ordering and every significance statement is unchanged; the
 ESM-FFN margin remains the narrowest at +0.026 and is still paired-significant.
+
+## §28 Step 3A: the prior knows WHERE to edit (2026-10-17)
+
+The first experiment aimed at what §24–§25's parity finding leaves open. A Mahalanobis
+distance ties the GLP at *ranking finished sequences*; choosing which positions to rewrite
+is a job a covariance cannot do, so it is where a trained prior has to earn its cost.
+
+Only Algorithm 1 line 3 changes: each round's k positions are ranked by the GLP's own
+per-position flow-matching loss instead of drawn uniformly. **k is identical in all three
+arms** (`round(mask_fraction * L)`), so this swaps which positions move, never how many —
+the matched-budget requirement `docs/PLAN_steps_3_4.md` fixed in advance. Density scoring
+draws from its own generator, so the arms do not differ in generation noise either.
+
+Jobs 47417168 (generation, 19m15s) + 47417947 (folding, 30m35s). GRAVY, raw alphas 0/1/5
+from the canonical grid, both directions, 20 starts each: 240 generations per arm, all
+folded. Paired on the 240 cells every arm shares.
+
+| arm | %degen | Fisher p | clean pTM | Δ vs random | p | efficacy Δ (α=5) | p |
+|---|---|---|---|---|---|---|---|
+| `random` (control) | 2.9 | — | 0.2675 | — | — | — | — |
+| `off_manifold` | 5.4 | 0.253 | **0.3138** | **+0.0463** | 6.2e-08 | +0.079 | 0.628 |
+| `typical` | 2.5 | 1.000 | 0.2372 | −0.0316 | 1.5e-05 | **−0.248** | 0.003 |
+
+Clean pLDDT: **63.44** (off_manifold) vs 54.97 (random) vs 46.06 (typical), i.e. **+8.47**
+(p=8.3e-12) and **−9.20** (p=1.3e-16).
+
+**Verdict per the preregistered rule: `off_manifold` WINS, `typical` LOSES.** Masking the
+positions the prior finds least protein-like buys **+0.046 pTM / +8.5 pLDDT at a matched
+edit budget and at matched steering efficacy** (the attributable effect at α=5 is
+statistically indistinguishable, p=0.63 — the foldability is not bought by steering less).
+
+**The mirror symmetry is the strongest evidence that the signal is real.** The two
+variants are opposite instructions to the same ranking, and they land almost symmetrically
+either side of the random control (+8.5 and −9.2 pLDDT). A spurious selection rule would
+not produce a sign-dependent dose-response; it would produce noise in both directions.
+`typical` also steers *less* effectively (−0.248, p=0.003), which fits: rewriting
+well-determined residues spends the budget where the property is already settled.
+
+**Three caveats, none of which the result can be quoted without.**
+1. **GRAVY only, one property.** Per the plan this earns extension to the other two, not a
+   general claim.
+2. **The junk increase is unresolved, not absent.** 2.9% → 5.4% is a 1.9x rise that fails
+   significance at n=240 (p=0.253). Reading p=0.253 as "no cost" would be wrong; the test
+   is underpowered for a rate this low. The next run should be sized for it.
+3. **Both arms remain structurally mediocre.** pTM 0.31 against ~0.74 for a natural
+   protein: this moves the decoding loop's fixed point (§13 finding 5), it does not escape
+   it.
