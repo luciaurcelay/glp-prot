@@ -1,25 +1,26 @@
 % ============================================================================
-%  Generative Latent Priors for Protein Language Models — ICML extended version
+%  Generative Latent Priors for Protein Language Model Activations
+%  ICML extended version
 %
-%  RELATION TO THE WORKSHOP VERSION
-%  --------------------------------
-%  The main body is the NeurIPS 2026 Interp4Discovery text (docs/5pages_new.tex)
-%  VERBATIM, re-packaged for ICML's two-column style. Do not paraphrase it.
-%  Only these things differ, all deliberate:
-%    1. The 8M probing column is on the FULL evaluation set (n=110), not the 25%
-%       shard (n=104). Do NOT re-import 0.897/0.842. See §3.2.2.
-%    2. New probing subsections: the untrained control, the complete eval set,
-%       where the winning unit is read, and selector parity.
-%    3. A real \section{Limitations} — the workshop file referenced
-%       sec:limitations twice without ever defining it.
+%  STRUCTURE (set by the project lead, 2026-10-18). The paper is one arc, and
+%  each part is supposed to justify the next:
+%    1. train and release the GLP                      -> §3.1
+%    2. probe it: how concepts are isolated, and WHERE  -> §3.2
+%    3. understand how the GLP relates to the subspace  -> §3.3
+%    4. use it as selector and editor, informed by 3    -> §3.4
+%  Do not reorder into a list of experiments again.
 %
-%  Four corruptions in the workshop source are fixed here: the truncated 0.938
-%  table cell, "lowers Fnically", "ince GRAVY", "modifty".
+%  SCOPE: structural (SAE-feature-clamp) steering is deliberately OUT as of
+%  2026-10-18 — the paper covers property steering only. The clamp material is
+%  intact in docs/5pages_new.tex if it is ever wanted back. Note it carried the
+%  "best detector is not the best controller" observation (Zinc finger, F1 0.907,
+%  never fires), which §3.3 now makes on the diff-of-means vector instead.
 %
-%  PROVENANCE: until 2026-10-18 this path held the skeleton of a different paper
-%  ("Annotation-Activation Flows"), preserved at
-%  docs/paper2_annotation_flows_SKELETON.tex — it was never committed, so that
-%  copy is the only record.
+%  TEXT: sections inherited from the NeurIPS workshop version
+%  (docs/5pages_new.tex) keep its wording verbatim. Do not paraphrase them.
+%  Deliberate deltas: the 8M probing column is on the COMPLETE evaluation set
+%  (n=110, do NOT re-import 0.897/0.842); §3.3 is new; Limitations is new (the
+%  workshop file referenced sec:limitations twice without defining it).
 %
 %  BUILD: needs icml2025.sty and references.bib, NEITHER IN THIS REPO (Overleaf).
 %  Does not build on MN5 login nodes (no font metrics). Wide tables use table*.
@@ -42,7 +43,7 @@
 % Blind review: \usepackage{icml2025}
 \usepackage[accepted]{icml2025}
 
-\icmltitlerunning{Generative Latent Priors for Protein Language Models}
+\icmltitlerunning{Generative Latent Priors for Protein Language Model Activations}
 
 \begin{document}
 
@@ -74,25 +75,24 @@ sparse autoencoders, activation steering}
 Sparse dictionaries are the dominant tool for interpreting Protein Language
 Models (PLMs). Generative Latent Priors (GLP) are a complementary approach: a
 diffusion model that learns the distribution of a frozen model's activations
-directly, imposing no assumptions. We port GLP to ESM-2 activations (UniRef50)
-and evaluate it at two host scales (ESM-2-8M and -650M), both as a lens for PLMs
-representations and as a prior for editing them. Generation quality scales
-smoothly with depth and compute. As a \emph{lens}, single GLP ``meta-neurons''
-are the strongest probes of discrete Swiss-Prot concepts at both hosts, beating
-InterPLM's released SAE features, and lead on continuous properties at 8M though
-not at 650M; falsification tests show this is mostly concentration, not new
-information, though a handful of concepts resist every sparse dictionary
-combination. We additionally control the claim against an \emph{untrained} GLP of
-identical architecture and search budget, which loses to the SAE at both scales.
-As an \emph{editing prior}, the on-manifold correction makes diff-of-means
-steering of three biochemical properties effective and restores on-manifoldness,
-but only in isolation: re-embedding the sequences actually produced, the
-correction no longer helps and buys no structural plausibility. This is mainly
-reproduced in additional SAE-based clamping structural steering experiments,
-where only Helix motif succeeds. The naturalness failure is traced to the
-discrete decoder rather than the prior, highlighting what the method must clear
-before it can serve for both \emph{discovery-by-editing} and
-\emph{discovery-by-exploration}.
+directly, imposing no linearity or sparsity assumption. We train and release GLPs
+on ESM-2 activations (UniRef50) at two host scales (ESM-2-8M and -650M), and then
+ask three questions of them in order. \emph{What do they read?} Single GLP
+``meta-neurons'' are the strongest single-unit probes of discrete Swiss-Prot
+concepts at both hosts, beating InterPLM's released SAE features by $+0.057$ and
+$+0.048$ AUC, and the margin survives the control it most needs: an
+\emph{untrained} GLP of identical architecture and search budget loses to the
+SAE at both scales. \emph{What is that advantage made of?} Destroying the
+meta-neuron basis while preserving its span costs only $13\%$ of the margin, so
+the advantage is a property of the \emph{subspace} the GLP learns and not of its
+units; consistently, the velocity field decomposes exactly into per-unit write
+directions and the contribution to any one concept is spread over ${\sim}10^3$ of
+them. \emph{What is it good for?} As a post-hoc selector the prior only reaches
+parity with a Mahalanobis distance costing $90\times$ less. As an editing prior
+it works: the on-manifold correction turns a flat naive baseline into clean
+separation on all three biochemical properties we steer, and restores
+on-manifoldness in isolation --- but neither survives decoding, a failure we
+localise to the discrete decoder rather than to the prior.
 \end{abstract}
 
 \section{Introduction}
@@ -109,6 +109,13 @@ activations into a sparse dictionary, it trains a diffusion model on a frozen
 host's activations, learning their distribution directly with no linearity or
 sparsity assumption.
 
+A dictionary gives a basis in which to \emph{read} an activation. A prior
+additionally gives a density with which to \emph{score} one and a sampler with
+which to \emph{move} one. This paper follows that difference through, in four
+steps: we train the prior, we ask what its units read, we ask what the resulting
+advantage is actually made of, and we then use it --- as a selector and as an
+editor --- with what the third step established in hand.
+
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.99\columnwidth]{figures/pipeline.png}
@@ -119,18 +126,31 @@ edit back onto the manifold.}
 \label{fig:pipeline}
 \end{figure}
 
-We port GLPs to PLMs and evaluate them as a lens and an editing prior. Our
-contributions are: (i) trained flow-matching GLPs whose generation quality scales
-smoothly with depth and compute at both host sizes; (ii) a single-unit probing
-analysis in which GLP meta-neurons mostly isolate Swiss-Prot concepts better than
-InterPLM \cite{simon2024interplm} features at both hosts, with additional
-falsification tests showing this is mostly concentration, and an untrained-model
-control showing it is not a search-budget artifact; and (iii) a two-mechanism,
-three-property test of GLP as an on-manifold editing prior, where the correction
-makes steering effective but not natural once decoded, a failure localised to the
-discrete decoder rather than the prior. Together they depict GLP's role and
-limitations for control and discovery in PLMs; Fig.~\ref{fig:pipeline} overviews
-the pipeline.
+Our contributions follow that order:
+
+\textbf{(i) Trained and released GLPs} for two ESM-2 hosts whose generation
+quality scales smoothly with depth and compute, with the diffusion loss
+collapsing onto a single power law in $C{=}6ND$ (Section~\ref{sec:gen-quality}).
+
+\textbf{(ii) A single-unit probing analysis} in which GLP meta-neurons isolate
+Swiss-Prot concepts better than InterPLM \cite{simon2024interplm} features at
+both hosts, reported on the complete evaluation set, defended against an
+untrained-architecture control at both scales, and localised --- we report
+\emph{where} in the model each winning unit sits, in depth and in noise level
+(Section~\ref{sec:probing-results}).
+
+\textbf{(iii) A characterisation of what that advantage is made of}
+(Section~\ref{sec:subspace}): a rotation control that preserves each block's span
+and destroys its basis removes only $13\%$ of the margin, so the result is
+predominantly about the learned subspace; and an exact decomposition of the GLP's
+velocity field into per-unit write directions shows that what a unit
+\emph{detects} and what it \emph{writes} are largely decoupled.
+
+\textbf{(iv) Two uses, evaluated against honest baselines}
+(Section~\ref{sec:using}): as a post-hoc selector the prior ties a Mahalanobis
+distance costing $90\times$ less, and as an on-manifold editing prior it makes
+difference-of-means steering of three biochemical properties effective but not
+natural once decoded --- a failure we localise to the discrete decoder.
 
 \section{Method}
 \label{sec:method}
@@ -169,15 +189,14 @@ biological and biochemical concepts. We test 110/166\footnote{Frozen before
 probing: concepts must pass InterPLM's frequency filter ($>$25 domain instances
 or $>$1{,}500 AAs) and a min-positives threshold on the test split, then span
 easy-to-hard SAE tractability per category, scored by the SAE. Yields 110
-concepts at 8M on the complete evaluation set and 166 at 650M
-(Section~\ref{sec:probing-results}).} discrete residue-level Swiss-Prot
-annotations and 10 continuous whole-sequence properties across four unit
-representations: GLP meta-neurons, InterPLM's SAE features, ESM's own feedforward
-neurons, and the raw residual stream. Probes are trained on half the Swiss-Prot
-evaluation proteins (inner 5-fold CV selects the unit and $\ell_2$ strength,
-giving the \emph{validation} AUC) and scored on the disjoint held-out half, which
-is also excluded by accession from GLP's training activations
-(Appendix~\ref{app:pipeline}).
+concepts at 8M on the complete evaluation set and 166 at 650M.} discrete
+residue-level Swiss-Prot annotations and 10 continuous whole-sequence properties
+across four unit representations: GLP meta-neurons, InterPLM's SAE features,
+ESM's own feedforward neurons, and the raw residual stream. Probes are trained on
+half the Swiss-Prot evaluation proteins (inner 5-fold CV selects the unit and
+$\ell_2$ strength, giving the \emph{validation} AUC) and scored on the disjoint
+held-out half, which is also excluded by accession from GLP's training
+activations (Appendix~\ref{app:pipeline}).
 
 For \textbf{discrete concepts} we probe at residue level in three steps: (1) on
 the train split, shortlist units whose activations best separate
@@ -187,12 +206,15 @@ report that unit's AUC on a held-out \emph{test} split. Negatives come from the
 \emph{same} proteins as positives, so a unit can only win by recognising the
 concept, not protein identity.
 
-As falsification tests, we check whether each winning meta-neuron is linearly
-recoverable from the full 10{,}240-feature SAE dictionary, and whether a joint
-probe over the SAE's top-$k$ features ($k{\le}20$) matches GLP on the concept
-(Appendix~\ref{app:tables}). As a search-budget control we repeat the whole
-pipeline on an \emph{untrained} GLP of identical architecture
-(Section~\ref{sec:probing-control}).
+Three controls accompany it, each answering a different way the comparison could
+be hollow. A \textbf{search-budget control} repeats the whole pipeline on an
+\emph{untrained} GLP of identical architecture
+(Section~\ref{sec:probing-control}). \textbf{Falsification} asks whether each
+winning meta-neuron is linearly recoverable from the full 10{,}240-feature SAE
+dictionary, and whether a joint probe over the SAE's top-$k$ features
+($k{\le}20$) matches it (Appendix~\ref{app:tables}). A \textbf{rotation control}
+replaces each block's basis with a random orthogonal one, preserving its span, to
+separate ``this unit'' from ``this subspace'' (Section~\ref{sec:subspace}).
 
 For \textbf{continuous properties}, we probe ten protein-level properties on
 whole-sequences with the same per-unit selection procedure: GRAVY
@@ -202,7 +224,7 @@ fraction. Each label is computed directly from the amino acid sequence. In this
 case, we report test Spearman $\rho$ instead of AUC, since a continuous property
 has no positive/negative split to define.
 
-\subsection{On-manifold steering}
+\subsection{On-manifold property steering}
 \label{sec:method-steering}
 
 Editing an activation to bias generation can push it off-manifold, degrading the
@@ -211,20 +233,19 @@ of real activations offers a way to address this: project the edit back onto the
 manifold before decoding. This raises two questions we measure separately: does
 the correction restore \emph{on-manifold-ness}, by the GLP's own diffusion loss?
 And does an on-manifold activation decode into a structurally plausible protein,
-by ESMFold pTM \cite{lin2023esm2}? We evaluate both under two edits sharing a
-mechanism (Algorithm~\ref{alg:steer}): a masked-Gibbs resampling with the
-correction applied at every step or not at all (``naive''). All steering
-experiments reported use ESM-2-8M.
+by ESMFold pTM \cite{lin2023esm2}? We evaluate both under one mechanism
+(Algorithm~\ref{alg:steer}): a masked-Gibbs resampling with the correction
+applied at every step or not at all (``naive''). All steering experiments
+reported use ESM-2-8M.
 
-\textbf{Difference-of-means property steering.} Following Huang et al.
-\cite{huang2025diffmean}, the steering direction $v$ is the mean-activation
-difference between the top and bottom UniRef50 quartiles of a whole-sequence
-property. We add it to the hooked activation and renormalise, $\tilde h = (h +
-\alpha v)\,\lVert h\rVert/\lVert h + \alpha v \rVert$, so $\alpha{=}0$ is an exact
-identity, then regenerate the sequence over 30 rounds that each resample 10\% of
-positions from the steered activation. We steer three properties
-(hydrophobicity, charge, instability \cite{banerjee2025labelling}) in two
-directions: ``up'' from held-out low-scoring proteins and ``down'' from
+Following Huang et al.\ \cite{huang2025diffmean}, the steering direction $v$ is
+the mean-activation difference between the top and bottom UniRef50 quartiles of a
+whole-sequence property. We add it to the hooked activation and renormalise,
+$\tilde h = (h + \alpha v)\,\lVert h\rVert/\lVert h + \alpha v \rVert$, so
+$\alpha{=}0$ is an exact identity, then regenerate the sequence over 30 rounds
+that each resample 10\% of positions from the steered activation. We steer three
+properties (hydrophobicity, charge, instability \cite{banerjee2025labelling}) in
+two directions: ``up'' from held-out low-scoring proteins and ``down'' from
 high-scoring ones. Each property uses 40 starting proteins per direction and 7
 steering strengths, with and without the correction, for 1{,}120 generations. We
 report the \textbf{divergence} (up minus down): a genuine direction pushes the
@@ -233,24 +254,9 @@ first differenced against its own $\alpha{=}0$ generations, because the
 correction moves the property score even at zero steering
 (Appendix~\ref{app:steering}).
 
-\textbf{Single-unit structural steering} instead overwrites one interpretable SAE
-latent, $z_k \!\leftarrow\! \alpha$, and reconstructs the activation from the
-distorted dictionary. Following \cite{villegas2025plmsae} we start from short
-random sequences, clamp and resample the whole sequence. We do 100 independent
-rounds, keeping the round maximising $z_k$. A continuous property has no single
-unit to clamp, but a structural concept the SAE isolates as roughly one feature
-can be pushed directly: for Helix, Beta strand, Coiled coil and Zinc finger we
-clamp the feature with the highest feature--concept F1 against Swiss-Prot labels.
-Success is a concept hit in the finished sequence, so we fold with ESMFold and
-detect Helix and Beta strand with DSSP, Coiled coil with \texttt{pepcoil}, and
-Zinc finger with a PROSITE \cite{sigrist2026prosite} scan corroborated by a Pfam
-zf-C2H2 HMM alignment \cite{sathyaseelan2023znfprot}. Since that call never
-fires, we also score every sequence continuously against the same profile
-(Appendix~\ref{app:steering}).
-
 \section{Results}
 
-\subsection{Generation quality scales with compute}
+\subsection{Training: generation quality scales with compute}
 \label{sec:gen-quality}
 
 GLP trains stably, converging well below the trivial-predictor floor, and its
@@ -287,9 +293,10 @@ is uniformly lower.}
 95\% bootstrap CI. Continuous: mean test Spearman $\rho$ over 10 properties. The
 8M discrete column is on the complete evaluation set ($n{=}110$); the workshop
 version of this work used a 25\% shard ($n{=}104$), which moves every arm by at
-most $+0.006$ and reorders nothing (Section~\ref{sec:probing-fulldata}). The
-untrained-GLP row is the search-budget control of
-Section~\ref{sec:probing-control}, not a baseline representation.}
+most $+0.006$ and reorders nothing. The last two rows are controls, not baseline
+representations: the untrained GLP (Section~\ref{sec:probing-control}) and the
+GLP with each block's basis randomly rotated but its span preserved
+(Section~\ref{sec:subspace}).}
 \label{tab:probing}
 \begin{tabular}{lcccc}
 \toprule
@@ -302,12 +309,13 @@ SAE \cite{simon2024interplm}      & 0.845 [0.826, 0.865]          & 0.890 [0.872
 ESM FFN     & 0.877 [0.859, 0.894]          & 0.841 [0.824, 0.858]          & 0.563 [0.524, 0.603]          & 0.377 [0.317, 0.429] \\
 Res. Stream & 0.833 [0.815, 0.850]          & 0.851 [0.833, 0.868]          & 0.469 [0.407, 0.532]          & 0.362 [0.300, 0.416] \\
 \midrule
-\emph{untrained GLP (control)} & \emph{0.791} [0.773, 0.810] & \emph{0.810} & --- & --- \\
+\emph{GLP, untrained (control)}       & \emph{0.791} [0.773, 0.810] & \emph{0.810} & --- & --- \\
+\emph{GLP, basis rotated (control)}   & \emph{0.887} [0.870, 0.904] & ---          & --- & --- \\
 \bottomrule
 \end{tabular}
 \end{table*}
 
-\subsection{Concept information concentrates in single meta-neurons}
+\subsection{Reading: concept information concentrates in single meta-neurons}
 \label{sec:probing-results}
 
 \textbf{Meta-neurons are the best unit probes on most concepts.}
@@ -319,35 +327,21 @@ differences (10,000 resamples) gives the 95\% CIs. At 8M, paired over the 110
 concepts, GLP leads the SAE by $+0.057$ ($p{=}1.9\times10^{-19}$, 106/110
 concepts), ESM's own feedforward neurons by $+0.026$ ($p{=}1.3\times10^{-14}$,
 94/110, the narrowest margin) and the raw residual stream by $+0.070$; on the
-continuous properties it wins 8/10, 8/10 and 10/10 respectively. GLP leads all
-six concept categories (per-concept and per-category numbers in
-Appendix~\ref{app:tables}).
+continuous properties it wins 8/10, 8/10 and 10/10 respectively. Re-aggregating
+by concept category rather than by concept, so that the dominant domain/motif
+bucket counts once, leaves the lead intact ($+0.053$, GLP ahead in 6/6
+categories).
 
 \textbf{The discrete lead holds at scale.} Repeating the single-unit comparison
-on ESM-2-650M (24-block GLP, layer~18) reproduces the discrete result
-(Table~\ref{tab:probing}): a GLP meta-neuron again isolates concepts better than
-every baseline, winning 152/166 concepts against the SAE, 160/166 against ESM's
-feedforward neurons, and 158/166 against the raw residual stream (all
-$p{<}10^{-25}$). The two hosts use different concept pools (166 vs 110), so
-absolute AUCs are not comparable across hosts, but the within-host GLP-over-SAE
-margin is: $+0.048$ AUC at 650M, matching $+0.057$ at 8M. The lead is specific to
-discrete concepts: on the ten continuous properties GLP leads at 8M ($0.663$ vs
-$0.605$) but not at 650M, where the SAE nominally edges it ($0.569$ vs $0.545$,
-overlapping CIs).
-
-\textbf{Meta-neurons concentrate what the sparse dictionary spreads.} Winning on
-a single unit could just mean GLP found a better rotation of a subspace the SAE
-already spans, and at 8M two tests say it largely does. Regressing each winning
-meta-neuron on the full SAE dictionary recovers it moderately (median $R^2 =
-0.76$; 11 of 94 below $0.6$), and a joint probe over up to 20 highest-AUC SAE
-features closes the gap for 79 of 94 concepts, so single meta-neurons hold the
-capacity of several dictionary atoms. The two tests disagree on \emph{which}
-concepts are the exception: of the 11 units with $R^2 < 0.6$, only one is among
-the 15 the joint probe never reaches, so $R^2$ predicts neither membership nor
-margin (Appendix~\ref{app:tables}). Of those 15, 13 fall short by noise-level
-margins (median $+0.008$ AUC), leaving Active site\_Proton acceptor ($+0.14$) and
-Domain\_Ubiquitin-like ($+0.09$) as candidates for concept-level structure the
-dictionary does not jointly span.
+on ESM-2-650M (24-block GLP, layer~18) reproduces the discrete result: a GLP
+meta-neuron again isolates concepts better than every baseline, winning 152/166
+concepts against the SAE, 160/166 against ESM's feedforward neurons, and 158/166
+against the raw residual stream (all $p{<}10^{-25}$). The two hosts use different
+concept pools (166 vs 110), so absolute AUCs are not comparable across hosts, but
+the within-host GLP-over-SAE margin is: $+0.048$ at 650M, matching $+0.057$ at
+8M. The lead is specific to discrete concepts: on the ten continuous properties
+GLP leads at 8M ($0.663$ vs $0.605$) but not at 650M, where the SAE nominally
+edges it ($0.569$ vs $0.545$, overlapping CIs).
 
 \subsubsection{The margin is not a search-budget artifact}
 \label{sec:probing-control}
@@ -375,43 +369,91 @@ the untrained pool bought it only $+0.025$ while the gap to the SAE
 \emph{widened} from $-0.056$ to $-0.080$, the opposite of what a budget artifact
 would do.
 
-\subsubsection{The numbers on the complete evaluation set}
-\label{sec:probing-fulldata}
-
-Every 8M probing number in the workshop version of this work used one shard per
-split: $1.26$M of $5.05$M evaluation residues, 25\%. All arms always saw the same
-residues, so the comparison was never unfair, but the absolute AUCs were
-unverified on the remaining 75\%. Re-run on the complete set with the concept
-list frozen, 110 concepts clear the minimum-positives bar instead of 104, and
-every arm rises by at most $+0.006$: GLP $0.8967\rightarrow0.9024$, SAE
-$0.8416\rightarrow0.8462$, untrained $0.7853\rightarrow0.7915$, none
-significantly (Wilcoxon $p\ge0.12$). No margin or ordering changes.
-
 \subsubsection{Where the winning unit is read}
 \label{sec:probing-where}
 
 Two coordinates index the candidate bank: the block a meta-neuron sits in, and
-the noise level $u$ at which it is read. One of them is nearly inert. Of 110
-concepts the winner is read at the cleanest grid point ($u{=}0.9$) for 104, at
-$u{=}0.5$ for 6, and at $u{=}0.1$ for none; for the untrained control it is
-$u{=}0.9$ for all 110. Readability rises monotonically toward clean input and no
-concept prefers a noisier read. Methodologically the effective candidate pool is
-therefore $30{,}720$ rather than $92{,}160$, so the search asymmetry is $3\times$
-rather than $9\times$, strengthening Section~\ref{sec:probing-control}.
-Substantively it is a negative result against the analogous finding in image
-diffusion models, where concept content varies strongly with diffusion time
-\cite{tinaz2025emergence}: here noise is simply harmful for reading and selects
-no scale. We cannot exclude an optimum beyond our grid's clean endpoint.
+the noise level $u$ at which it is read.
 
-Depth behaves as deep networks usually do and we claim nothing from it: winning
-units span all 24 blocks (quartiles $7/13/19$), composition-defined concepts read
-early (median block 1) and domain/motif concepts late (median 15, Mann--Whitney
-$p{=}2.3\times10^{-4}$). It does close one confound. Early blocks predict
-amino-acid identity almost perfectly (best held-out AUC $0.995$ at block 0,
-decaying to $0.72$ by block 23), so a concept \emph{defined} by composition could
-be won trivially by a unit reading residue identity. That is not what drives the
-lead: the GLP-over-SAE margin is $+0.049$ on the seven composition-defined
-concepts against $+0.058$ on the other 103.
+\textbf{Noise.} The grid is nearly inert. Of 110 concepts the winner is read at
+the cleanest grid point ($u{=}0.9$) for 104, at $u{=}0.5$ for 6, and at $u{=}0.1$
+for none; for the untrained control it is $u{=}0.9$ for all 110. Readability
+rises monotonically toward clean input and no concept prefers a noisier read.
+Methodologically the effective candidate pool is therefore $30{,}720$ rather than
+$92{,}160$, so the search asymmetry is $3\times$ rather than $9\times$,
+strengthening Section~\ref{sec:probing-control}. Substantively it is a negative
+result against the analogous finding in image diffusion models, where concept
+content varies strongly with diffusion time \cite{tinaz2025emergence}: here noise
+is simply harmful for reading and selects no scale. We cannot exclude an optimum
+beyond our grid's clean endpoint. The draw itself does not matter either:
+re-running with a different $(t,\epsilon)$ seed moves the mean by $+0.0003$
+($p{=}0.79$).
+
+\textbf{Depth.} Winning units span all 24 blocks (quartiles $7/13/19$), with
+composition-defined concepts read early (median block 1) and domain/motif
+concepts late (median 15, Mann--Whitney $p{=}2.3\times10^{-4}$). This is the
+familiar local-to-global ordering of deep networks and we claim nothing from it;
+we report it because it localises the result and because it closes one confound.
+Early blocks predict amino-acid identity almost perfectly (best held-out AUC
+$0.995$ at block 0, decaying to $0.72$ by block 23), so a concept \emph{defined}
+by composition could be won trivially by a unit reading residue identity. That is
+not what drives the lead: the GLP-over-SAE margin is $+0.049$ on the seven
+composition-defined concepts against $+0.058$ on the other 103.
+
+\subsection{The subspace: what the advantage is made of}
+\label{sec:subspace}
+
+Section~\ref{sec:probing-results} establishes that a single GLP coordinate reads
+concepts well. It does not establish that the \emph{coordinate} is the meaningful
+object rather than the space it lives in, and the two have very different
+implications for anything built on top.
+
+\textbf{The advantage is mostly the subspace, not the basis.} We replace each
+block's $1280$ meta-neuron coordinates with a random orthogonal basis of the same
+$1280$-dimensional span and re-run the entire protocol. A single-unit probe then
+asks ``does \emph{any} direction in this subspace separate the concept?'' rather
+than ``does one of the model's own coordinates?''. Rotation costs the GLP
+$-0.0153$ AUC ($0.903 \rightarrow 0.887$, paired $p{=}1.1\times10^{-10}$), so the
+learned basis is genuinely privileged --- but only slightly: the margin over the
+SAE falls from $+0.057$ to $+0.050$, i.e.\ \textbf{$87\%$ of the advantage
+survives destroying the basis}. The same rotation applied to the SAE, whose basis
+is \emph{designed} to be privileged, costs it $-0.0079$ ($p{=}0.0078$), which is
+what gives the test its power: it can detect a privileged basis, and it finds
+only a small one here. The honest reading of
+Section~\ref{sec:probing-results} is therefore that the GLP learns a subspace
+containing better concept directions, of which its units capture a modest extra
+share.
+
+\textbf{What a unit writes is not what it reads.} The GLP's residual stream is
+purely additive and its read-out is linear up to one per-row scalar, so the
+velocity field decomposes \emph{exactly} into per-unit write directions
+$\omega_{b,i} = W_{\text{out}}(\gamma \odot \mathrm{center}(W^{b}_{\text{down}}[:,i]))$:
+\begin{equation}
+u_\theta(z,t) \;=\; \tfrac{1}{\sigma}\Big[\,b(z) + \textstyle\sum_{b,i} m_{b,i}(z,t)\,\omega_{b,i}\Big] + c ,
+\label{eq:decomp}
+\end{equation}
+verified against the model's own forward pass to a relative error of
+$1.2\times10^{-6}$. Because an SDEdit trajectory integrates $u_\theta$, this
+gives an exact budget of which units moved an activation along a concept
+direction. Measured on the hydrophobicity direction, that budget is
+\emph{diffuse}: the top 10 of 30{,}720 units carry $3.2\%$ of the total
+$|$contribution$|$, the top 100 carry $12.3\%$, and ${\sim}1000$ are needed to
+reach $35\%$ --- which is what superposition predicts, since $30{,}720$ write
+directions cannot be close to orthogonal in $320$ dimensions.
+
+Read together with the probing result, the two measurements point the same way as
+the rotation control: a unit's \emph{read} side is concentrated enough to win a
+1-D probe, while its \emph{write} side is spread across the dictionary, so
+detecting a concept well and acting on it well are different properties of a
+unit. We state this as what the two measurements jointly suggest, not as a
+measured correlation: the direct test, correlating each unit's probe AUC against
+its write alignment $|\omega_{b,i}\cdot\hat v|$, is left to future work. It
+nonetheless carries a concrete warning into Section~\ref{sec:using}, where the
+edit direction is a difference of means --- that is, a \emph{detector} direction
+pressed into service as an \emph{actuator}.
+
+\subsection{Using it: as a selector, and as an editing prior}
+\label{sec:using}
 
 \subsubsection{As a selector, the prior only reaches parity}
 \label{sec:parity}
@@ -430,16 +472,15 @@ it establishes is that the prior's ranking is not \emph{worse} than the dedicate
 statistic --- and the prior, unlike a covariance, can be sampled from and
 corrected toward, which is where its distinct value must come from.
 
-\subsection{Correction succeeds but naturalness is compromised by decoding}
+\subsubsection{As an editing prior, the correction works}
 \label{sec:steering-results}
 
-\textbf{On-manifold correction enables effective property steering.} The naive
-arm (no correction) barely separates the up and down directions except at the
-strongest perturbation, whereas the correction separates them cleanly on all
-three properties across most of the grid (Table~\ref{tab:steer-div}).
+The naive arm (no correction) barely separates the up and down directions except
+at the strongest perturbation, whereas the correction separates them cleanly on
+all three properties across most of the grid (Table~\ref{tab:steer-div}).
 Nevertheless, the correction carries a fixed compositional bias (Leu/Val
 enrichment, present even at zero steering, with no shift in charge), so we report
-every effect of it (Appendix~\ref{app:steering}).
+every effect net of it (Appendix~\ref{app:steering}).
 
 \begin{table}[t]
 \centering
@@ -461,21 +502,6 @@ instability index      & $+5.30$ & $0.19$ & $+25.0$ & $+1.59$ \\
 \end{tabular}
 \end{table}
 
-\textbf{Structural steering is concept-dependent and locality-limited.} Clamping
-a single SAE feature toward four structural concepts does not reproduce the
-latter result, as only Helix improves consistently. The apparent Coiled coil gain
-($6\to33\%$) is simply helix formation scored as hits, Beta strand falls under
-correction ($30\to14\%$) and Zinc finger yields no motif (though a continuous HMM
-score shows a shift toward zf-C2H2 character). This is what a per-residue
-intervention can reach: while a helix is set by local propensities within a short
-window, the rest need residues far apart in sequence to pair, harder to generate.
-Feature selection is also indirect: we select the clamp target by detection F1,
-assuming the best identifier is the best controller, yet the strongest detector
-(F1-$0.907$ for Zinc Finger) never finds a hit, so better, more sophisticated
-selection methods might reach concepts this rule cannot. Fold confidence follows
-the pattern, rising with the correction only where steering succeeds. All results
-are reported in Appendix~\ref{app:steering}.
-
 \textbf{Decoding, not the prior, limits foldability and on-manifold
 restoration.} Previous steering studies report concept efficacy but not folding
 (\cite{villegas2025plmsae,huang2025diffmean}); we fold every generation. The
@@ -485,17 +511,18 @@ so the correction neither helps nor hurts foldability. The cause is the
 masked-Gibbs decoder, not GLP. On-manifold restoration is no better through
 decoding. On isolated steered activations, correction passes restore GLP's
 diffusion loss to near the unsteered level. However, re-embedding the finished
-sequences, the corrected arm is not more on-manifold for both steering methods,
-plausibly because the corrected activation only picks amino acids and
-re-embedding returns whatever ESM computes, unconstrained by GLP. GLP's
-typicality is thus not a proxy for sample quality.
+sequences, the corrected arm is not more on-manifold, plausibly because the
+corrected activation only picks amino acids and re-embedding returns whatever ESM
+computes, unconstrained by GLP. GLP's typicality is thus not a proxy for sample
+quality.
 
 \section{Limitations}
 \label{sec:limitations}
 
-\textbf{Probing is correlational, and the unit may be the wrong primitive.}
-Meta-neurons are read only by 1-D probing, which measures what a unit correlates
-with rather than what it does.
+\textbf{Probing is correlational.} Meta-neurons are read by 1-D probing, which
+measures what a unit correlates with rather than what it does.
+Section~\ref{sec:subspace} bounds how much of the result is about the unit at all
+($13\%$ of the margin), but does not replace a causal account.
 
 \textbf{Robustness across protein families is not established.} The evaluation
 set is split by protein, not by family, so the same family can appear in both the
@@ -509,14 +536,25 @@ should any result that excludes by accession alone --- including the SAE
 baseline, so the \emph{comparison} is affected far less than the absolutes. A
 family-disjoint split is the right test and we have not run it.
 
+\textbf{Experimental variation is only partly characterised.} The $(t,\epsilon)$
+draw is inert ($+0.0003$, $p{=}0.79$) and the untrained control is stable across
+three initialisation seeds (SD $0.007$), but we train one GLP per configuration,
+so variation across \emph{training} seeds is unmeasured.
+
 \textbf{Concept coverage is uneven.} The pool is dominated by the domain/motif
-bucket (85 of 110 at 8M). Re-aggregating by category rather than by concept, so
-that domain/motif counts once, leaves the lead intact ($+0.053$ against
-$+0.057$, GLP ahead in 6/6 categories), but the thin categories remain thin.
+bucket (85 of 110 at 8M). The category-balanced re-aggregation above leaves the
+lead intact, but the thin categories remain thin.
+
+\textbf{The attribution is one concept, one setting.} The diffuse budget of
+Section~\ref{sec:subspace} is measured on the hydrophobicity direction in the
+generative setting; whether it holds for discrete residue-level concepts is
+untested, and the displacement is measured from the noised state, so it mixes
+undoing the SDEdit noise with the drift itself.
 
 \textbf{Scope of the steering result.} One hook layer per host, a single-layer
-intervention on masked positions only, one host for all steering experiments, and
-one decoding family.
+intervention on masked positions only, one host for all steering experiments, one
+decoding family, and whole-sequence biochemical properties only --- structural
+concepts are out of scope here.
 
 \textbf{Naturalness has no safe metric.} pLDDT and pseudo-perplexity score known
 non-proteins above our own clean output, and pTM's verdict changes with the
@@ -528,37 +566,37 @@ what separates results from junk in every number we report.
 \section{Conclusions}
 \label{sec:conclusions}
 
-In this study we port GLPs to PLMs, and evaluate them as a lens for reading PLM's
-internal representations and as a prior for editing them. As a lens, a single GLP
-meta-neuron out-probes mostly every baseline (the SAE, ESM's own feedforward
-units, the raw residual stream) at both ESM-2-8M and -650M, with some exceptions,
-and the result survives an untrained model of identical architecture and search
-budget; but our falsification tests read most of this as \emph{concentration},
-not new information. GLP is thus a faithful, better-reading lens, and the
-concepts no dictionary combination matches are the promising leads for
-representation discovery. As an editing prior, the correction is mostly effective
-across biochemical properties and some restrained structural motifs, such as
-Helix. However, although the on-manifold edit has great effect in isolation,
-neither post-correction foldability nor on-manifoldness survive the decoding step
-in the implemented masked-Gibbs algorithm
-(Section~\ref{sec:steering-results}). This is a structural limit on
-\emph{discovery-by-editing} when using a continuous prior to steer generations.
+We trained and released Generative Latent Priors for two ESM-2 hosts and followed
+one question through them: what is a density over activations good for, that a
+dictionary is not?
 
-Future work splits along the same two roles. On the lens side, meta-neurons are
-read only by 1-D probing; automated interpretation of individual units and of the
-manifold's local geometry could turn the leads above into defined concepts. On
-the editing side, foldability may improve with a better decoding algorithm (beam
-search already folds better per edit than masked-Gibbs,
-Appendix~\ref{app:steering}), but the lost manifold restoration will not, since
-it comes from discreteness itself: once the head samples amino acids, the
-correction that produced them is gone. Fixing that needs a host whose output
-stays continuous throughout (structural or latent diffusion), or an edit
-constrained inside the sampler itself (either clamping a meta-neuron to a target
-value or gradient-guiding the denoising trajectory toward one) so the result is
-on-manifold by construction. Here, the correction pulled toward high density for
-control and discovery-by-editing; the same density estimate could instead detect
-and hold activations at the boundary of typicality, turning it into a tool for
-actual novel discovery.
+As a lens it reads well. A single GLP meta-neuron out-probes the SAE, ESM's own
+feedforward units and the raw residual stream at both ESM-2-8M and -650M, and the
+margin survives an untrained model of identical architecture and search budget.
+But two tests bound what that means. Falsification reads most of the lead as
+\emph{concentration} rather than new information, and a rotation control shows
+$87\%$ of it is a property of the learned \emph{subspace} rather than of the
+meta-neuron basis. The right claim is that GLP learns a space with better concept
+directions in it, which its coordinates expose slightly better than chance would
+--- useful as a lens, and a weaker statement than ``GLP finds better features''.
+
+As a selector it only ties a covariance fitted in minutes. As an editing prior it
+genuinely works: the correction turns a flat naive baseline into clean separation
+on all three properties, and restores on-manifoldness in isolation. Neither
+survives decoding, and the reason is discreteness itself: once the head samples
+amino acids, the correction that produced them is gone. Fixing that needs a host
+whose output stays continuous throughout (structural or latent diffusion), or an
+edit constrained inside the sampler so the result is on-manifold by construction.
+
+The thread connecting the three is that reading and acting are different
+operations on the same object, and the GLP is currently much better at the first.
+Its units detect concepts sharply while writing them diffusely; its density ranks
+finished samples as well as a covariance does but can, unlike one, be sampled
+from. The use that follows from that asymmetry, and which we have not tried, is
+the opposite of the one tested here: instead of pulling edits \emph{toward} high
+density for control, using the same estimate to detect and hold activations at
+the \emph{boundary} of typicality, turning the prior into a tool for novelty
+rather than fidelity.
 
 \section*{Acknowledgements}
 This work was supported by Daniel Hinjos García's fellowship within the
@@ -594,13 +632,11 @@ slice (which cluster-ID order would bias). Eval accessions are filtered out
 during this pass. The sampled sequences are then embedded at the hooked layer in
 sampling order and their per-residue activations streamed into the memmap store
 until it reaches the target count ($10^8$ or $5\times10^8$), truncating
-mid-sequence at that row; the remaining sampled sequences are unused. Because the
-sampling order is itself random, the truncated store is an unbiased per-residue
-subsample of the 5M-sequence pool. The standardizer is then fit on a 500k-row
-random subsample of the store.
+mid-sequence at that row. Because the sampling order is itself random, the
+truncated store is an unbiased per-residue subsample of the 5M-sequence pool. The
+standardizer is then fit on a 500k-row random subsample of the store.
 
-\textbf{Train/eval disjointness.} The Swiss-Prot evaluation proteins are held out
-of GLP's training activations: every evaluation accession is passed to
+\textbf{Train/eval disjointness.} Every evaluation accession is passed to
 \texttt{extract\_activations.py}'s \texttt{-{}-exclude-from} and dropped from the
 UniRef50 sample by accession. Without this the default REST queries overlap the
 evaluation set by ${\sim}98\%$, which would let GLP fit activations it is later
@@ -637,7 +673,7 @@ which is the smallest FD achievable from finite samples of the true distribution
 a ratio of $1$ would be perfect, and the ratio is comparable across models
 trained on the same data.
 
-\section{Probing protocol, concept definitions, and per-concept tables}
+\section{Probing protocol, concept definitions, and controls}
 \label{app:tables}
 
 \textbf{Concepts and splits.} Each discrete concept is one residue-level
@@ -658,8 +694,7 @@ one of five biological buckets, and within each bucket keep concepts spanning th
 SAE's single-feature tractability (its best per-feature validation AUC), so a GLP
 win cannot be a cherry-pick of SAE-hard concepts. The rule uses only the
 annotations and the SAE, never GLP, and yields 110 concepts at ESM-2-8M on the
-complete evaluation set and 166 at 650M, dominated by the domain / motif bucket
-(a coverage limit noted in Section~\ref{sec:limitations}).
+complete evaluation set and 166 at 650M, dominated by the domain / motif bucket.
 
 \textbf{Probe.} Per (concept, representation): shortlist the top $k{=}512$ units
 on shards 0--3 by
@@ -680,12 +715,26 @@ procedure with the GLP's weights at initialisation, three seeds at 8M and one at
 reference run exactly ($0.8967$ vs $0.8969$; SAE exact), so the control is
 interpretable against them rather than against a stored number.
 
+\textbf{Rotation control.} Section~\ref{sec:subspace} re-runs the same procedure
+with the candidate bank right-multiplied, within contiguous groups of $1280$
+columns, by a Haar-distributed random orthogonal matrix drawn once and reused for
+every concept and both splits (a per-concept or per-split draw would let
+selection chase the draw). For GLP a group is exactly one block; the SAE's
+$10{,}240$ features are cut into eight groups of the same width so that both arms
+receive the same construction. Rotating within groups is a weaker perturbation
+than a full rotation, so AUC surviving it is the stronger evidence that the basis
+does not matter; conversely, the drop sizes are not directly comparable between
+the two arms, since the grouping is natural for GLP and arbitrary for the SAE.
+
 \textbf{Falsification.} For the 94/104 concepts where a meta-neuron beats every
 single SAE feature, we (i) regress it on the full 10{,}240-feature SAE dictionary
 (held-out $R^2$: is it a linear read-out?) and (ii) find $k^{*}$, the smallest
 $k\in\{2,5,10,20\}$ at which a joint probe on the SAE's top-$k$ features reaches
 its test AUC. The $R^2$ distribution is mean $0.752$, median $0.756$, IQR
-$[0.690, 0.841]$, 36\% above $0.8$.
+$[0.690, 0.841]$, 36\% above $0.8$. A joint probe over up to 20 features closes
+the gap for 79 of 94 concepts; of the 15 it never reaches, 13 fall short by
+noise-level margins (median $+0.008$ AUC), leaving Active site\_Proton acceptor
+($+0.14$) and Domain\_Ubiquitin-like ($+0.09$).
 
 \textbf{Continuous properties.} The ten continuous targets are whole-sequence
 physicochemical scalars computed directly from the amino-acid string, with no
@@ -694,19 +743,18 @@ annotation lookup and no learned predictor. From Biopython's
 weight, isoelectric point, aromaticity (Phe$+$Trp$+$Tyr fraction), instability
 index (Guruprasad dipeptide-weighted sum), net charge at pH 7, and the helix /
 turn / sheet secondary-structure fractions. From modlAMP's
-\texttt{GlobalDescriptor}: the aliphatic index (relative side-chain volume of Ala
-/ Val / Ile / Leu). Sequences containing a non-canonical residue (X / B / Z / U /
-O) are undefined for these scales and dropped. The probe uses the same shards and
-the same select-on-validation, report-on-test design, with three changes forced
-by the target being a per-protein real number: features are per-protein
-\emph{mean-pooled} activations, candidates are ranked by $\lvert\text{Pearson }
-r\rvert$, and each 1-D probe is an ordinary least-squares fit scored by Spearman
-$\rho$. GLP again pools its candidate bank across $u\in\{0.1,0.5,0.9\}$.
+\texttt{GlobalDescriptor}: the aliphatic index. Sequences containing a
+non-canonical residue (X / B / Z / U / O) are dropped. The probe uses the same
+shards and the same select-on-validation, report-on-test design, with three
+changes forced by the target being a per-protein real number: features are
+per-protein \emph{mean-pooled} activations, candidates are ranked by
+$\lvert\text{Pearson } r\rvert$, and each 1-D probe is an ordinary least-squares
+fit scored by Spearman $\rho$.
 
 \textbf{Per-concept tables.} The 110-concept per-concept AUC table, the
 per-property Spearman table and the 94-row $R^2$/$k^*$ falsification table are
-carried unchanged from the workshop version (\texttt{docs/5pages\_new.tex}) and
-are regenerated on the complete evaluation set before camera-ready.
+carried from the workshop version (\texttt{docs/5pages\_new.tex}) and regenerated
+on the complete evaluation set before camera-ready.
 
 \section{Steering appendices}
 \label{app:steering}
@@ -714,11 +762,10 @@ are regenerated on the complete evaluation set before camera-ready.
 Carried unchanged from the workshop version (\texttt{docs/5pages\_new.tex}),
 which holds them in full: the estimand and the gated/ungated convention, the
 correction's own concept drift, the naturalness-metric audit, the off-manifold
-diagnostic, the decoding fixed point, the alternative decoders (including beam
-search), and the SAE-feature-clamp variant. Algorithm~\ref{alg:steer} states the
-procedure every generation in this paper is one call to; the naive and
-GLP-corrected arms differ \emph{only} in whether line~\ref{line:correct}
-executes.
+diagnostic, the decoding fixed point, and the alternative decoders (including
+beam search). Algorithm~\ref{alg:steer} states the procedure every generation in
+this paper is one call to; the naive and GLP-corrected arms differ \emph{only} in
+whether line~\ref{line:correct} executes.
 
 \begin{algorithm}[htbp]
 \caption{On-manifold steering by masked-Gibbs decoding. $M$: ESM-2-8M; $h^{(4)}$:
