@@ -2569,3 +2569,32 @@ which is the opposite of what a budget artifact would do.
 
 **Caveat:** one init seed (1234) at this scale. The 8M three-seed spread was 0.007
 (§22), so a seed sweep here is unlikely to move a 0.08 gap, but it has not been run.
+
+### §26.1 The 8M table, complete and on one basis (2026-10-17)
+
+Job 47416191 (6m23s) added the two baselines §26 left at 25%, so every 8M arm is now on
+the full evaluation set and the paper's column can be replaced wholesale rather than
+footnoted.
+
+| representation | 25% / 104 | 100% / 104 | **100% / 110** | 95% CI (110) |
+|---|---|---|---|---|
+| GLP | 0.8967 | 0.9024 | **0.9026** | [0.8870, 0.9180] |
+| SAE | 0.8416 | 0.8462 | **0.8453** | [0.8255, 0.8649] |
+| ESM FFN (`raw_mlp`) | 0.8762 | 0.8767 | **0.8768** | [0.8592, 0.8939] |
+| residual stream (`raw_layer`) | 0.8269 | 0.8326 | **0.8329** | [0.8150, 0.8503] |
+| untrained GLP | — | 0.7915 | **0.7911** | [0.7727, 0.8095] |
+
+Every arm moves by at most +0.006 and `raw_mlp` by +0.0006, so the 25% basis was not
+distorting any single number. Paired margins over 110 concepts:
+
+| margin | Δ | p | wins |
+|---|---|---|---|
+| GLP − SAE | +0.0574 | 1.9e-19 | 106/110 |
+| GLP − ESM FFN | +0.0258 | 1.3e-14 | 94/110 |
+| GLP − residual stream | +0.0698 | 1.7e-19 | 105/110 |
+| GLP − untrained GLP | +0.1115 | 8.7e-20 | 110/110 |
+
+**Use this table.** `docs/5pages_new.tex` Tab. 2's 8M column (0.897 / 0.842 / 0.876 /
+0.827 at n=104) becomes **0.903 / 0.845 / 0.877 / 0.833 at n=110**, with the untrained
+control as a fifth row. The ordering and every significance statement is unchanged; the
+ESM-FFN margin remains the narrowest at +0.026 and is still paired-significant.
