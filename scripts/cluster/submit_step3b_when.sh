@@ -152,5 +152,5 @@ python scripts/run_steering.py \
 
 echo
 echo "=== both arms generated. Next:"
-echo "    sbatch scripts/cluster/submit_fold_step3b.sh $TAG"
+echo "    GLP_FOLD_ARMS=\"3b_glp_adaptive 3b_random_stop\" sbatch scripts/cluster/submit_fold_step3a.sh $TAG gravy"
 echo "    python scripts/analyze_step3b_when.py --tag $TAG"
