@@ -2540,3 +2540,32 @@ sparse ones (mean |Δ| 0.0229 in the sparsest quartile vs 0.0087 in the 11 alrea
 saturated), but the rank correlation between sample size and |Δ| is weak and not
 significant (Spearman −0.125, p=0.20) — so this is extra stability, not a bias that the
 25% run was exploiting in one direction.
+
+## §27 Experiment 1A at 650M: the control transfers to the larger pool (2026-10-17)
+
+Job 47414574 (46m58s, acc_debug), the control §22 left open. This is the scale where the
+search-budget objection is strongest: best-of-pool selection over
+24 x 5120 x 3 = **368,640** GLP candidates against the SAE's 10,240, a **36x** asymmetry
+where 8M had 9x. The trained and SAE arms reproduce the scaling run exactly (0.9380 and
+0.8899 against the stored 0.938/0.890), so the control is read against them.
+
+| arm | mean test AUC (166 concepts) | 95% CI |
+|---|---|---|
+| `glp` (trained) | **0.9380** | [0.9248, 0.9501] |
+| `sae` | 0.8899 | [0.8716, 0.9073] |
+| `glp_rand` (untrained) | **0.8104** | [0.7882, 0.8317] |
+
+- `glp` − `glp_rand` = **+0.1276**, p=2.0e-28; trained wins **160/166**.
+- `glp_rand` − `sae` = **−0.0795**, p=3.8e-13 — the untrained pool **loses to the SAE**,
+  by a *larger* margin than at 8M (−0.056) despite four times the candidates.
+- Of the 153 trained-GLP wins over the SAE, only **40 survive** random weights.
+- `glp_rand` picked u=0.9 for 165/166 concepts (same degenerate preference as at 8M).
+
+**Verdict: the 650M reproduction is now an independently controlled result.** A 36x
+candidate budget of untrained nonlinear features does not reach the SAE, so neither
+scale's margin is a search artifact. Note the direction of the scaling: quadrupling the
+untrained pool bought it only +0.025 (0.785 -> 0.810) while the gap to the SAE *widened*,
+which is the opposite of what a budget artifact would do.
+
+**Caveat:** one init seed (1234) at this scale. The 8M three-seed spread was 0.007
+(§22), so a seed sweep here is unlikely to move a 0.08 gap, but it has not been run.
