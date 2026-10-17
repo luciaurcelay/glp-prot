@@ -17,28 +17,35 @@ things a covariance cannot do — deciding *where* to edit, *when* to stop, and 
 Changes only how the k positions are chosen (Algorithm 1, line 3). Everything else
 identical.
 
-- [ ] Compute a per-position GLP density signal
-- [ ] Variant A: mask the k most off-manifold positions
-- [ ] Variant B: mask the k most typical positions
-- [ ] Control: uniform random mask (current behaviour), same k
-- [ ] GRAVY only, 3 alphas, 20 starts per direction
-- [ ] Report divergence, %degenerate and pTM **at matched edit budget**
+- [x] Compute a per-position GLP density signal
+- [x] Variant A: mask the k most off-manifold positions
+- [x] Variant B: mask the k most typical positions
+- [x] Control: uniform random mask (current behaviour), same k
+- [x] GRAVY only, 3 alphas, 20 starts per direction
+- [x] Report divergence, %degenerate and pTM **at matched edit budget**
 
 **Decision rule (fixed in advance):**
 - If either variant beats random at the same budget → extend.
 - If neither beats it → discard, and report that alongside Huang's relatedness result.
 
+**RESULT (2026-10-17): mixed, then DISCARD on the rounds grid.** At 30 rounds
+`off_manifold` wins (+0.046 pTM, +8.5 pLDDT, efficacy matched) -- §28. Extended to
+rounds 1 and 10, the effect shrinks monotonically and reverses sign (-0.009 / +0.018 /
++0.046 pTM), so r1 LOSES and r10 is not significant, and the mirror arm's symmetry does
+not replicate at r10 -- §29. Quote §28 as 30-round-specific. Charge and instability not
+yet run.
+
 ## Step 3B — the GLP decides WHEN to stop
 
 Does not change the algorithm: adds a per-sequence stopping criterion.
 
-- [ ] Monitor the GLP diffusion loss round by round, per sequence
-- [ ] Define the stopping criterion (threshold, or change of slope)
-- [ ] Record each sequence's stopping round and compute the mean
-- [ ] **Indispensable control:** stop at a random round, with the same mean
-- [ ] Control: fixed 30 rounds (current behaviour)
-- [ ] GRAVY only, 3 alphas, 20 starts per direction
-- [ ] Report divergence, %degenerate and pTM for all three arms
+- [x] Monitor the GLP diffusion loss round by round, per sequence
+- [x] Define the stopping criterion (threshold, or change of slope)
+- [x] Record each sequence's stopping round and compute the mean
+- [x] **Indispensable control:** stop at a random round, with the same mean
+- [x] Control: fixed 30 rounds (current behaviour)
+- [x] GRAVY only, 3 alphas, 20 starts per direction
+- [x] Report divergence, %degenerate and pTM for all three arms
 
 **Decision rule:**
 - If adaptive does not beat random-at-the-same-mean-round → the GLP signal adds nothing,
@@ -46,6 +53,15 @@ Does not change the algorithm: adds a per-sequence stopping criterion.
 - If it wins → the GLP knows when a sequence is breaking. Extend to all three properties.
 
 ---
+
+**RESULT (2026-10-17): NO WIN -- see §31.** Adaptive stops at 7.76/30 rounds; against a
+stop-round permutation control (exactly matched, complete derangement) clean pTM is
++0.008 (p=0.14) and pLDDT +0.54 (p=0.29). Do NOT use the "merely spare rounds" wording:
+the gain over fixed-30 is itself only +0.029 pTM at p=0.18, because §29 put the loop's
+damage as complete by round 10 and the stop rounds all sit past it. The finding worth
+keeping is a dissociation -- within the adaptive arm stop_round predicts pTM (rho=-0.246)
+and pLDDT (rho=-0.316) while the control is null, and length is ruled out (rho=-0.009
+with stop_round; partials unchanged). The prior's loss RANKS but does not ACT.
 
 ## Step 4 — in-sampler guidance
 

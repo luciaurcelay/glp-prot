@@ -2763,3 +2763,67 @@ a quality metric (§19.3) extends here: it does not work within a trajectory eit
 The arms are still worth running, because the plan's decision rule needs the matched control
 to say any of this, and because a stop-round distribution that correlates with nothing is a
 different (stronger) negative than one never measured.
+
+## §31 Step 3B: the prior's stop round predicts the outcome but does not improve it (2026-10-17)
+
+Jobs 47438042 (both arms, 5m24s) + 47438464 (folding, 21m13s). GRAVY, raw alphas 0/1/5,
+both directions, 20 starts each, patience 3, `--stop-n-repeats 16`, ceiling 30. The adaptive
+arm stopped at **7.76 rounds on average** (SD 3.47, range 4-14+), 0/240 hitting the ceiling.
+
+**The control came out exactly matched**, which the analyzer checks before computing anything
+and refuses to decide without: identical stop-round multiset, mean 7.763 in both arms, and
+0/240 sequences keeping their own round (a complete derangement). Only WHICH sequence got
+which budget differs.
+
+| arm | %degen | clean pLDDT | clean pTM |
+|---|---|---|---|
+| `glp_adaptive` | 2.5 | 55.98 | 0.2949 |
+| `random_stop` (control) | 2.5 | 55.44 | 0.2869 |
+| `fixed30` (§28's `random`) | 2.9 | 55.26 | 0.2667 |
+
+**Verdict per the preregistered rule: NO WIN.** Paired on the 240 shared cells, adaptive vs
+the matched control gives clean pTM **+0.0080 (p=0.14)**, pLDDT **+0.54 (p=0.29)**, efficacy
+at α=5 **+0.025 (p=0.36)**, junk identical (Fisher p=1.000). Step 3B does not extend to the
+other properties.
+
+**The plan's prescribed wording for a null is not right here, and should not be used.** It
+says to report "the GLP signal adds nothing, there were merely spare rounds". But the gain
+over 30 fixed rounds is itself only +0.029 pTM at **p=0.18** — not significant either. There
+were no spare rounds to harvest: §29 had already located the loop's damage as essentially
+complete by round 10, and the stop rounds here live in 4-14, so the whole range sits past
+the cliff. Stopping at 8 instead of 30 buys almost nothing.
+
+**What is new is a dissociation, and it survived the obvious confound.** Within the adaptive
+arm the stop round correlates with the outcome; in the permuted control it does not:
+
+| arm | stop_round vs pTM | vs pLDDT |
+|---|---|---|
+| `glp_adaptive` | **ρ=−0.246**, p=1.5e-04 | **ρ=−0.316**, p=8.1e-07 |
+| `random_stop` | ρ=−0.068, p=0.30 | ρ=−0.062, p=0.35 |
+
+The confound to kill first was **length**: `k = round(0.10·L)`, longer sequences give a
+smoother loss estimate and so might trigger patience later, and length correlates with fold
+here (ρ=+0.28 with pTM). It is not that. Stop round and length are unrelated
+(**ρ=−0.009, p=0.90**), and the partial correlations controlling for length are unchanged:
+**−0.249** (p=1.2e-04) for pTM and **−0.309** (p=1.5e-06) for pLDDT, against −0.050/−0.049
+in the control.
+
+So: the control proves round count alone buys nothing across 4-14 rounds, and the adaptive
+correlation is therefore not round count — it is the criterion **identifying** which
+sequences end up folding well. The sign says how: ρ is NEGATIVE, so the sequences the
+criterion lets run longest are the ones that fold worst. That is not "detecting breakage and
+stopping in time"; it is a passive readout — a sequence whose loss trajectory wanders never
+settles into a running minimum, so patience takes longer to fire, and that same wandering
+marks a sequence that folds badly.
+
+**The prior's loss is predictive but not actionable at this operating point.** Reading it as
+a ranking works (ρ=−0.31 on pLDDT); acting on it by stopping earlier does not, because the
+damage is already done by the time the range begins. This is the same shape as §24-§25,
+where the GLP ties a Mahalanobis distance at *ranking finished sequences* while the editing
+question stayed open: the prior keeps proving it can tell good from bad and failing to
+convert that into a better edit.
+
+**Open, and cheap:** whether the stop round is reading the *starting* protein's foldability
+rather than the trajectory's damage. The starts are natural proteins with known pTM in other
+runs but are not folded in this one, so it is one folding job away and would separate
+"predicts the sequence it began from" from "predicts what the loop did to it".
