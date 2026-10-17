@@ -57,16 +57,18 @@ Gaussian, and the probing numbers on the full evaluation set}
 \noindent Three open questions, measured. First, the probing claim survives its
 strongest control: an \emph{untrained} GLP of identical architecture, searched over the
 same candidate pool, reaches $0.785$--$0.791$ mean test AUC across three
-initialisation seeds and \emph{loses} to the SAE's $0.846$, while the trained GLP
-reaches $0.902$. The margin is therefore not a search-budget artifact. Second, a
+initialisation seeds and \emph{loses} to the SAE's $0.845$, while the trained GLP
+reaches $0.903$; at 650M, where the candidate asymmetry is $36\times$ rather than
+$9\times$, the untrained pool loses by a \emph{wider} margin still. The GLP's lead is
+therefore not a search-budget artifact at either scale. Second, a
 Mahalanobis distance fitted in minutes matches the GLP as a post-hoc selector of
 generated sequences at both model scales (Spearman $\approx 0.95$ between the two
 rankings); we report this as \emph{parity}, which is the honest reading, and locate
 the prior's distinct value in on-manifold editing and generation rather than in
 ranking. Third, every 8M probing number published so far used one quarter of the
-evaluation set; on the full set all arms rise by $\approx 0.005$ and every margin is
-unmoved, so the comparison was always sound, though the quoted absolutes shift in the
-third decimal.
+evaluation set; re-run on all of it, every arm rises by at most $0.006$ and no margin or
+ordering changes, so the published comparison was sound --- but the column should now be
+quoted from the complete set.
 \end{abstract}
 
 % ===========================================================================
@@ -111,11 +113,18 @@ SAE, only 16--21 survive with random weights.
 
 \source{runs/randinit\_control\_d24/metrics/probing\_randinit\{,\_s7,\_s2026\}.json; steering\_history.md §22}
 
-\paragraph{Scope.} This control has not been run at 650M, where the candidate
-asymmetry is larger still ($24 \times 5120 \times 3 = 368{,}640$ against $10{,}240$,
-a $36\times$ pool). The launcher and config are prepared
-(\texttt{submit\_randinit\_probing\_650m.sh}); until it runs, the 650M reproduction
-should not be quoted as an independent confirmation.
+\paragraph{The same control at 650M, where the asymmetry is $36\times$.} Best-of-pool
+selection there searches $24 \times 5120 \times 3 = 368{,}640$ GLP candidates against the
+SAE's $10{,}240$, so if a budget artifact exists anywhere it is at that scale. It does not:
+the untrained GLP reaches $0.8104$ and \emph{loses} to the SAE's $0.8899$ by $0.0795$
+($p{=}3.8\mathrm{e}{-}13$), while the trained arm reaches $0.9380$ and wins $160/166$
+concepts against random weights; only $40$ of its $153$ wins over the SAE survive them.
+The direction of the scaling is the telling part --- quadrupling the untrained pool bought
+it only $+0.025$ ($0.785 \rightarrow 0.810$) while the gap to the SAE \emph{widened} from
+$-0.056$ to $-0.080$, the opposite of what a budget artifact would do. One initialisation
+seed at this scale; the three-seed spread at 8M was $0.007$ against a $0.08$ gap here.
+
+\source{runs/randinit\_control\_650m\_d24/metrics/probing\_randinit650.json; steering\_history.md §27}
 
 % ===========================================================================
 \section{Selector parity against a Gaussian}
@@ -247,11 +256,33 @@ are not exactly right. The 8M column of the probing table should become
 $0.902/0.846$ on the full set, or $0.903/0.845$ over 110 concepts. Either is
 defensible; quoting the 25\% numbers as if they were the whole set is not.
 
-\paragraph{Caveat --- the table cannot yet be updated wholesale.} The full-set run
-covered the GLP, untrained and SAE arms only; the two further baselines in the
-published table (ESM's feedforward neurons and the raw residual stream) are still at
-25\%. A table mixing the two bases would be worse than one honest footnote, so the
-remaining two arms must be re-run on the full set before the column is replaced.
+\paragraph{The table is now complete on one basis.} The two remaining baselines were
+re-run on the full set as well, so no footnote is needed and the column can be replaced:
+
+\begin{table}[h]
+\centering
+\caption{The 8M probing column, every arm on the full evaluation set. $n{=}110$
+concepts from the same frozen list. CIs are 10,000-resample bootstraps.}
+\label{tab:fulltable}
+\begin{tabular}{lccc}
+\toprule
+representation & published (25\%, $n{=}104$) & \textbf{full set ($n{=}110$)} & 95\% CI \\
+\midrule
+GLP             & 0.897 & \textbf{0.903} & [0.887, 0.918] \\
+SAE             & 0.842 & \textbf{0.845} & [0.826, 0.865] \\
+ESM FFN         & 0.876 & \textbf{0.877} & [0.859, 0.894] \\
+Residual stream & 0.827 & \textbf{0.833} & [0.815, 0.850] \\
+untrained GLP   & ---   & \textbf{0.791} & [0.773, 0.810] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Every arm moves by at most $+0.006$ and ESM-FFN by $+0.0006$, so the 25\% basis was not
+distorting any individual number --- the reason to switch is that the set is now complete,
+not that the old column was wrong. Nothing reorders. Paired over the 110 concepts the GLP
+leads the SAE by $+0.0574$ ($p{=}1.9\mathrm{e}{-}19$, 106/110), ESM's feedforward neurons
+by $+0.0258$ ($p{=}1.3\mathrm{e}{-}14$, 94/110) --- still the narrowest margin --- the raw
+residual stream by $+0.0698$, and its own untrained twin by $+0.1115$ (110/110).
 
 \paragraph{Where the extra data went.} Median positives per concept rose $650
 \rightarrow 2{,}652$ and concepts at the sampling cap $11/104 \rightarrow 45/104$, so
@@ -272,13 +303,11 @@ stability, not a bias the 25\% run was exploiting in one direction.
 prior's distinct value --- editing and generating on-manifold, which a covariance
 cannot do --- is not measured in this note and is the work that decides whether the
 parity result is worth reporting at all.
-\item \textbf{The untrained control at 650M}, where the candidate asymmetry is
-$36\times$ rather than $9\times$. Prepared and queued.
-\item \textbf{The two remaining baselines on the full evaluation set}, without which
-the probing table stays on its 25\% basis.
-\item \textbf{A 650M Gaussian for the held-out selector runs} is now fitted, but the
-650M untrained control is not, so neither the scaling claim nor the selector claim at
-that scale is fully controlled yet.
+\item \textbf{A seed sweep for the 650M untrained control.} One draw there; the 8M
+spread was $0.007$ against a $0.08$ gap, so this is diligence rather than doubt.
+\item \textbf{Step 3A onwards} (\texttt{docs/PLAN\_steps\_3\_4.md}): the prior choosing
+where to edit and when to stop, and in-sampler guidance. Each carries a decision rule
+fixed before the run.
 \end{enumerate}
 
 \begin{thebibliography}{9}
