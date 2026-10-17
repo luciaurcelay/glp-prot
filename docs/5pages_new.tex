@@ -326,7 +326,11 @@ diffusion loss to near the unsteered level on an isolated activation
 (Appendix~\ref{app:steer-sdedit}), but re-embedding the finished sequences, the corrected arm is
 not more on-manifold, only marginally worse, for both steering methods, plausibly because the
 corrected activation only picks amino acids and re-embedding returns whatever ESM computes,
-unconstrained by GLP. GLP's typicality is thus not a proxy for sample quality.
+unconstrained by GLP. GLP's typicality is thus not a proxy for sample quality. Nor is it
+actionable inside the loop: letting the prior choose which residues to rewrite helps only
+at $30$ rounds and reverses at one, and letting it choose when to stop does not beat a
+stop-round-matched permutation control, even though its stop round predicts the outcome
+(Appendix~\ref{app:steer-where-when}).
 
 
 
@@ -1039,6 +1043,105 @@ masked-Gibbs, $30$ rounds & $8.5\%$ & $0.293$ & $+3.99$ \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+\subsection{Can the prior choose where to edit, or when to stop?}
+\label{app:steer-where-when}
+
+Appendix~\ref{app:steer-sdedit} leaves the prior tied with a Gaussian at \emph{ranking}
+finished sequences. Choosing \emph{which} residues to rewrite and \emph{when} to stop
+rewriting them are two jobs a covariance cannot do, so we gave the prior both. Neither
+survives its own control. Both experiments are hydrophobicity only, raw $\alpha \in
+\{0,1,5\}$, both directions, $20$ starting proteins each ($240$ generations per arm, all
+folded), and both change one line of Algorithm~\ref{alg:steer} while holding the edit
+budget $k = \mathrm{round}(0.10\,L)$ identical across arms.
+
+\paragraph{Where to edit: a real effect, specific to $30$ rounds.} Instead of drawing each
+round's $k$ positions uniformly, we rank them by the GLP's own per-position flow-matching
+loss and mask either the $k$ most off-manifold or (mirror arm) the $k$ most typical. At
+$30$ rounds this works and works symmetrically: masking the prior's worst residues buys
+$+0.046$ pTM ($p{=}6.2\mathrm{e}{-}8$) and $+8.5$ pLDDT ($p{=}8.3\mathrm{e}{-}12$) over
+uniform random at matched budget and matched efficacy ($p{=}0.63$), while the mirror arm
+loses by $-0.032$ pTM and $-9.2$ pLDDT. A spurious selection rule should not produce that
+sign-dependence.
+
+The mechanism this suggests --- spend the budget where the protein is already broken, so
+damage less --- predicts the benefit should be \emph{largest} at few rounds, where the
+ranking is applied once and nothing is mixed away. The rounds grid says the opposite
+(Table~\ref{tab:steer-where}): the advantage grows monotonically with round count and
+reverses sign at one round, so under our preregistered rule the $1$-round cell
+\emph{loses} and the $10$-round cell is not significant. The mirror symmetry does not
+replicate at $10$ rounds either, where both arms improve pTM. What does survive at every
+round count is the \emph{efficacy} asymmetry: the typical arm steers monotonically worse
+($-0.045 / -0.181 / -0.248$) while the off-manifold arm never differs from random.
+We therefore report the $30$-round result as $30$-round-specific, not as evidence that the
+prior knows where to edit.
+
+The grid's incidental measurement is worth more than its verdict. The uniform-random
+control alone reaches clean pTM $0.444$ / pLDDT $70.8$ at one round, $0.265$ / $53.4$ at
+ten, and $0.267$ / $55.3$ at thirty: the decoding loop's fixed point
+(Appendix~\ref{app:steer-protocol}) is essentially complete by round~$10$, and rounds
+$10\!\to\!30$ cost no further foldability while efficacy keeps growing. The off-manifold
+gain thus appears only once the loop is already past the cliff, which is the signature of
+iterative repair rather than of a better first choice.
+
+\begin{table}[htbp]
+\centering
+\caption{Masking by the prior's per-position loss, against uniform random at the same edit
+budget. Paired per (direction, arm, $\alpha$, starting protein) on rows clean in both arms;
+efficacy is the attributable up-minus-down effect at $\alpha{=}5$. The $30$-round row is the
+cell the experiment was designed on; rounds $1$ and $10$ were added afterwards and are
+what discards it.}
+\label{tab:steer-where}
+\begin{tabular}{llrrrr}
+\toprule
+rounds & arm & $n$ & $\Delta$ pTM & $\Delta$ pLDDT & $\Delta$ efficacy \\
+\midrule
+$1$  & off-manifold & $234$ & $-0.009^{**}$ & $-0.18$        & $-0.022$ \\
+$1$  & typical      & $234$ & $-0.001$      & $-0.66$        & $-0.045^{*}$ \\
+$10$ & off-manifold & $232$ & $+0.018^{*}$  & $+6.01^{***}$  & $-0.015$ \\
+$10$ & typical      & $234$ & $+0.031^{**}$ & $-0.87$        & $-0.181^{*}$ \\
+$30$ & off-manifold & $227$ & $+0.046^{***}$& $+8.47^{***}$  & $+0.079$ \\
+$30$ & typical      & $229$ & $-0.032^{***}$& $-9.20^{***}$  & $-0.248^{**}$ \\
+\bottomrule
+\end{tabular}
+
+\vspace{2pt}
+{\footnotesize $^{*}p<0.05$, $^{**}p<0.01$, $^{***}p<0.001$.}
+\end{table}
+
+\paragraph{When to stop: predictive, not actionable.} We next monitored the GLP's
+sequence-level diffusion loss round by round and stopped each sequence once it had failed
+to improve on its running minimum for three rounds. Before running the arms we checked the
+premise on pilots, and it does not hold: the loss is higher at the last round than the
+first in only $11$ of $24$ sequences, a coin flip, while over the same stretch clean pTM
+collapses from $0.444$ to $0.265$. The prior's loss does not track the degradation that
+destroys the protein. (The criterion reads partly its own Monte-Carlo noise ---
+$\sim\!27\%$ of the compared variance at the default $4$ draws of $(t,\epsilon)$ --- but
+raising this to $16$ barely moves the stop rounds, so the criterion is not noise-driven;
+all numbers below use $16$.)
+
+The adaptive arm stopped at $7.76$ rounds of a $30$ ceiling (SD $3.47$, range $4$--$14$,
+none hitting the ceiling). The indispensable control permutes the stop rounds across
+sequences, and came out exactly matched --- identical multiset, mean $7.763$ in both arms,
+and a complete derangement ($0/240$ sequences keeping their own round) --- so only
+\emph{which} sequence got which budget differs. Against it the adaptive arm gives clean pTM
+$+0.008$ ($p{=}0.14$), pLDDT $+0.54$ ($p{=}0.29$), efficacy $+0.025$ ($p{=}0.36$) and
+identical junk: \textbf{no win}. The natural null reading --- that the prior added nothing
+because there were merely spare rounds to harvest --- is also wrong, because the gain over
+a fixed $30$ rounds is itself only $+0.029$ pTM at $p{=}0.18$: the damage is complete by
+round $10$ and every stop round lands past it.
+
+What does survive is a dissociation. \emph{Within} the adaptive arm the stop round predicts
+the outcome ($\rho{=}-0.246$ with pTM, $p{=}1.5\mathrm{e}{-}4$; $\rho{=}-0.316$ with pLDDT,
+$p{=}8.1\mathrm{e}{-}7$) while the permuted control is null ($-0.068$, $-0.062$). The
+obvious confound is length, since $k$ scales with $L$ and length correlates with fold here;
+it is ruled out rather than argued away (stop round vs.\ length $\rho{=}-0.009$, $p{=}0.90$;
+partials controlling for length unchanged at $-0.249$ and $-0.309$). Since the control
+proves round count alone buys nothing across $4$--$14$ rounds, the criterion is identifying
+which sequences fold well --- and the \emph{negative} sign says it is a passive readout
+rather than a brake: the sequences it lets run longest fold worst, because a wandering loss
+trajectory both delays the patience counter and marks a sequence that folds badly. The
+prior's loss ranks; it does not act.
 
 \subsection{The SAE-feature-clamp variant: four structural concepts}
 \label{app:steer-sae-clamp}

@@ -268,7 +268,31 @@ survives. The alpha=0 drift (+1.15 ΔGRAVY, Leu +5.9pp) is the simpler refutatio
 diffusion loss remains banned as a quality metric (both arms score below the real-activation
 baseline); only paired within-alpha comparisons, as an operator diagnostic.
 
-**Still open (steering):** Exp A has never been re-run with any of the above; we steer one
+**The prior ranks, it does not act** (steps 3A/3B, 2026-10-17, §28–§31). Two attempts to
+give the GLP a job a covariance cannot do, both discarded under their preregistered rule:
+- **3A, where to edit** — masking the k most off-manifold positions beats uniform random by
+  +0.046 pTM / +8.5 pLDDT at 30 rounds, at matched budget and efficacy. But on the rounds
+  grid the margin shrinks monotonically and *reverses* at 1 round (−0.009/+0.018/+0.046),
+  and the mirror arm's symmetry does not replicate at r10. Quote §28 as **30-round-specific**
+  only. The efficacy asymmetry (`typical` steers worse, `off_manifold` never differs from
+  random) does hold at every round count.
+- **3B, when to stop** — no win: +0.008 pTM (p=0.14) against a stop-round permutation
+  control that came out exactly matched. Do **not** write the plan's prescribed null
+  ("merely spare rounds") — the gain over fixed-30 is itself +0.029 pTM at p=0.18. What
+  survives is a dissociation: within the adaptive arm stop_round predicts pTM (ρ=−0.246)
+  and pLDDT (ρ=−0.316) while the control is null, length ruled out (ρ=−0.009, partials
+  unchanged). Sign is **negative** → passive readout, not a brake.
+- Incidental and more useful than either verdict: **the decoding loop's fixed point is
+  reached by round 10**, not gradually over 30 (random control: pTM 0.444 → 0.265 → 0.267
+  at r1/r10/r30). Rounds 10→30 cost no further foldability while efficacy keeps growing.
+- §30: the GLP loss is **flat within a trajectory** (higher at last round than first in
+  11/24) while pTM collapses — the §19.3 ban on absolute diffusion loss extends to
+  within-trajectory monitoring.
+
+**Still open (steering):** Step 4 (in-sampler guidance) is the next experiment and nothing
+in it has run — `docs/PLAN_steps_3_4.md` is its authoritative task list, and its η=0 control
+must be redefined before launching (SDEdit still runs, so η=0 is not the identity);
+3A's charge and instability cells were never run; Exp A has never been re-run with any of the above; we steer one
 layer / masked positions only where Huang et al. §3.2 steer all layers and all tokens (the
 untested deviation); "not fixable by a better decoder" is unestablished — both points of the
 "two levers, one curve" result used the deviating schedule; Tables 7–9's fixed point is a
