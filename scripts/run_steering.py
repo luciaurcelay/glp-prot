@@ -1873,6 +1873,15 @@ def main():
                          "multiple of 1/||v||). Sign is taken from the direction, so pass "
                          "a positive value. Default 20.0 is the value the adhoc guided "
                          "pilots used and is UNVALIDATED as an operating point — sweep it.")
+    ap.add_argument("--arms", choices=["both", "corrected", "naive"], default="both",
+                    help="which generation arms to run. Default `both` is every run so "
+                         "far and must stay the default. `corrected` exists for "
+                         "--steer-mode guided, where the naive arm carries no "
+                         "information: the push lives inside the integration, so with "
+                         "correction off NOTHING steers and all alphas collapse to the "
+                         "same unsteered decode. Dropping it halves the job. Do NOT pass "
+                         "it in clamp mode, where naive is the comparison that makes the "
+                         "corrected arm mean anything.")
 
     # --- Mahalanobis: the cheap on-manifold reference -------------------------------
     ap.add_argument("--mahalanobis", nargs="?", const="auto", default=None,
@@ -2124,6 +2133,11 @@ def main():
         # Only diffmean_clamp is affected: the projection columns are cosine similarities,
         # which are scale-invariant.
         alpha_scale = 1.0
+        if args.arms != "both" and args.steer_mode != "guided":
+            ap.error("--arms is for --steer-mode guided, where the naive arm is an "
+                     "unsteered decode at every alpha. In clamp mode naive is the "
+                     "comparison the corrected arm is read against — dropping it would "
+                     "leave the run uninterpretable.")
         if args.steer_mode == "guided":
             # In guided mode alpha IS the guidance scale, so one job sweeps the grid
             # exactly as the clamp arm does and alpha=0 stays the untouched control.
@@ -2589,6 +2603,13 @@ def main():
             print(f"[step3b] preset stop rounds: {len(stop_rounds_preset)} entries from "
                   f"{args.stop_rounds_file}")
 
+        # Which arms the generation loop runs. `both` for every run so far; see --arms.
+        arms_to_run = {"both": (False, True), "naive": (False,),
+                       "corrected": (True,)}[args.arms]
+        if args.arms != "both":
+            print(f"[steering] --arms {args.arms}: running only the "
+                  f"{'corrected' if args.arms == 'corrected' else 'naive'} arm")
+
         # Per-round selection scores: written whenever --select-by is active, not gated on
         # --log-round-diagnostics, because this IS the record of what selection chose. Its
         # spread across rounds is the only way to tell "the prior picked a better round"
@@ -2626,7 +2647,7 @@ def main():
                 sign = 1.0 if direction == "up" else -1.0
                 n_seq_dir = args.n_sequences if is_a else len(heldout_sets[direction])
                 for alpha in alphas:
-                    for corrected in (False, True):
+                    for corrected in arms_to_run:
                         key = (direction, str(alpha), str(corrected))
                         n_done = done_counts.get(key, 0)
                         for i in range(n_done, n_seq_dir):

@@ -73,11 +73,44 @@ The rest of SDEdit is unchanged. Hypothesis: spreading the push along the trajec
 costs less off-manifoldness than one hard push followed by a repair.
 
 **Design decisions, before implementing:**
-- [ ] Starting point: keep t0 = 0.7. (Starting from pure noise is a different
+- [x] Starting point: keep t0 = 0.7. (Starting from pure noise is a different
       experiment — that is generating from scratch, not steering an existing protein.)
-- [ ] **Redefine the control:** eta=0 is NO LONGER the identity, because SDEdit still
+- [x] **Redefine the control:** eta=0 is NO LONGER the identity, because SDEdit still
       runs. Decide which arm is the control *before* launching — this is exactly where
       the Leu/Val drift appeared last time (§14.5, finding 1).
+
+**SETTLED 2026-10-17, before any 4A generation exists.**
+
+*The control is eta=0 inside the guided operator itself*, i.e.
+`sample_on_manifold_guided(..., guidance_scale=0)`, which reproduces plain
+`sample_on_manifold` bit for bit given the same generator (the function is written so it
+shares the noising; `tests/test_guided_sampler.py` guards it). Not the un-noised
+activation, and not the naive arm.
+
+Why this one and not something else: `glp_correct` at alpha=0 *is* SDEdit on an unedited
+activation, and `glp_guide` at eta=0 is the same SDEdit on the same activation. The two
+experiments therefore share one control operator, so 4A's `steering_attributable`
+differencing is the same quantity as the clamp arm's and the two are directly comparable.
+Any other choice would reintroduce exactly the §14.5 error of crediting the operator's own
+compositional drift to steering.
+
+*The naive arm is dropped* (`--arms corrected`, added for this). In guided mode the push
+lives inside the integration, so with correction off nothing steers at any eta and all
+etas collapse to the same unsteered decode. Running it would double the job for a constant.
+The decoder-only reference it would have provided already exists at eta=0 and in the
+canonical clamp run. `--arms` errors out if passed in clamp mode, where naive is what makes
+the corrected arm mean anything.
+
+*eta is not alpha and no `--alpha-mode` applies.* The guidance step is direction-normalized
+(`grad/||grad||`, scaled by `eta * dt * ||z|| / sqrt(d)`), so ||v|| never enters and eta is
+already in property-independent units: a fraction of the state's norm per unit time.
+`run_steering.py` rejects `--alpha-mode` in guided mode rather than silently ignoring it.
+
+*The eta grid is unvalidated and must be piloted.* The default 20.0 comes from the adhoc
+guided-generation pilots, which is a different task. `PILOT=1` sweeps a wide grid at 3
+starts/direction and reports divergence only — the real run's 3 etas get chosen from it,
+to bracket the clamp arm's divergence, because the plan's comparison is **at matched
+divergence, not matched eta**.
 
 ### 4A — fixed-direction guidance (start here)
 
