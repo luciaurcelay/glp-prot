@@ -2870,3 +2870,77 @@ Also fixed here: a cost/effect column computed as a mean of per-sequence ratios,
 near-zero denominators made it meaningless (it printed 47.3 vs 7.17 where the means differ
 by ~7%); it is now a ratio of means. And a mislabelled row that printed `chord - curved`
 under a `curved - chord` header -- the conclusion was unaffected, the label was not.
+
+### §32.1 Correction: re-reading §32 off the raw per-sequence arrays (2026-10-18)
+
+Re-ran the comparison from `runs/geosteer_*.npz` directly (columns
+`glp_energy,expected_prop,proj_on_v,moved,true_argmax_prop`, rows `base / chord / curved`).
+Three of §32's readings change, two against it and one in its favour.
+
+**1. The circularity argument against `E[prop]` is backwards, and the column is usable.**
+§32 discards `E[prop]` as "exactly what the level set optimises". If that explained the
+level set's advantage, `E[prop]` would come out HIGHER for it. It comes out LOWER --- the
+level set reaches 88% / 62% / 100% of the chord's `E[prop]` effect while its argmax moves
+2.67x / 3.58x / 1.66x. The two readouts point in opposite directions, so whatever the level
+set is doing, it is not winning by optimising its own metric. Separately, `E[prop]` is NOT
+circular for the geodesic arm at all: that arm optimises E, not the property.
+
+**2. The geodesic's behavioural null survives the sensitive readout, at matched movement.**
+On `E[prop]` the geodesic keeps 94% / 98% / 98% of the chord's effect while travelling
+97% / 98% / 96% as far. The deficit is proportional to the shorter step, i.e. per unit of
+perturbation the two are a wash. The p=1e-10 paired difference is that 2-4% offset, not a
+behavioural cost. And the null is not a resolution floor: the argmax readout ties on
+88-90% of starts for the geodesic but on only 28-45% for the level set, so the same column
+that sees nothing in the geodesic resolves the level set fine.
+
+**3. "Does not survive the median" over-called it --- the median is a tie artifact.** With a
+third of pairs exactly zero, the median lands inside the tie mass by construction. The sign
+test on non-tied pairs: gravy +19/-8 (p=0.052), charge +16/-6 (p=0.053), instability
++21/-8 (p=0.024), and the median of the non-ties is positive in all three (+0.0422,
++0.0068, +0.7447). That is not a null; it is a consistent, borderline-significant positive
+across three properties. (The three are NOT independent --- same 40 starts, coupled
+properties --- so do not combine the p-values.) §32's conclusion stands, but the reason is
+item 1, not the median.
+
+**4. New, and the reason the alpha sweep is running: the geodesic's typicality gain may
+just be "it moved less".** It recovers only 7.3% / 15.7% / 20.2% of the energy the chord
+spends, and per sequence that recovery correlates with the movement shortfall at
+**r=+0.861 / +0.964 / +0.985**. Extrapolating the chord's own cost-per-distance says the
+geodesic beats a merely-shorter chord by 2.7x / 7.4x / 5.3x (linear in d) or 1.4x / 3.7x /
+2.7x (quadratic) --- but that is an extrapolation from one measured point, and for gravy
+under the quadratic model the margin is 1.4x. `submit_geodesic_alpha_sweep.sh` measures the
+chord at alphas bracketing the curved arm's |move| so this is an interpolation instead.
+
+**5. The level set's energy falls BELOW the natural activation's** --- 0.599 and 0.593
+against baselines of 0.942 and 0.970. That is not "more typical". `argmin E + hinge` returns
+the MODE of the conditional, and in high dimension the mode sits off the typical set, so an
+activation scoring better than real data is a symptom, not a result. The `moved` column
+agrees: on instability the level set travels 16% of the chord's distance and still reports
+1.66x the argmax effect.
+
+Net: the activation-space / behaviour-space dissociation in the geodesic arm is real (item
+2), its magnitude is small and not yet separated from a shorter step (item 4), and the level
+set's apparent on-manifoldness is mode-seeking (item 5).
+
+**6. The scale nobody put in units: the whole argmax comparison is one or two residues.**
+Expressed against the natural spread of the 40 starting proteins (SD 0.499 GRAVY, 0.092
+charge/residue, 8.63 instability), every arm's effect on the written sequence is tiny ---
+chord +0.027 / +0.025 / +0.076 SD, geodesic +0.027 / +0.027 / +0.080 SD, level set
++0.072 / +0.089 / +0.126 SD. In residues, over starts of L~140: the chord changes **0.6**
+GRAVY-equivalent residues and **0.2** charge-equivalent ones, the level set **1.7** and
+**0.6**. So the level set's headline "2.67x / 3.58x / 1.66x the chord" is 2.67x of
+sub-residue, and the 88-90% tie rate in the geodesic arm is exactly what a one-residue
+effect looks like through a discrete readout. This is one forward pass at alpha=0.257, so
+small is expected --- but it means the argmax column cannot adjudicate between the arms,
+and it is why §32's median came out at 0.0000. Any future version of this comparison needs
+either a continuous readout that no arm optimises, or an operating point where the written
+sequence actually moves.
+
+Two hypotheses tested and NOT supported, recorded so they are not re-run:
+- *The level set's argmax gain is the mode-seeking artifact of item 5.* Prediction was that
+  the deeper the energy drop the bigger the apparent effect. No: rho=-0.133 / +0.015 /
+  -0.138, all ns. The gain does not track how far into the mode it went, nor |move|.
+- *The two readouts measure the same movement.* They do not. Per sequence, the level set's
+  `E[prop]` gain and argmax gain are uncorrelated to slightly ANTI-correlated (r=-0.267 /
+  -0.067 / -0.150; Spearman -0.42 on gravy). Whatever the argmax column is picking up in
+  the level set arm is not the continuous property change, and it remains unexplained.
