@@ -17,7 +17,12 @@ method that moves the property further is not better if it only moved further.
                     LEVEL SET, not a centroid: {h : gravy(h) = target} is a surface, so
                     every starting protein lands somewhere different and keeps its
                     identity, which a centroid would destroy. We solve
-                        argmin_h'  E(h') + lambda*(gravy(h') - target)^2
+                            argmin_h'  E(h') + lambda*hinge(|gravy(h') - target| - tol)^2
+                    which, since p(h | gravy=X) is proportional to p(h)*1[gravy(h)=X], is
+                    the MODE OF THE CONDITIONAL -- a "probabilistic centroid" rather than
+                    an average, and with --tol a region rather than a surface. What it
+                    still is not is a SAMPLE: it returns one destination per start, where
+                    the prior could return many (see the note at the end of this file).
                     from h. Crucially the property is read through ESM-2's own head,
                     independently of v -- using v.h as the readout would make this collapse
                     back into --mode geodesic and prove nothing.
@@ -135,6 +140,14 @@ def main() -> None:
     ap.add_argument("--n-steps", type=int, default=40, help="[geodesic] predictor steps")
     ap.add_argument("--eta", type=float, default=0.05, help="[geodesic] corrector strength")
     ap.add_argument("--lam", type=float, default=10.0, help="[levelset] constraint weight")
+    ap.add_argument("--tol", type=float, default=0.02,
+                    help="[levelset] tolerance band around the target, in GRAVY units. "
+                         "The constraint is a hinge, not a quadratic: inside the band it "
+                         "costs nothing, so the optimiser stops spending budget on hitting "
+                         "the value exactly and spends it on being typical instead. This "
+                         "is the 'centroid with a neighbourhood' reading -- a point is "
+                         "asked to land in the high-property REGION, not on a surface. "
+                         "0 recovers the exact-level-set behaviour.")
     ap.add_argument("--ls-steps", type=int, default=200)
     ap.add_argument("--ls-lr", type=float, default=0.01)
     ap.add_argument("--t-energy", type=float, default=0.1)
@@ -197,7 +210,9 @@ def main() -> None:
             for _ in range(args.ls_steps):
                 opt.zero_grad()
                 z = scaler.standardize(hg)
-                loss = E(z).mean() + args.lam * (head.gravy(put(hg), tok) - target) ** 2
+                dev = (head.gravy(put(hg), tok) - target).abs()
+                slack = torch.clamp(dev - args.tol, min=0.0)   # hinge: free inside the band
+                loss = E(z).mean() + args.lam * slack ** 2
                 loss.backward()
                 opt.step()
             hg = hg.detach()
@@ -235,3 +250,12 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+# NOT IMPLEMENTED HERE, and the natural next step: --mode levelset returns the single most
+# typical point with the property. A prior can do strictly more -- SAMPLE the conditional
+# p(h) * exp(-lambda*(gravy(h) - X)^2), returning many distinct valid destinations for one
+# start. That is classifier-guided sampling (step 4B of docs/PLAN_steps_3_4.md), and the
+# argument for it does not depend on 4A having worked: a covariance can rank and a
+# diff-of-means can translate, but neither can produce a DIVERSE set of on-manifold
+# activations with a prescribed property. That is the one capability only the prior has.
