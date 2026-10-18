@@ -49,6 +49,7 @@ for prop in ${GLP_PROPS:-gravy charge instability}; do
       --config "$CONFIG" --contrast "$c" \
       --ckpt "$TRAINED/checkpoints/glp_final.pt" \
       --scaler "$TRAINED/checkpoints/rep_statistics.pt" \
-      --property "$prop" --mode "$mode" --n-seqs "$NSEQ" "$@"
+      --property "$prop" --mode "$mode" --n-seqs "$NSEQ" \
+      --out "$GLP_RUNS_ROOT/geosteer_${prop}_${mode}.npz" "$@"
   done
 done

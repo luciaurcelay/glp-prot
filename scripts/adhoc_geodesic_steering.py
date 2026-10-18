@@ -215,6 +215,7 @@ def main() -> None:
     ap.add_argument("--ls-lr", type=float, default=0.01)
     ap.add_argument("--t-energy", type=float, default=0.1)
     ap.add_argument("--n-repeats", type=int, default=8)
+    ap.add_argument("--out", default=None, help="save the per-sequence array as .npz")
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
 
@@ -308,10 +309,27 @@ def main() -> None:
           f"   (ratio {d_c.mean()/d_g.mean() if d_g.mean() else float('nan'):.2f})")
     print(f"[cost]    chord energy {A[:,1,0].mean()-A[:,0,0].mean():+.4f} over the real "
           f"start; curved {A[:,2,0].mean()-A[:,0,0].mean():+.4f}")
-    per_g = (A[:,1,0]-A[:,0,0]) / np.maximum(np.abs(d_g), 1e-6)
-    per_c = (A[:,2,0]-A[:,0,0]) / np.maximum(np.abs(d_c), 1e-6)
-    print(f"[MATCHED] off-manifold cost per unit of d(property): chord {per_g.mean():.4f}  "
-          f"curved {per_c.mean():.4f}")
+    # Ratio OF MEANS, never mean of ratios: the per-sequence denominator is a small
+    # property change and a handful of near-zero ones made the old column meaningless
+    # (it printed 47.3 vs 7.17 on gravy where the underlying means differ by ~7%).
+    cost_g, cost_c = A[:,1,0]-A[:,0,0], A[:,2,0]-A[:,0,0]
+    print(f"[MATCHED] cost/effect (ratio of means): chord "
+          f"{cost_g.mean()/d_g.mean():.3f}   curved {cost_c.mean()/d_c.mean():.3f}")
+
+    from scipy.stats import wilcoxon
+    t_g, t_c = A[:, 1, 4] - A[:, 0, 4], A[:, 2, 4] - A[:, 0, 4]
+    def paired(name, x, y):
+        d = y - x
+        try:
+            pv = wilcoxon(x, y).pvalue
+        except ValueError:
+            pv = float("nan")
+        print(f"   {name:<34} curved - chord {d.mean():+.4f}  (n={len(d)}, "
+              f"wins {int((d>0).sum())}/{len(d)}, Wilcoxon p={pv:.2g})")
+    print("\n[PAIRED, curved vs chord, same starting protein]")
+    paired("TRUE property of argmax sequence", t_g, t_c)
+    paired("GLP energy (lower is better)", cost_c, cost_g)   # sign flipped: want curved low
+    paired("expected property", d_g, d_c)
     t_g = A[:, 1, 4] - A[:, 0, 4]
     t_c = A[:, 2, 4] - A[:, 0, 4]
     print(f"[ADVERSARIAL CHECK] change in the TRUE property of the argmax sequence: "
@@ -321,6 +339,12 @@ def main() -> None:
     print("\n[note] the effect here is the EXPECTED property under p(aa) from one forward")
     print("       pass -- no sampling, no Gibbs loop, so it is not comparable to the")
     print("       decoded-sequence numbers elsewhere in this project.")
+
+
+    if args.out:
+        np.savez(args.out, data=A, property=args.property, mode=args.mode,
+                 cols="glp_energy,expected_prop,proj_on_v,moved,true_argmax_prop")
+        print(f"\n[saved] {args.out}")
 
 
 if __name__ == "__main__":
