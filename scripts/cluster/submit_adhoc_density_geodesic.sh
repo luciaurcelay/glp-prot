@@ -11,7 +11,7 @@
 #
 # Does the straight line between two real activations leave the manifold, and does a
 # density geodesic avoid it? (scripts/adhoc_density_geodesic.py). Runs the GLP energy and
-# then the Gaussian control, so the parity question is answered in the same job.
+# scored additionally by a model-free k-NN referee, which is the control that counts.
 #
 #   sbatch scripts/cluster/submit_adhoc_density_geodesic.sh
 
@@ -28,9 +28,13 @@ common=(--config "$CONFIG" --contrast "$CONTRAST"
         --scaler "$TRAINED/checkpoints/rep_statistics.pt"
         --n-pairs "${GLP_NPAIRS:-24}")
 
-echo "=== ARM 1/2: density geodesic shaped by the GLP"
-python scripts/adhoc_density_geodesic.py "${common[@]}" --energy glp "$@"
-
-echo
-echo "=== ARM 2/2: same, shaped by a Gaussian (parity control)"
-python scripts/adhoc_density_geodesic.py "${common[@]}" --energy gauss "$@"
+# The Gaussian arm is NOT run by default. Its result is derivable on paper -- a Gaussian's
+# high-density set is an ellipsoid, chords between interior points stay interior, so its
+# density geodesic has nothing to curve toward -- and measuring it confirmed exactly that
+# (1.0% of the bulge removed, +0.0% detour, run 47463240). It also cannot serve as the
+# control it was cast as, since both arms were scored by the GLP's own metric. The real
+# control is --knn-referee, which scores waypoints by distance to real held-out
+# activations and so belongs to neither model. Add --energy gauss by hand if a reviewer
+# asks for the number again.
+python scripts/adhoc_density_geodesic.py "${common[@]}" --energy glp \
+  --knn-referee "${GLP_KNN:-10}" "$@"
