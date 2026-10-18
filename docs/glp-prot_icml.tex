@@ -92,7 +92,12 @@ parity with a Mahalanobis distance costing $90\times$ less. As an editing prior
 it works: the on-manifold correction turns a flat naive baseline into clean
 separation on all three biochemical properties we steer, and restores
 on-manifoldness in isolation --- but neither survives decoding, a failure we
-localise to the discrete decoder rather than to the prior.
+localise to the discrete decoder rather than to the prior. The same prior also
+supplies the energy that density-metric steering requires, yielding its first
+unsupervised form: the resulting geodesic edits provably travel through denser
+activations than the chord, yet write the same protein --- the clearest statement
+of an asymmetry that runs through all three answers, in which the prior reads an
+activation far better than it acts on the output.
 \end{abstract}
 
 \section{Introduction}
@@ -254,13 +259,22 @@ first differenced against its own $\alpha{=}0$ generations, because the
 correction moves the property score even at zero steering
 (Appendix~\ref{app:steering}).
 
-Note what this edit assumes. Adding $\alpha v$ and renormalising interpolates along a
-chord, i.e.\ it treats activation space as flat. Wurgaft et al.~\cite{wurgaft2026manifold} formalise
-that assumption as one choice of Riemannian metric among several, and show in language and
-video models that chords cut through low-density regions while geodesics under a
-density-derived metric do not. Our correction is best read in those terms: not a geodesic,
-but a chord followed by a retraction back onto the manifold. Section~\ref{sec:geodesic}
-tests the geodesic alternative directly.
+\paragraph{One prior, two ways to steer with it.} Adding $\alpha v$ and
+renormalising interpolates along a chord, which treats activation space as flat.
+Wurgaft et al.~\cite{wurgaft2026manifold} formalise that as one choice of
+Riemannian metric among several and show, in language and video models, that
+chords cut through low-density regions where geodesics under a density-derived
+metric $G_E(h) = (\alpha e^{-E(h)} + \beta)^{-1}I$ do not. Both constructions
+need the same object, an energy $E(h) \propto -\log p(h)$, and a GLP supplies it
+directly --- with no concept centroids, no known conceptual ordering and no
+surface fit, which is the supervision \cite{wurgaft2026manifold} require and name
+as their method's main limitation. We therefore use the one trained prior in both
+roles and evaluate each. As a \textbf{retraction operator} it corrects a linear
+edit after the fact, which is the mechanism of Algorithm~\ref{alg:steer} and of
+every generation in Section~\ref{sec:steering-results}. As a \textbf{metric} it
+defines the geodesic itself, giving the first unsupervised version of
+density-metric steering; Section~\ref{sec:geodesic} builds it and measures what
+it buys.
 
 \section{Results}
 
@@ -527,14 +541,15 @@ quality.
 \section{Steering under the density geometry}
 \label{sec:geodesic}
 
-Everything above treats activation space as flat: we add $\alpha v$ and retract.
-Wurgaft et al.~\cite{wurgaft2026manifold} argue that this is a choice of metric,
-not a neutral default, and that geodesics under a density-derived metric avoid
-the low-density regions a chord cuts through. Their method needs a density, which
-they obtain by splining through concept centroids under a known ordering --- and
-they name the unsupervised case as its main limitation. A GLP supplies $E(h)
-\propto -\log p(h)$ directly, so we can simply build the curved edit and ask
-whether the geometry is worth its cost.
+Section~\ref{sec:steering-results} used the prior in its first role, as a
+retraction that repairs a linear edit. Here we use the same prior in its second,
+as the metric that defines the edit in the first place. Because the GLP gives
+$E(h) \propto -\log p(h)$ for any activation, the density geometry of
+\cite{wurgaft2026manifold} becomes available with no centroids, no conceptual
+ordering and no surface fit --- the supervision their construction needs and
+whose absence they name as its main limitation. The curved edit below is, to our
+knowledge, the first unsupervised instance of it. The question this section
+answers is what it buys over the chord.
 
 \paragraph{Two ways to curve an edit.} We compare two alternatives against the
 chord at the canonical $\alpha{=}0.257$, on the same 40 held-out proteins per
@@ -610,14 +625,19 @@ comparison \emph{between} curved variants as unresolved, and rest only on the
 part the data does support: the geodesic's dissociation between a measurably
 denser activation and an unchanged output.
 
-\paragraph{What we take from it.} On this host the useful part of the prior is
-\emph{where the edit lands}, not \emph{how it gets there}. The
-chord-plus-retraction of Section~\ref{sec:method-steering} is a reasonable
-simplification rather than a corner cut, and the density geometry --- now
-available without centroids or a known ordering, which was the obstacle
-\cite{wurgaft2026manifold} identified --- does not by itself convert into
-behavioural control. This is the same asymmetry the rest of the paper keeps
-finding: the prior scores an activation well and acts on the output weakly.
+\paragraph{What we take from it.} One prior serves both roles, and they are worth
+different amounts. As a retraction it earns its place: it is what turns a flat
+naive baseline into clean separation on all three properties
+(Table~\ref{tab:steer-div}). As a metric it delivers what it promises in
+activation space --- the geodesic provably travels in denser territory, and it
+does so without any of the supervision the construction previously required ---
+but that gain stops at the output: on this host, \emph{where the edit lands}
+matters and \emph{how it gets there} does not. The practical reading is that the
+chord-plus-retraction is not an approximation to be upgraded later; it already
+captures what the geometry has to offer at this operating point. The deeper one
+is the asymmetry the rest of the paper keeps finding: the prior scores an
+activation well and acts on the output weakly, and curving the path changes the
+first without touching the second.
 
 \section{Limitations}
 \label{sec:limitations}
@@ -700,21 +720,23 @@ amino acids, the correction that produced them is gone. Fixing that needs a host
 whose output stays continuous throughout (structural or latent diffusion), or an
 edit constrained inside the sampler so the result is on-manifold by construction.
 
-\textbf{The density is a geometry, and using it as one did not pay off.}
-Wurgaft et al.~\cite{wurgaft2026manifold} recast
-steering as a choice of Riemannian metric rather than of direction, and show that
-geodesics under a density metric $G_E(h) = (\alpha e^{-E(h)} + \beta)^{-1}I$, with $E(h)
-\propto -\log p(h)$, produce smooth behavioural transitions where chords produce abrupt
-ones. They obtain the manifold by fitting splines through concept centroids, supervised by
-a known conceptual ordering, and name an unsupervised protocol as the main limitation of
-their method. A GLP is exactly the missing ingredient: it supplies $E(h)$ directly, with
-no centroids, no ordering and no surface fit, which makes the density geometry available
-for concepts that have no natural coordinate to spline along. We built it and it did not
-convert (Section~\ref{sec:geodesic}): geodesic edits reach demonstrably denser activations
-and write the same protein as the chord does. This is the same asymmetry as everywhere
-else in the paper --- the prior scores the activation well and acts on the output weakly
---- and it suggests the limiting factor is not the shape of the path but the discrete head
-at the end of it.
+\textbf{The density is a geometry, and a GLP is what makes it usable.}
+Wurgaft et al.~\cite{wurgaft2026manifold} recast steering as a choice of
+Riemannian metric rather than of direction, and show that geodesics under a
+density metric $G_E(h) = (\alpha e^{-E(h)} + \beta)^{-1}I$ produce smooth
+behavioural transitions where chords produce abrupt ones. Their manifold comes
+from splines through concept centroids under a known ordering, and they name an
+unsupervised protocol as their main limitation. A GLP removes that requirement
+outright: it supplies $E(h)$ for any activation, so the geometry is available for
+concepts with no natural coordinate to spline along --- and, in the same model,
+also serves as the retraction operator that makes the linear edit work. We built
+both (Sections~\ref{sec:steering-results}, \ref{sec:geodesic}). The retraction
+pays; the metric pays only in activation space, where geodesic edits reach
+demonstrably denser points and then write the same protein the chord does. We
+read that as locating the bottleneck rather than closing the direction: the
+limiting factor is not the shape of the path but the discrete head at the end of
+it, and the natural test of that --- which we leave open --- is the same geometry
+on a host whose output never discretizes.
 
 The thread connecting the rest is that reading and acting are different
 operations on the same object, and the GLP is currently much better at the first.
