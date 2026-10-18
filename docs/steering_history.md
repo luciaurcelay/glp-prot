@@ -2827,3 +2827,46 @@ convert that into a better edit.
 rather than the trajectory's damage. The starts are natural proteins with known pTM in other
 runs but are not folded in this one, so it is one folding job away and would separate
 "predicts the sequence it began from" from "predicts what the loop did to it".
+
+## §32 Geodesic steering: the path does nothing, and the destination result does not survive the median (2026-10-18)
+
+Jobs 47463967 (pilot, n=12), 47464496 and 47465352 (n=40, three properties, two
+formulations). Behaviour-space readout: expected property under p(aa) from ONE forward
+pass, so nothing here passes through the masked-Gibbs loop or its fixed point. The
+differentiable ESM head validates against the model's own logits at relative error 0.00e+00
+before each run.
+
+Two formulations against the chord `h + alpha*v` at the canonical alpha=0.257:
+`geodesic` (same diff-of-means direction, N small steps each followed by a corrector step
+down grad E) and `levelset` (destination is the surface {h : prop(h)=target} at the
+chord's own achieved value, with a tolerance band; the property is read through ESM-2's
+head, independently of v).
+
+**The geodesic arm does nothing to the protein.** On the TRUE property of the argmax
+sequence -- the only column neither arm optimises -- it is null in all three properties
+(1-sided p = 0.66 / 0.36 / 0.36, median 0.0000, 2-3 wins of 40). What it does do is lower
+the GLP's own energy, 40/40 and p=1.8e-12, i.e. it makes the activation more typical
+*without changing what the model would write*. Redistributing the same direction buys
+nothing, which is now the third independent result saying so (4A's spread push, 3A at
+r1/r10, this).
+
+**The level set result does NOT survive the median, and the earlier reading of it was
+wrong.** Reported as means it looks dominant: the true argmax property moves 2.7x / 3.6x /
+1.7x the chord's, at negative off-manifold cost on two of three. But the MEDIAN difference
+is exactly 0.0000 for gravy and charge (19/40 and 16/40 wins): for more than half the
+starting proteins the curved arm does not flip a single residue relative to the chord, and
+the positive mean is carried by a minority. Only instability has a positive median
+(+0.5022, 21/40, p=0.0084).
+
+**The measurement is caught between two readouts and neither settles it.** `E[prop]` is
+sensitive but is exactly what the level set optimises, so it is circular; the argmax
+sequence is independent but is a discrete readout of a continuous change, and a median of
+exactly zero says it is too coarse to see most of what happened. Until that is resolved,
+"the level set beats the chord" cannot be claimed -- what is established is that it reaches
+a far more typical activation (self-scored) and changes the written sequence for a minority
+of starts.
+
+Also fixed here: a cost/effect column computed as a mean of per-sequence ratios, whose
+near-zero denominators made it meaningless (it printed 47.3 vs 7.17 where the means differ
+by ~7%); it is now a ratio of means. And a mislabelled row that printed `chord - curved`
+under a `curved - chord` header -- the conclusion was unaffected, the label was not.

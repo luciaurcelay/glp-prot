@@ -318,18 +318,27 @@ def main() -> None:
 
     from scipy.stats import wilcoxon
     t_g, t_c = A[:, 1, 4] - A[:, 0, 4], A[:, 2, 4] - A[:, 0, 4]
-    def paired(name, x, y):
-        d = y - x
+    def paired(name, chord, curved, higher_is_better=True):
+        """Report mean AND median: on this data they disagree, and the median is the
+        honest one. The argmax readout is discrete, so for many starts neither arm flips
+        a residue and the difference is exactly 0; a positive mean with a zero median
+        means a minority of starts carries the whole effect."""
+        d = curved - chord
+        alt = "greater" if higher_is_better else "less"
         try:
-            pv = wilcoxon(x, y).pvalue
+            pv = wilcoxon(curved, chord, alternative=alt).pvalue
         except ValueError:
             pv = float("nan")
-        print(f"   {name:<34} curved - chord {d.mean():+.4f}  (n={len(d)}, "
-              f"wins {int((d>0).sum())}/{len(d)}, Wilcoxon p={pv:.2g})")
+        print(f"   {name:<34} curved-chord mean {d.mean():+.4f}  median "
+              f"{np.median(d):+.4f}  (n={len(d)}, wins {int((d>0).sum())}/{len(d)}, "
+              f"1-sided p={pv:.2g})")
     print("\n[PAIRED, curved vs chord, same starting protein]")
     paired("TRUE property of argmax sequence", t_g, t_c)
-    paired("GLP energy (lower is better)", cost_c, cost_g)   # sign flipped: want curved low
-    paired("expected property", d_g, d_c)
+    paired("GLP energy (lower is better)", cost_g, cost_c, higher_is_better=False)
+    paired("expected property (SELF-SCORED by levelset)", d_g, d_c)
+    print("   Read the TRUE row first and read its MEDIAN: it is the only column the")
+    print("   level set does not optimise. GLP energy is scored by the model the level")
+    print("   set minimises, and the expected property IS its objective.")
     t_g = A[:, 1, 4] - A[:, 0, 4]
     t_c = A[:, 2, 4] - A[:, 0, 4]
     print(f"[ADVERSARIAL CHECK] change in the TRUE property of the argmax sequence: "
