@@ -1,0 +1,237 @@
+#!/usr/bin/env python
+"""Geodesic steering, two formulations, against the chord we actually use.
+
+Diff-of-means steering is `h + alpha*v` renormalised: a CHORD, i.e. it assumes activation
+space is flat (Wurgaft et al., arXiv:2605.05115, their metric G_I). This script implements
+the two curved alternatives and measures both against it at MATCHED EFFECT, because a
+method that moves the property further is not better if it only moved further.
+
+  --mode geodesic   "same direction, corrected as you go". The direction still comes from
+                    diff-of-means; what changes is that instead of one jump we take N small
+                    steps of (+eps*v_hat, then -eta*grad E), so the path bends toward high
+                    density as it goes. This is the discrete exponential map and it needs
+                    no destination -- only a direction and a distance, exactly like the
+                    chord. It is the drop-in replacement.
+
+  --mode levelset   "go to the nearest point that has the property". The destination is a
+                    LEVEL SET, not a centroid: {h : gravy(h) = target} is a surface, so
+                    every starting protein lands somewhere different and keeps its
+                    identity, which a centroid would destroy. We solve
+                        argmin_h'  E(h') + lambda*(gravy(h') - target)^2
+                    from h. Crucially the property is read through ESM-2's own head,
+                    independently of v -- using v.h as the readout would make this collapse
+                    back into --mode geodesic and prove nothing.
+
+The property readout is the expected hydropathy under the model's amino-acid distribution,
+sum_a p(a)*KD(a), which is differentiable and needs no decoding, so none of this is subject
+to the masked-Gibbs fixed point that bounds every other steering result in this project.
+
+`_HeadForward` re-implements ESM-2's layers-after-the-hook so gradients flow; it VALIDATES
+itself against the model's own logits first and aborts if they disagree, because every
+number here would otherwise be measuring a broken re-implementation.
+
+Usage (GPU):
+  python scripts/adhoc_geodesic_steering.py --mode geodesic --contrast <...>.json
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import _bootstrap  # noqa: F401,E402
+
+from glp_plm.config import load_config  # noqa: E402
+from glp_plm.diffusion.scaler import Scaler  # noqa: E402
+from glp_plm.model.glp import GLPDenoiser  # noqa: E402
+
+AA20 = list("ACDEFGHIKLMNPQRSTVWY")
+KD = {"A": 1.8, "R": -4.5, "N": -3.5, "D": -3.5, "C": 2.5, "Q": -3.5, "E": -3.5,
+      "G": -0.4, "H": -3.2, "I": 4.5, "L": 3.8, "K": -3.9, "M": 1.9, "F": 2.8,
+      "P": -1.6, "S": -0.8, "T": -0.7, "W": -0.9, "Y": -1.3, "V": 4.2}
+
+
+class _HeadForward:
+    """Differentiable continuation of ESM-2 from hidden_states[layer] to AA logits."""
+
+    def __init__(self, model_name, layer, device):
+        from transformers import AutoTokenizer, EsmForMaskedLM
+        self.tok = AutoTokenizer.from_pretrained(model_name)
+        self.m = EsmForMaskedLM.from_pretrained(model_name).to(device).eval()
+        for p in self.m.parameters():
+            p.requires_grad_(False)
+        self.layer, self.device = layer, device
+        self.aa_ids = torch.tensor([self.tok.convert_tokens_to_ids(a) for a in AA20],
+                                   device=device)
+        self.kd = torch.tensor([KD[a] for a in AA20], device=device, dtype=torch.float32)
+
+    def tokens(self, seq):
+        ids = ([self.tok.cls_token_id]
+               + [self.tok.convert_tokens_to_ids(a) for a in seq]
+               + [self.tok.eos_token_id])
+        return torch.tensor([ids], device=self.device)
+
+    def hidden(self, tok_ids):
+        with torch.no_grad():
+            out = self.m.esm(tok_ids, attention_mask=torch.ones_like(tok_ids),
+                             output_hidden_states=True)
+        return out.hidden_states[self.layer]                      # (1, L+2, d)
+
+    def logits_from(self, h, tok_ids):
+        """Continue the encoder from hidden_states[layer]; differentiable wrt h."""
+        mask = torch.ones_like(tok_ids)
+        ext = self.m.esm.get_extended_attention_mask(mask, tok_ids.shape)
+        x = h
+        for blk in self.m.esm.encoder.layer[self.layer:]:
+            x = blk(x, attention_mask=ext)[0]
+        if self.m.esm.encoder.emb_layer_norm_after is not None:
+            x = self.m.esm.encoder.emb_layer_norm_after(x)
+        return self.m.lm_head(x)
+
+    def validate(self, seq):
+        t = self.tokens(seq)
+        h = self.hidden(t)
+        with torch.no_grad():
+            ref = self.m(t, attention_mask=torch.ones_like(t)).logits
+            got = self.logits_from(h, t)
+        err = (ref - got).abs().max().item() / ref.abs().max().item()
+        print(f"[head] re-implementation vs model logits: relative error {err:.2e}")
+        if err > 1e-4:
+            print("[head] FAILED -- aborting; every number below would be meaningless.")
+            sys.exit(1)
+        print("[head] OK\n")
+
+    def gravy(self, h, tok_ids):
+        """Expected hydropathy under p(aa), averaged over real residues. Differentiable."""
+        lg = self.logits_from(h, tok_ids)[0, 1:-1, :]             # drop cls/eos
+        p = torch.softmax(lg[:, self.aa_ids], dim=-1)
+        return (p * self.kd).sum(-1).mean()
+
+
+def glp_energy(model, z, t_fix, n_rep):
+    t = torch.full((z.shape[0],), t_fix, device=z.device)
+    tot = 0.0
+    for _ in range(n_rep):
+        eps = torch.randn_like(z)
+        tb = t.unsqueeze(-1)
+        tot = tot + ((model((1 - tb) * z + tb * eps, t) - (eps - z)) ** 2).mean(-1)
+    return tot / n_rep
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config", default="configs/configs_lucia/esm8m_500m_4096_d24.yaml")
+    ap.add_argument("--ckpt", default=None)
+    ap.add_argument("--scaler", default=None)
+    ap.add_argument("--contrast", required=True)
+    ap.add_argument("--mode", default="geodesic", choices=["geodesic", "levelset"])
+    ap.add_argument("--n-seqs", type=int, default=12)
+    ap.add_argument("--alpha", type=float, default=0.257,
+                    help="chord strength in units of ||h||, the canonical operating point")
+    ap.add_argument("--n-steps", type=int, default=40, help="[geodesic] predictor steps")
+    ap.add_argument("--eta", type=float, default=0.05, help="[geodesic] corrector strength")
+    ap.add_argument("--lam", type=float, default=10.0, help="[levelset] constraint weight")
+    ap.add_argument("--ls-steps", type=int, default=200)
+    ap.add_argument("--ls-lr", type=float, default=0.01)
+    ap.add_argument("--t-energy", type=float, default=0.1)
+    ap.add_argument("--n-repeats", type=int, default=8)
+    ap.add_argument("--seed", type=int, default=0)
+    args = ap.parse_args()
+
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    torch.manual_seed(args.seed)
+    cfg = load_config(args.config)
+    scaler = Scaler.load(args.scaler).to(device)
+    glp = GLPDenoiser(cfg.model).to(device).eval()
+    glp.load_state_dict(torch.load(args.ckpt, map_location=device))
+    for p in glp.parameters():
+        p.requires_grad_(False)
+
+    gd = json.load(open(args.contrast))
+    v = torch.tensor(gd["vector"], dtype=torch.float32, device=device)
+    vhat = v / v.norm()
+    seqs = [h["sequence"] for h in gd["heldout"][:args.n_seqs]]   # low-GRAVY starts
+
+    head = _HeadForward(cfg.data.model_name, cfg.data.layer, device)
+    head.validate(seqs[0])
+
+    E = lambda z: glp_energy(glp, z, args.t_energy, args.n_repeats)   # noqa: E731
+    rows = []
+    for si, seq in enumerate(seqs):
+        tok = head.tokens(seq)
+        H = head.hidden(tok)                                       # (1, L+2, d)
+        h0 = H[0, 1:-1, :].clone()                                 # real residues
+        g0 = float(head.gravy(H, tok))
+        alpha_raw = args.alpha * h0.norm(dim=-1).mean() / v.norm()
+
+        def put(hh):
+            Hn = H.clone()
+            Hn[0, 1:-1, :] = hh
+            return Hn
+
+        # ---- arm A: the chord we actually use (line:steer in the paper's Algorithm 1) --
+        hc = h0 + alpha_raw * v
+        hc = hc * (h0.norm(dim=-1, keepdim=True) / hc.norm(dim=-1, keepdim=True))
+
+        # ---- arm B: the curved alternative ------------------------------------------
+        if args.mode == "geodesic":
+            # same direction, re-corrected toward high density at every small step
+            step = alpha_raw / args.n_steps
+            hg = h0.clone()
+            for _ in range(args.n_steps):
+                hg = hg + step * v                                  # predictor
+                z = scaler.standardize(hg).detach().requires_grad_(True)
+                g = torch.autograd.grad(E(z).sum(), z)[0]           # corrector
+                hg = scaler.destandardize(z - args.eta * g).detach()
+            hg = hg * (h0.norm(dim=-1, keepdim=True) / hg.norm(dim=-1, keepdim=True))
+        else:
+            # level set: reach the chord's OWN achieved gravy, as typically as possible
+            with torch.no_grad():
+                target = float(head.gravy(put(hc), tok))
+            hg = h0.clone().requires_grad_(True)
+            opt = torch.optim.Adam([hg], lr=args.ls_lr)
+            for _ in range(args.ls_steps):
+                opt.zero_grad()
+                z = scaler.standardize(hg)
+                loss = E(z).mean() + args.lam * (head.gravy(put(hg), tok) - target) ** 2
+                loss.backward()
+                opt.step()
+            hg = hg.detach()
+
+        with torch.no_grad():
+            def report(hh):
+                z = scaler.standardize(hh)
+                return (float(glp_energy(glp, z, args.t_energy, 16).mean()),
+                        float(head.gravy(put(hh), tok)),
+                        float(((hh - h0) @ vhat).mean()),
+                        float((hh - h0).norm() / h0.norm()))
+            rows.append((report(h0), report(hc), report(hg)))
+        print(f"  [{si+1}/{len(seqs)}] start gravy {g0:+.3f}", flush=True)
+
+    A = np.array(rows)                                             # (n, 3, 4)
+    names = ["start (real)", "chord  h+av", f"curved ({args.mode})"]
+    print(f"\n{'arm':>22} {'GLP energy':>11} {'E[gravy]':>9} {'proj on v':>10} {'moved':>7}")
+    for i, n in enumerate(names):
+        print(f"{n:>22} {A[:,i,0].mean():>11.4f} {A[:,i,1].mean():>9.3f} "
+              f"{A[:,i,2].mean():>10.3f} {A[:,i,3].mean():>7.3f}")
+    d_g = A[:, 1, 1] - A[:, 0, 1]
+    d_c = A[:, 2, 1] - A[:, 0, 1]
+    print(f"\n[effect]  chord dGRAVY {d_g.mean():+.4f}   curved {d_c.mean():+.4f}"
+          f"   (ratio {d_c.mean()/d_g.mean() if d_g.mean() else float('nan'):.2f})")
+    print(f"[cost]    chord energy {A[:,1,0].mean()-A[:,0,0].mean():+.4f} over the real "
+          f"start; curved {A[:,2,0].mean()-A[:,0,0].mean():+.4f}")
+    per_g = (A[:,1,0]-A[:,0,0]) / np.maximum(np.abs(d_g), 1e-6)
+    per_c = (A[:,2,0]-A[:,0,0]) / np.maximum(np.abs(d_c), 1e-6)
+    print(f"[MATCHED] off-manifold cost per unit of dGRAVY: chord {per_g.mean():.4f}  "
+          f"curved {per_c.mean():.4f}")
+    print("\n[note] dGRAVY here is the EXPECTED hydropathy under p(aa) from one forward")
+    print("       pass -- no sampling, no Gibbs loop, so it is not comparable to the")
+    print("       decoded-sequence numbers elsewhere in this project.")
+
+
+if __name__ == "__main__":
+    main()
