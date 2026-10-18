@@ -136,6 +136,23 @@ def main() -> None:
     ap.add_argument("--eta", type=float, default=0.05)
     ap.add_argument("--t-energy", type=float, default=0.1)
     ap.add_argument("--n-rep", type=int, default=8)
+    ap.add_argument("--m-grid", type=float, nargs="+",
+                    default=[0.5, 1.0, 2.0, 4.0, 8.0, 16.0],
+                    help="multipliers on the centroid-to-centroid offset, calibrated "
+                         "BEFORE the arms are compared (defect 3 of SS34)")
+    ap.add_argument("--min-span", type=float, default=0.15,
+                    help="minimum fraction of M_y the calibration must traverse for the "
+                         "comparison to be able to discriminate at all")
+    ap.add_argument("--lam", type=float, default=50.0, help="density weight in the action")
+    ap.add_argument("--lr", type=float, default=0.05)
+    ap.add_argument("--opt-steps", type=int, default=300)
+    ap.add_argument("--res-batch", type=int, default=192,
+                    help="residues sampled per optimiser step; the energy term retains the "
+                         "GLP graph for each one, which is what made the first run OOM")
+    ap.add_argument("--opt-n-rep", type=int, default=2,
+                    help="noise repeats during optimisation (evaluation still uses 16)")
+    ap.add_argument("--e-batch", type=int, default=4,
+                    help="waypoints sampled per optimiser step for the energy term")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
@@ -221,85 +238,142 @@ def main() -> None:
         return
 
     # =================================================================== steering
-    # Their SS3.2: traverse the curve from the first bin to the last by three different
-    # geometries and score the behaviour each one induces.
+    # SS35 rewrite. Three defects in the SS34 version, all fixed here:
     #
-    # How a waypoint is APPLIED. They replace the activation outright, which works because
-    # their endpoints are centroids of one prompt template. A protein's activation carries
-    # its own sequence, so replacing it destroys the protein. We apply the waypoint as an
-    # OFFSET instead, h_i -> h_i + (w - c_0) at every residue. That is not a weaker
-    # analogue: at t=1 the offset is exactly c_last - c_first, i.e. the diff-of-means
-    # vector every Exp B run already uses, so the chord arm IS our canonical steering and
-    # the other two arms are alternative routes to the same destination.
+    #  (1) The density arm did not reach the target. A predictor-corrector that applies
+    #      the raw gradient lets the corrector eat forward progress, so the arm ended 2-3%
+    #      short and its path came out "shorter than the chord", which is impossible
+    #      between fixed endpoints. Fixed by solving the BOUNDARY-VALUE problem: the
+    #      interior waypoints are optimised with BOTH endpoints clamped, so every arm
+    #      connects the same two points by construction and arc length is comparable.
+    #  (2) The corrector was ~20x too weak: eta * |grad| * n_steps came to 4% of the path
+    #      length. The action below has an explicit lambda and it is swept, not guessed.
+    #  (3) Nothing checked that the intervention moved the readout. The traversal covered
+    #      2% of M_y, so the three arms tied because none of them did anything. The
+    #      multiplier m on the offset is now CALIBRATED first and the traversal is
+    #      reported before any arm is compared. If no m produces a traversal, that is the
+    #      result and the comparison is not run.
     c0, c1 = C_act[0], C_act[-1]
-
-    # ---- arm 1: chord, the operator we report -----------------------------------------
-    ts = np.linspace(0, 1, args.n_way)
-    chord = np.stack([c0 + t * (c1 - c0) for t in ts])
-
-    # ---- arm 2: the fitted manifold, which needs the property ordering ----------------
-    manifold = fit_curve(C_act_p, args.n_way) @ P + mu        # back to activation space
-
-    # ---- arm 3: the GLP density geodesic, which needs nothing -------------------------
-    # Predictor-corrector on the OFFSET, with the corrector gradient taken on real
-    # per-residue activations shifted by that offset: the GLP was trained on residues, and
-    # a position-averaged centroid is not a sample from the distribution it learned.
-    ref = []
+    base_dir = c1 - c0                                   # the diff-of-means direction
+    REF, nres = [], 0
     for seqs in seqs_by_bin[:1] + seqs_by_bin[-1:]:
         for s_ in seqs[:args.n_ref]:
             with torch.no_grad():
-                ref.append(head.hidden(head.tokens(s_))[0, 1:-1, :])
-    REF = torch.cat(ref, 0)                                    # (sum L, d)
-    print(f"[glp arm] corrector gradient on {REF.shape[0]} real residues")
-
-    step = torch.tensor((c1 - c0) / (args.n_way - 1), dtype=torch.float32, device=device)
-    delta = torch.zeros_like(step)
-    glp_path = [c0.copy()]
-    for _ in range(args.n_way - 1):
-        delta = delta + step                                   # predictor
-        d = delta.detach().requires_grad_(True)
-        z = scaler.standardize(REF + d)
-        g = torch.autograd.grad(glp_energy(glp, z, args.t_energy, args.n_rep).mean(), d)[0]
-        delta = (d - args.eta * g).detach()                    # corrector
-        glp_path.append(c0 + delta.float().cpu().numpy())
-    glp_path = np.stack(glp_path)
-
-    # ---- score each arm ----------------------------------------------------------------
+                REF.append(head.hidden(head.tokens(s_))[0, 1:-1, :])
+    REF = torch.cat(REF, 0)
     eval_seqs = [s_ for seqs in seqs_by_bin for s_ in seqs[:args.n_eval_per_bin]]
-    print(f"[eval] {len(eval_seqs)} proteins x {args.n_way} waypoints x 3 arms")
-    My_sq = My ** 2                                            # back to the simplex
-    out = {}
-    for name, path in [("chord", chord), ("manifold", manifold), ("glp", glp_path)]:
-        E_bc, E_glp, traj = [], [], []
-        for wi, w in enumerate(path):
-            off = torch.tensor(w - c0, dtype=torch.float32, device=device)
-            ps = []
-            for s_ in eval_seqs:
-                tok = head.tokens(s_)
-                with torch.no_grad():
-                    H = head.hidden(tok)
-                    H[0, 1:-1, :] = H[0, 1:-1, :] + off
-                    lg = head.logits_from(H, tok)[0, 1:-1, :][:, head.aa_ids]
-                    ps.append(torch.softmax(lg, -1).mean(0).float().cpu().numpy())
-            p_mean = np.mean(ps, axis=0)
-            E_bc.append(min(bhattacharyya(p_mean, q) for q in My_sq))
-            traj.append(p_mean)
-            with torch.no_grad():
-                z = scaler.standardize(REF + off)
-                E_glp.append(float(glp_energy(glp, z, args.t_energy, 16).mean()))
-        out[name] = dict(E_bc=np.array(E_bc), E_glp=np.array(E_glp),
-                         traj=np.stack(traj), path=path)
-        print(f"  {name:9s} cumulative behaviour energy {np.sum(E_bc):8.3f}   "
-              f"mean GLP energy {np.mean(E_glp):.4f}   path length {arc_length(path):8.3f}")
+    My_sq = My ** 2
 
-    print("\n[read] cumulative behaviour energy is their Eq. 3: how far the induced output")
-    print("  trajectory strays from what the model emits naturally. Lower is better, and")
-    print("  it is the only column none of the three arms optimises. The GLP arm is the")
-    print("  unsupervised one: no spline, no centroid ordering.")
+    def behaviour(off_np):
+        """Mean output distribution over the 20 AAs under offset `off_np`."""
+        off = torch.tensor(off_np, dtype=torch.float32, device=device)
+        ps = []
+        for s_ in eval_seqs:
+            tok = head.tokens(s_)
+            with torch.no_grad():
+                H = head.hidden(tok)
+                H[0, 1:-1, :] = H[0, 1:-1, :] + off
+                lg = head.logits_from(H, tok)[0, 1:-1, :][:, head.aa_ids]
+                ps.append(torch.softmax(lg, -1).mean(0).float().cpu().numpy())
+        return np.mean(ps, axis=0)
+
+    def my_position(p_vec):
+        """Arc-length position in [0,1] of the nearest point of M_y."""
+        return int(np.argmin([bhattacharyya(p_vec, q) for q in My_sq])) / (len(My_sq) - 1)
+
+    # ---- (3) CALIBRATION: does any multiplier actually traverse behaviour space? -------
+    print("\n[calibrate] multiplier m on the offset -> how far along M_y the output lands")
+    print(f"{'m':>7s} {'|offset|':>9s} {'position on My':>15s} {'dist to My':>11s}")
+    cal = []
+    for m in args.m_grid:
+        b = behaviour(m * base_dir)
+        pos = my_position(b)
+        dist = min(bhattacharyya(b, q) for q in My_sq)
+        cal.append((m, float(np.linalg.norm(m * base_dir)), pos, dist))
+        print(f"{m:7.2f} {np.linalg.norm(m*base_dir):9.3f} {pos:15.3f} {dist:11.5f}")
+    cal = np.array(cal)
+    span = cal[:, 2].max() - cal[:, 2].min()
+    print(f"\n[calibrate] traversal span over the grid: {span:.3f} of M_y")
+    if span < args.min_span:
+        print(f"  !! below --min-span {args.min_span}. The intervention does not traverse "
+              f"behaviour space at ANY tested magnitude.\n     That is the result; the "
+              f"three-arm comparison is not run, because it could not discriminate.")
+        if args.out:
+            np.savez(args.out, calibration=cal, span=span, traversed=False,
+                     bin_vals=np.array(bin_vals), C_act=C_act, C_beh=C_beh, My=My)
+        return
+    m = float(cal[np.argmax(cal[:, 2]), 0])
+    print(f"[calibrate] using m={m:.2f} (furthest traversal)\n")
+
+    # ---- the three arms, all from offset 0 to offset m*base_dir ------------------------
+    ts = np.linspace(0, 1, args.n_way)
+    line = np.stack([t * m * base_dir for t in ts])
+
+    # curve: the fitted spline's SHAPE, affinely mapped onto the same two endpoints
+    spl = fit_curve(C_act_p, args.n_way) @ P + mu
+    spl = spl - spl[0]
+    A = spl[-1]
+    # remove the component the endpoint must have, then add the required one back
+    curve = spl - np.outer(np.linspace(0, 1, args.n_way), A) \
+            + np.outer(np.linspace(0, 1, args.n_way), m * base_dir)
+
+    # density: geodesic as a BOUNDARY-VALUE problem, endpoints clamped
+    K = args.n_way
+    init = torch.tensor(line, dtype=torch.float32, device=device)
+    free = init[1:-1].clone().requires_grad_(True)
+    ends0 = init[:1]
+    ends1 = init[-1:]
+    opt = torch.optim.Adam([free], lr=args.lr)
+    print(f"[density arm] boundary-value geodesic, {K-2} free waypoints, "
+          f"lambda={args.lam}, {args.opt_steps} Adam steps")
+    for it in range(args.opt_steps):
+        opt.zero_grad()
+        path = torch.cat([ends0, free, ends1], 0)
+        seg = (path[1:] - path[:-1]).pow(2).sum(-1).sum()          # Dirichlet / length term
+        # Memory: the energy term holds the GLP graph for every residue it touches, so
+        # a fresh random subset of residues is drawn each step instead of all of them.
+        # It is a stochastic estimate of the same objective, not a different one.
+        idx = torch.randint(0, K, (args.e_batch,), device=device)
+        rsub = REF[torch.randint(0, REF.shape[0], (args.res_batch,), device=device)]
+        e = torch.stack([glp_energy(glp, scaler.standardize(rsub + path[k]),
+                                    args.t_energy, args.opt_n_rep).mean() for k in idx]).mean()
+        loss = seg + args.lam * e
+        loss.backward()
+        opt.step()
+        if it % max(1, args.opt_steps // 5) == 0:
+            print(f"    it {it:4d}  length^2 {float(seg):10.3f}  mean E {float(e):.4f}")
+    density = torch.cat([ends0, free.detach(), ends1], 0).cpu().numpy()
+
+    # ---- score ------------------------------------------------------------------------
+    print(f"\n[eval] {len(eval_seqs)} proteins x {args.n_way} waypoints x 3 arms")
+    out = {}
+    for name, path in [("line", line), ("curve", curve), ("density", density)]:
+        E_bc, E_glp, pos, traj = [], [], [], []
+        for w in path:
+            b = behaviour(w)
+            E_bc.append(min(bhattacharyya(b, q) for q in My_sq))
+            pos.append(my_position(b))
+            traj.append(b)
+            with torch.no_grad():
+                z = scaler.standardize(REF + torch.tensor(w, dtype=torch.float32, device=device))
+                E_glp.append(float(glp_energy(glp, z, args.t_energy, 16).mean()))
+        E_bc, pos = np.array(E_bc), np.array(pos)
+        endpoint_miss = float(np.linalg.norm(path[-1] - m * base_dir))
+        out[name] = dict(E_bc=E_bc, E_glp=np.array(E_glp), pos=pos,
+                         traj=np.stack(traj), path=path)
+        print(f"  {name:8s} cumE_behaviour {E_bc.sum():8.4f}   meanE_glp {np.mean(E_glp):.4f}   "
+              f"len {arc_length(path):8.3f}   traversal {pos.max()-pos.min():.3f}   "
+              f"endpoint miss {endpoint_miss:.2e}")
+
+    print("\n[read] all three arms connect the SAME two offsets, so arc length and")
+    print("  cumulative behaviour energy are comparable. Lower cumE_behaviour is better")
+    print("  and no arm optimises it. 'traversal' must be well above 0 for any of this")
+    print("  to mean anything; 'endpoint miss' must be ~0 for all three.")
     if args.out:
-        np.savez(args.out, bin_vals=np.array(bin_vals), C_act=C_act, C_beh=C_beh,
-                 My=My, **{f"{k}_{m}": v[m] for k, v in out.items()
-                           for m in ("E_bc", "E_glp", "traj", "path")})
+        np.savez(args.out, calibration=cal, span=span, traversed=True, m=m,
+                 bin_vals=np.array(bin_vals), C_act=C_act, C_beh=C_beh, My=My,
+                 **{f"{k}_{q}": v[q] for k, v in out.items()
+                    for q in ("E_bc", "E_glp", "pos", "traj", "path")})
         print(f"[saved] {args.out}")
 
 
