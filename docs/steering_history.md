@@ -2944,3 +2944,56 @@ Two hypotheses tested and NOT supported, recorded so they are not re-run:
   `E[prop]` gain and argmax gain are uncorrelated to slightly ANTI-correlated (r=-0.267 /
   -0.067 / -0.150; Spearman -0.42 on gravy). Whatever the argmax column is picking up in
   the level set arm is not the continuous property change, and it remains unexplained.
+
+## §33 The activation/behaviour isometry holds in proteins, and the chord is a worse proxy here than in their task (2026-10-18)
+
+Job 47494852, `scripts/adhoc_manifold_pullback.py --stage isometry`, 8M host, three
+properties, 8 property-quantile bins x 25 UniRef50 proteins per bin.
+
+Wurgaft et al. (arXiv:2605.05115) fit an activation manifold through per-concept centroids
+and a behaviour manifold through the matching output distributions, and show the two are
+approximately isometric BEFORE any intervention. That is the precondition for manifold and
+pullback steering. Translated here: their concept centroid is our property-quantile
+centroid, and behaviour space is the head's output distribution over the 20 amino acids
+averaged over positions. Note the diff-of-means vector every Exp B run uses IS
+`c_high - c_low`, the chord between two points of this curve.
+
+**It holds, on all three properties.** On-manifold activation distance vs behaviour
+manifold distance: r = 0.986 (gravy), 0.997 (charge), 0.997 (instability), against their
+weekdays reference of 0.99.
+
+**And the number is not the monotone-ordering artifact it looks like.** With 8 ordered
+bins both arc lengths are monotone in |i-j| almost by construction. Control, with no
+spline anywhere -- raw Euclidean distance between activation centroids vs Hellinger
+distance between behaviour centroids, then the bin-gap trend regressed out of both:
+r = +0.803 / +0.706 / +0.717, all p < 0.001.
+
+**The informative column is the chord's.** Straight-line activation distance tracks the
+behaviour manifold at r = 0.796 / 0.552 / 0.628, where their weekdays chord reaches 0.89.
+So the property-ordered activation curve in ESM-2 is MORE curved relative to behaviour
+than their concept circles are. If the geometry effect exists anywhere it should exist
+here.
+
+**This does not contradict §32, it locates it.** §32 extrapolates a short step
+(|dh|/|h| ~ 0.25) from one protein; this measures distances between distant bins of the
+curve. The isometry says the path matters over long traversals, which is the hypothesis
+§32.1 item 4 raised and the alpha sweep failed to test (see below).
+
+**The alpha sweep (47494247) is void as a test of that hypothesis.** Design error: the
+predictor step is `alpha/n_steps` with n_steps fixed at 40, so raising alpha enlarges the
+predictor while leaving the corrector (eta=0.05) alone. Measured consequence: the
+geodesic's deviation from the chord SHRINKS monotonically with alpha (dist 97% -> 100%,
+Spearman rho = -1.00 on BOTH hosts) -- the arm straightens out exactly when it was
+supposed to bend more. Rerun with the predictor step held fixed and n_steps scaled with
+alpha. Two things do survive from it: at 8M alpha=2 the chord's own decoded effect
+REVERSES (-0.776 SD), a saturation regime that is unusable regardless; and at 650M alpha=2
+the chord moves the decoded property +7.6 SD, so that cell has ample readout resolution
+and the geodesic still does not separate, which is the strongest single point against the
+distance explanation.
+
+**Next, now that the precondition is met:** traverse the whole curve (bin 0 -> bin 7),
+chord vs fitted manifold vs GLP density geodesic, scoring each path by the cumulative
+Bhattacharyya distance of its induced behaviour trajectory to M_y (their Eq. 3). Their
+M_h needs the conceptual ordering to fit its spline, which their SS8 names as the method's
+main limitation; the GLP arm needs none, so agreement between the GLP path and the fitted
+path is the link between the prior and behaviour space, measured rather than assumed.
