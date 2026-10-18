@@ -95,6 +95,14 @@ def main() -> None:
     ap.add_argument("--n-repeats", type=int, default=8)
     ap.add_argument("--beta", type=float, default=0.05,
                     help="metric floor; caps how expensive the emptiest region can be")
+    ap.add_argument("--knn-referee", type=int, default=0, metavar="K",
+                    help="NEUTRAL REFEREE. Both arms are scored by the GLP above, which "
+                         "the GLP arm also optimised -- so it wins partly by construction, "
+                         "and all the GLP-vs-Gaussian comparison establishes on its own is "
+                         "that the two DISAGREE about whether the chord is on-manifold. "
+                         "This scores every waypoint by its mean distance to its K nearest "
+                         "neighbours among real held-out activations instead: no model, no "
+                         "fit, no stake in the answer. Use K~10.")
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
 
@@ -168,6 +176,32 @@ def main() -> None:
             lengths.append((
                 float((p_str[1:] - p_str[:-1]).norm(dim=-1).sum()),
                 float((p_geo[1:] - p_geo[:-1]).norm(dim=-1).sum())))
+
+    if args.knn_referee:
+        # A model-free bank of real activations to measure "is this point where real
+        # activations are?" without asking either density model.
+        bank = torch.cat([scaler.standardize(torch.as_tensor(
+            extractor.extract_single(s_), dtype=torch.float32, device=device))
+            for s_ in (lo + hi)[:60]], dim=0)
+        print(f"\n[referee] k-NN bank: {bank.shape[0]} real held-out activations, "
+              f"K={args.knn_referee}")
+
+        def knn(path):
+            d = torch.cdist(path, bank)                       # (K+2, N)
+            return d.topk(args.knn_referee, largest=False).values.mean(-1).cpu()
+
+        with torch.no_grad():
+            ks = torch.stack([knn(torch.cat([A[i].unsqueeze(0),
+                                             A[i] + ts * (B[i] - A[i]),
+                                             B[i].unsqueeze(0)], 0))
+                              for i in range(args.n_pairs)]).numpy()
+        kend = 0.5 * (ks[:, 0] + ks[:, -1])
+        print(f"[referee] straight line, mean distance to the {args.knn_referee} nearest "
+              f"real activations:")
+        print(f"[referee]   endpoints {kend.mean():.4f} -> interior "
+              f"{ks[:,1:-1].mean():.4f}  (bulge {ks[:,1:-1].mean()-kend.mean():+.4f})")
+        print("[referee] A positive bulge here is model-free evidence that the chord does")
+        print("          leave the data, which is what the GLP claims and the Gaussian denies.")
 
     S = torch.stack(straight_prof).numpy()      # (pairs, K+2)
     G = torch.stack(geo_prof).numpy()
