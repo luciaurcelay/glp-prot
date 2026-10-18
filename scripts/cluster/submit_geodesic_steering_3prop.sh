@@ -33,11 +33,23 @@ TRAINED="${GLP_TRAINED_RUN:-$GLP_RUNS_ROOT/uniref50_500m_4096_d24}"
 R="$GLP_RUNS_ROOT/steering_crg"
 NSEQ="${GLP_NSEQ:-40}"
 
+OUT_TAG="${GLP_OUT_TAG:-}"          # "" = 8M (the canonical run); "_650m" for the 650M host
+
 declare -A CONTRAST=(
-  [gravy]="$R/steering_diffmean_hydro_bidir_n40/gravy_contrast.json"
-  [charge]="$R/steering_diffmean_charge/charge_contrast.json"
-  [instability]="$R/steering_diffmean_instability/instability_contrast.json"
+  [gravy]="${GLP_CONTRAST_GRAVY:-$R/steering_diffmean_hydro_bidir_n40/gravy_contrast.json}"
+  [charge]="${GLP_CONTRAST_CHARGE:-$R/steering_diffmean_charge/charge_contrast.json}"
+  [instability]="${GLP_CONTRAST_INSTABILITY:-$R/steering_diffmean_instability/instability_contrast.json}"
 )
+
+# The 650M host (same experiment, ESM-2-650M layer 18). The contrasts were built in
+# Aug 2026 for the decoded 650M steering runs and live under the steering-clone config's
+# output_dir; the checkpoint is crg562661's, group-readable, per that config's header.
+#   GLP_STEER_CONFIG=configs/esm650m_100m_4096_d24_steer.yaml \
+#   GLP_TRAINED_RUN=$GLP_RUNS_ROOT/esm650m_100m_4096_d24 GLP_OUT_TAG=_650m \
+#   GLP_CONTRAST_GRAVY=$GLP_RUNS_ROOT/esm650m_100m_4096_d24_steer/steering_diffmean_hydro_650m_hydro_up_n40/gravy_contrast.json \
+#   GLP_CONTRAST_CHARGE=$GLP_RUNS_ROOT/esm650m_100m_4096_d24_steer/steering_diffmean_charge_650m_charge_bidir_n40/charge_contrast.json \
+#   GLP_CONTRAST_INSTABILITY=$GLP_RUNS_ROOT/esm650m_100m_4096_d24_steer/steering_diffmean_instability_650m_instability_bidir_n40/instability_contrast.json \
+#   sbatch scripts/cluster/submit_geodesic_steering_3prop.sh
 
 for prop in ${GLP_PROPS:-gravy charge instability}; do
   c="${CONTRAST[$prop]}"
@@ -50,6 +62,6 @@ for prop in ${GLP_PROPS:-gravy charge instability}; do
       --ckpt "$TRAINED/checkpoints/glp_final.pt" \
       --scaler "$TRAINED/checkpoints/rep_statistics.pt" \
       --property "$prop" --mode "$mode" --n-seqs "$NSEQ" \
-      --out "$GLP_RUNS_ROOT/geosteer_${prop}_${mode}.npz" "$@"
+      --out "$GLP_RUNS_ROOT/geosteer_${prop}_${mode}${OUT_TAG}.npz" "$@"
   done
 done
