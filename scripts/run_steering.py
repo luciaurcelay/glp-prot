@@ -175,6 +175,47 @@ def diffmean_clamp(v: torch.Tensor, x: torch.Tensor, alpha: float) -> torch.Tens
     return x_new * (orig_norm / new_norm)
 
 
+def glp_flow_energy(model, z: torch.Tensor, t_fix: float = 0.1, n_rep: int = 8) -> torch.Tensor:
+    """Monte-Carlo flow-matching loss at a fixed time, used as the energy E(h) whose
+    gradient the geodesic arm descends. Same estimator as
+    `scripts/adhoc_geodesic_steering.py`, so the two measurements are comparable."""
+    t = torch.full((z.shape[0],), t_fix, device=z.device)
+    tot = 0.0
+    for _ in range(n_rep):
+        eps = torch.randn_like(z)
+        tb = t.unsqueeze(-1)
+        tot = tot + ((model((1 - tb) * z + tb * eps, t) - (eps - z)) ** 2).mean(-1)
+    return tot / n_rep
+
+
+def diffmean_geodesic(v: torch.Tensor, x: torch.Tensor, alpha: float, *, model,
+                      scaler: Scaler, n_steps: int = 10, eta: float = 0.05,
+                      t_energy: float = 0.1, n_rep: int = 8) -> torch.Tensor:
+    """Geodesic counterpart of `diffmean_clamp`: reach the same destination along a path
+    that stays in high density, instead of jumping there in a straight line.
+
+    `n_steps` predictor steps of `alpha/n_steps * v`, each followed by one corrector step
+    down grad E in STANDARDIZED space (the space the GLP is trained in), then the same
+    norm restoration `diffmean_clamp` applies, so the two arms are matched on ||h||.
+
+    alpha=0 is an exact identity only if n_steps=0; with alpha=0 the predictor contributes
+    nothing but the corrector still moves h toward higher density, which is deliberate:
+    that is the geodesic arm's own alpha=0 drift, and it must be differenced out the same
+    way the correction's is (Appendix, steering_attributable).
+    """
+    orig_norm = x.norm(dim=-1, keepdim=True)
+    step = alpha / max(n_steps, 1)
+    h = x
+    for _ in range(n_steps):
+        h = h + step * v.to(h.device)
+        z = scaler.standardize(h).detach().requires_grad_(True)
+        with torch.enable_grad():
+            g = torch.autograd.grad(glp_flow_energy(model, z, t_energy, n_rep).sum(), z)[0]
+        h = scaler.destandardize(z - eta * g).detach()
+    new_norm = h.norm(dim=-1, keepdim=True).clamp_min(1e-8)
+    return h * (orig_norm / new_norm)
+
+
 def select_zinc_finger_features(sae, processed: Path, layer: int, concept: str,
                                 top_n: int = 1, n_shards: Optional[int] = None,
                                 max_pos: int = 3000, neg_per_pos: float = 1.0,
@@ -1019,7 +1060,8 @@ def diffmean_peak_position(v: torch.Tensor, acts_raw: torch.Tensor, device: str)
 
 
 def make_steer_fn(method: str, alpha: float, sae=None, feat_idxs=None, v: Optional[torch.Tensor] = None,
-                  intervention: str = "clamp", b: float = 0.0):
+                  intervention: str = "clamp", b: float = 0.0, geo_model=None,
+                  geo_scaler=None, geo_steps: int = 10, geo_eta: float = 0.05):
     if method == "sae":
         if intervention == "scale_shift":
             # Villegas Garcia & Ansuini's own formula (arXiv:2502.09135 Eq. 7) — `alpha`
@@ -1035,6 +1077,9 @@ def make_steer_fn(method: str, alpha: float, sae=None, feat_idxs=None, v: Option
         if alpha == 0.0:
             return lambda a: a
         return lambda a: sae_clamp(sae, a, feat_idxs, alpha)
+    if method == "diffmean_geodesic":
+        return lambda a: diffmean_geodesic(v, a, alpha, model=geo_model, scaler=geo_scaler,
+                                           n_steps=geo_steps, eta=geo_eta)
     return lambda a: diffmean_clamp(v, a, alpha)
 
 
@@ -1860,13 +1905,26 @@ def main():
     ap.add_argument("--sde-steps", type=int, default=20)
 
     # --- on-manifold steering without a correction stage (Exp B) -------------------
-    ap.add_argument("--steer-mode", choices=["clamp", "guided"], default="clamp",
+    ap.add_argument("--steer-mode", choices=["clamp", "guided", "geodesic"], default="clamp",
                     help="clamp (default, every run so far): edit the activation off the "
                          "manifold, then glp_correct repairs it. guided: ONE guided reverse "
                          "integration in which the push enters at every Euler step, so "
                          "there is no edit to repair and no correction stage at all "
                          "(--guidance-scale replaces alpha; the clamp becomes the "
-                         "identity). The two are different operators, not a tuning knob.")
+                         "identity). geodesic: reach the clamp's destination along a "
+                         "path that descends grad E at every predictor step, so the edit "
+                         "never leaves the manifold in the first place; glp_correct still "
+                         "runs on top unless --no-correct, since the two repair different "
+                         "things. The three are different operators, not a tuning knob.")
+    ap.add_argument("--geodesic-steps", type=int, default=10,
+                    help="--steer-mode geodesic: predictor steps per round. Each costs one "
+                         "GLP forward+backward, so this is the arm's dominant cost; the "
+                         "single-pass study (adhoc_geodesic_steering.py) used 40.")
+    ap.add_argument("--geodesic-eta", type=float, default=0.05,
+                    help="--steer-mode geodesic: corrector step size in standardized space. "
+                         "NOT rescaled per host: at 650M the single-pass geodesic deviated "
+                         "from the chord by 0-1%% against 2-4%% at 8M, and whether that is "
+                         "the geometry or an under-dosed corrector is unresolved.")
     ap.add_argument("--guidance-scale", type=float, default=20.0,
                     help="--steer-mode guided only: push strength, as a fraction of the "
                          "state's norm per unit time. NOT in alpha's units (alpha is a "
@@ -2682,6 +2740,16 @@ def main():
                                 # as the on/off and sign switch, so the alpha=0 arm is
                                 # still the untouched control it is everywhere else.
                                 steer_fn = lambda x: x
+                            elif args.steer_mode == "geodesic":
+                                # same destination as the clamp, reached along a path that
+                                # stays in high density. alpha=0 is NOT identity here: the
+                                # corrector still runs, which is this arm's own drift and
+                                # is differenced out exactly like the correction's.
+                                steer_fn = make_steer_fn("diffmean_geodesic", sign * alpha,
+                                                         v=diffmean_vec, geo_model=model,
+                                                         geo_scaler=scaler,
+                                                         geo_steps=args.geodesic_steps,
+                                                         geo_eta=args.geodesic_eta)
                             else:
                                 # sign flips the diff-of-means vector for the down
                                 # direction; alpha=0 is identity either way.
