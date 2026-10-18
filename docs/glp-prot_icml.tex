@@ -254,6 +254,14 @@ first differenced against its own $\alpha{=}0$ generations, because the
 correction moves the property score even at zero steering
 (Appendix~\ref{app:steering}).
 
+Note what this edit assumes. Adding $\alpha v$ and renormalising interpolates along a
+chord, i.e.\ it treats activation space as flat. Wurgaft et al.~\cite{wurgaft2026manifold} formalise
+that assumption as one choice of Riemannian metric among several, and show in language and
+video models that chords cut through low-density regions while geodesics under a
+density-derived metric do not. Our correction is best read in those terms: not a geodesic,
+but a chord followed by a retraction back onto the manifold. We return to this in
+Section~\ref{sec:conclusions}.
+
 \section{Results}
 
 \subsection{Training: generation quality scales with compute}
@@ -556,6 +564,12 @@ intervention on masked positions only, one host for all steering experiments, on
 decoding family, and whole-sequence biochemical properties only --- structural
 concepts are out of scope here.
 
+\textbf{We steer under a flat geometry.} Every edit reported here is a chord plus a
+retraction (Section~\ref{sec:method-steering}). We do not compare against a geodesic under
+a density-derived metric \cite{wurgaft2026manifold}, so we cannot say how much of the
+correction's work --- or of its compositional drift --- is an artifact of starting from a
+straight-line path.
+
 \textbf{Naturalness has no safe metric.} pLDDT and pseudo-perplexity score known
 non-proteins above our own clean output, and pTM's verdict changes with the
 property steered. A calibrated composition gate, not any model-based metric, is
@@ -588,7 +602,20 @@ amino acids, the correction that produced them is gone. Fixing that needs a host
 whose output stays continuous throughout (structural or latent diffusion), or an
 edit constrained inside the sampler so the result is on-manifold by construction.
 
-The thread connecting the three is that reading and acting are different
+\textbf{The density is a geometry, and we have not used it as one.} Our edits assume a
+flat activation space: we add a vector and retract. Wurgaft et al.~\cite{wurgaft2026manifold} recast
+steering as a choice of Riemannian metric rather than of direction, and show that
+geodesics under a density metric $G_E(h) = (\alpha e^{-E(h)} + \beta)^{-1}I$, with $E(h)
+\propto -\log p(h)$, produce smooth behavioural transitions where chords produce abrupt
+ones. They obtain the manifold by fitting splines through concept centroids, supervised by
+a known conceptual ordering, and name an unsupervised protocol as the main limitation of
+their method. A GLP is exactly the missing ingredient: it supplies $E(h)$ directly, with
+no centroids, no ordering and no surface fit, which makes the density geometry available
+for concepts that have no natural coordinate to spline along. We regard this, rather than
+better post-hoc ranking, as the most promising use of the prior we have trained, and it is
+the one our results point at rather than demonstrate.
+
+The thread connecting the rest is that reading and acting are different
 operations on the same object, and the GLP is currently much better at the first.
 Its units detect concepts sharply while writing them diffusely; its density ranks
 finished samples as well as a covariance does but can, unlike one, be sampled
