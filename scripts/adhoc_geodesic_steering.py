@@ -146,6 +146,20 @@ class _HeadForward:
             sys.exit(1)
         print("[head] OK\n")
 
+    def argmax_true_prop(self, h, tok_ids, prop_key):
+        """ADVERSARIAL CHECK. Read the argmax sequence and score it with the real scorer.
+
+        `prop` is an expectation under the model's marginals, optimised through a
+        differentiable network -- which is also how an adversarial example is made. If
+        the expectation rises while the property of the sequence the model would actually
+        write does not, the gain is in the readout and not in the protein.
+        """
+        import glp_plm.eval.steering_properties as sp
+        with torch.no_grad():
+            lg = self.logits_from(h, tok_ids)[0, 1:-1, :][:, self.aa_ids]
+        seq = "".join(AA20[i] for i in lg.argmax(-1).tolist())
+        return float(sp.get_property(prop_key).score(seq)), seq
+
     def prop(self, h, tok_ids):
         """Expected property under p(aa) over real residues. Differentiable.
 
@@ -269,10 +283,12 @@ def main() -> None:
         with torch.no_grad():
             def report(hh):
                 z = scaler.standardize(hh)
+                true_p, _ = head.argmax_true_prop(put(hh), tok, args.property)
                 return (float(glp_energy(glp, z, args.t_energy, 16).mean()),
                         float(head.prop(put(hh), tok)),
                         float(((hh - h0) @ vhat).mean()),
-                        float((hh - h0).norm() / h0.norm()))
+                        float((hh - h0).norm() / h0.norm()),
+                        true_p)
             rows.append((report(h0), report(hc), report(hg)))
         print(f"  [{si+1}/{len(seqs)}] start {head.label} {g0:+.3f}", flush=True)
 
@@ -280,10 +296,12 @@ def main() -> None:
     names = ["start (real)", "chord  h+av", f"curved ({args.mode})"]
     print(f"\n[prop] {args.property}  readout {head.label}"
           f"{'' if head.exact else '   (MEAN-FIELD APPROXIMATION)'}")
-    print(f"\n{'arm':>22} {'GLP energy':>11} {head.label:>14} {'proj on v':>10} {'moved':>7}")
+    print(f"\n{'arm':>22} {'GLP energy':>11} {head.label:>14} {'proj on v':>10} "
+          f"{'moved':>7} {'TRUE(argmax)':>13}")
     for i, n in enumerate(names):
         print(f"{n:>22} {A[:,i,0].mean():>11.4f} {A[:,i,1].mean():>14.3f} "
-              f"{A[:,i,2].mean():>10.3f} {A[:,i,3].mean():>7.3f}")
+              f"{A[:,i,2].mean():>10.3f} {A[:,i,3].mean():>7.3f} "
+              f"{A[:,i,4].mean():>13.3f}")
     d_g = A[:, 1, 1] - A[:, 0, 1]
     d_c = A[:, 2, 1] - A[:, 0, 1]
     print(f"\n[effect]  chord dprop {d_g.mean():+.4f}   curved {d_c.mean():+.4f}"
@@ -294,6 +312,12 @@ def main() -> None:
     per_c = (A[:,2,0]-A[:,0,0]) / np.maximum(np.abs(d_c), 1e-6)
     print(f"[MATCHED] off-manifold cost per unit of d(property): chord {per_g.mean():.4f}  "
           f"curved {per_c.mean():.4f}")
+    t_g = A[:, 1, 4] - A[:, 0, 4]
+    t_c = A[:, 2, 4] - A[:, 0, 4]
+    print(f"[ADVERSARIAL CHECK] change in the TRUE property of the argmax sequence: "
+          f"chord {t_g.mean():+.4f}  curved {t_c.mean():+.4f}")
+    print("   If the expected effect above rises while this does not, the optimiser moved")
+    print("   the readout and not the protein, and the arm is an adversarial example.")
     print("\n[note] the effect here is the EXPECTED property under p(aa) from one forward")
     print("       pass -- no sampling, no Gibbs loop, so it is not comparable to the")
     print("       decoded-sequence numbers elsewhere in this project.")
