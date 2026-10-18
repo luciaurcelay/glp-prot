@@ -2997,3 +2997,42 @@ Bhattacharyya distance of its induced behaviour trajectory to M_y (their Eq. 3).
 M_h needs the conceptual ordering to fit its spline, which their SS8 names as the method's
 main limitation; the GLP arm needs none, so agreement between the GLP path and the fitted
 path is the link between the prior and behaviour space, measured rather than assumed.
+
+## §34 The three-geometry traversal is void: the intervention never traverses behaviour space (2026-10-18)
+
+Job 47496171, `--stage steering`, 8M, three properties, 8 bins, 50 waypoints, 24 eval
+proteins, three arms (chord / fitted manifold / GLP density geodesic).
+
+Headline as printed: the three arms tie. Cumulative behaviour energy (their Eq. 3)
+0.059/0.055/0.059 on gravy, 0.090/0.082/0.090 on charge, 0.137/0.126/0.137 on
+instability -- the fitted manifold is 7-8% better and takes a 3x longer route, against
+their weekdays gap of 2.8x. The GLP arm equals the chord to three decimals with a path
+0.1% shorter, i.e. it does not bend, the same as SS32.
+
+**Do not report that as a result. The comparison is void.** None of the three arms moves
+the output enough for the metric to discriminate:
+- the chord's worst single waypoint sits 3% / 7% / 14% of the endpoint separation away
+  from M_y, so it never leaves the behaviour manifold and there is nothing to fix;
+- projecting each waypoint onto M_y, the 50 waypoints cover 2.0% of the manifold on
+  gravy and charge. There is no traversal at all.
+(A third statistic, the Bhattacharyya ratio from the final behaviour to each endpoint
+centroid, reads ~50%, which contradicts the above. BC is not a metric -- no triangle
+inequality -- so that ratio is not a fraction of a path and should not be quoted. The two
+statistics that agree are the two above.)
+
+**Cause, and it is a design error.** They REPLACE the activation with the target centroid,
+so the behaviour lands on the target by construction. We ADD an offset, because replacing
+destroys the protein (its activation carries its sequence). Adding is still right, but the
+magnitude then has to be CALIBRATED and was not: the full centroid-to-centroid offset was
+assumed to produce the full traversal and it does not.
+
+This is the second void experiment today with the same shape. The alpha sweep (SS33) failed
+because raising alpha silently weakened the corrector; this one because the intervention
+does not move the dependent variable. **Rule going forward: before comparing conditions,
+verify the manipulation moves the readout.**
+
+**Fix:** calibrate a multiplier m on the offset so the chord arm actually reaches the far
+end of M_y, then rerun the three arms at that scale. If no reasonable m produces a
+traversal, that is itself the result, and it would explain SS32 and SS19.3 together: a
+single additive activation edit of any defensible size does not move ESM's output
+distribution along the property's behaviour manifold.

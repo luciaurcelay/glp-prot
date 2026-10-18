@@ -131,6 +131,11 @@ def main() -> None:
     ap.add_argument("--n-pca", type=int, default=64, help="their subspace dimension")
     ap.add_argument("--n-way", type=int, default=50, help="waypoints per path")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--n-ref", type=int, default=8, help="proteins per end bin for the corrector")
+    ap.add_argument("--n-eval-per-bin", type=int, default=3)
+    ap.add_argument("--eta", type=float, default=0.05)
+    ap.add_argument("--t-energy", type=float, default=0.1)
+    ap.add_argument("--n-rep", type=int, default=8)
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
@@ -158,6 +163,12 @@ def main() -> None:
         bin_vals.append(float(np.mean([vals[i] for i in idx])))
     print(f"[bins] mean {args.property} per bin: "
           + " ".join(f"{v:+.3f}" for v in bin_vals))
+
+    scaler = Scaler.load(args.scaler).to(device)
+    glp = GLPDenoiser(cfg.model).to(device).eval()
+    glp.load_state_dict(torch.load(args.ckpt, map_location=device))
+    for q in glp.parameters():
+        q.requires_grad_(False)
 
     head = _HeadForward(cfg.data.model_name, cfg.data.layer, device, args.property)
     head.validate(seqs_by_bin[0][0])
@@ -209,7 +220,87 @@ def main() -> None:
             print(f"\n[saved] {args.out}")
         return
 
-    raise SystemExit("--stage steering: not implemented yet (needs the isometry result first)")
+    # =================================================================== steering
+    # Their SS3.2: traverse the curve from the first bin to the last by three different
+    # geometries and score the behaviour each one induces.
+    #
+    # How a waypoint is APPLIED. They replace the activation outright, which works because
+    # their endpoints are centroids of one prompt template. A protein's activation carries
+    # its own sequence, so replacing it destroys the protein. We apply the waypoint as an
+    # OFFSET instead, h_i -> h_i + (w - c_0) at every residue. That is not a weaker
+    # analogue: at t=1 the offset is exactly c_last - c_first, i.e. the diff-of-means
+    # vector every Exp B run already uses, so the chord arm IS our canonical steering and
+    # the other two arms are alternative routes to the same destination.
+    c0, c1 = C_act[0], C_act[-1]
+
+    # ---- arm 1: chord, the operator we report -----------------------------------------
+    ts = np.linspace(0, 1, args.n_way)
+    chord = np.stack([c0 + t * (c1 - c0) for t in ts])
+
+    # ---- arm 2: the fitted manifold, which needs the property ordering ----------------
+    manifold = fit_curve(C_act_p, args.n_way) @ P + mu        # back to activation space
+
+    # ---- arm 3: the GLP density geodesic, which needs nothing -------------------------
+    # Predictor-corrector on the OFFSET, with the corrector gradient taken on real
+    # per-residue activations shifted by that offset: the GLP was trained on residues, and
+    # a position-averaged centroid is not a sample from the distribution it learned.
+    ref = []
+    for seqs in seqs_by_bin[:1] + seqs_by_bin[-1:]:
+        for s_ in seqs[:args.n_ref]:
+            with torch.no_grad():
+                ref.append(head.hidden(head.tokens(s_))[0, 1:-1, :])
+    REF = torch.cat(ref, 0)                                    # (sum L, d)
+    print(f"[glp arm] corrector gradient on {REF.shape[0]} real residues")
+
+    step = torch.tensor((c1 - c0) / (args.n_way - 1), dtype=torch.float32, device=device)
+    delta = torch.zeros_like(step)
+    glp_path = [c0.copy()]
+    for _ in range(args.n_way - 1):
+        delta = delta + step                                   # predictor
+        d = delta.detach().requires_grad_(True)
+        z = scaler.standardize(REF + d)
+        g = torch.autograd.grad(glp_energy(glp, z, args.t_energy, args.n_rep).mean(), d)[0]
+        delta = (d - args.eta * g).detach()                    # corrector
+        glp_path.append(c0 + delta.float().cpu().numpy())
+    glp_path = np.stack(glp_path)
+
+    # ---- score each arm ----------------------------------------------------------------
+    eval_seqs = [s_ for seqs in seqs_by_bin for s_ in seqs[:args.n_eval_per_bin]]
+    print(f"[eval] {len(eval_seqs)} proteins x {args.n_way} waypoints x 3 arms")
+    My_sq = My ** 2                                            # back to the simplex
+    out = {}
+    for name, path in [("chord", chord), ("manifold", manifold), ("glp", glp_path)]:
+        E_bc, E_glp, traj = [], [], []
+        for wi, w in enumerate(path):
+            off = torch.tensor(w - c0, dtype=torch.float32, device=device)
+            ps = []
+            for s_ in eval_seqs:
+                tok = head.tokens(s_)
+                with torch.no_grad():
+                    H = head.hidden(tok)
+                    H[0, 1:-1, :] = H[0, 1:-1, :] + off
+                    lg = head.logits_from(H, tok)[0, 1:-1, :][:, head.aa_ids]
+                    ps.append(torch.softmax(lg, -1).mean(0).float().cpu().numpy())
+            p_mean = np.mean(ps, axis=0)
+            E_bc.append(min(bhattacharyya(p_mean, q) for q in My_sq))
+            traj.append(p_mean)
+            with torch.no_grad():
+                z = scaler.standardize(REF + off)
+                E_glp.append(float(glp_energy(glp, z, args.t_energy, 16).mean()))
+        out[name] = dict(E_bc=np.array(E_bc), E_glp=np.array(E_glp),
+                         traj=np.stack(traj), path=path)
+        print(f"  {name:9s} cumulative behaviour energy {np.sum(E_bc):8.3f}   "
+              f"mean GLP energy {np.mean(E_glp):.4f}   path length {arc_length(path):8.3f}")
+
+    print("\n[read] cumulative behaviour energy is their Eq. 3: how far the induced output")
+    print("  trajectory strays from what the model emits naturally. Lower is better, and")
+    print("  it is the only column none of the three arms optimises. The GLP arm is the")
+    print("  unsupervised one: no spline, no centroid ordering.")
+    if args.out:
+        np.savez(args.out, bin_vals=np.array(bin_vals), C_act=C_act, C_beh=C_beh,
+                 My=My, **{f"{k}_{m}": v[m] for k, v in out.items()
+                           for m in ("E_bc", "E_glp", "traj", "path")})
+        print(f"[saved] {args.out}")
 
 
 if __name__ == "__main__":
