@@ -54,15 +54,42 @@ from glp_plm.diffusion.scaler import Scaler  # noqa: E402
 from glp_plm.model.glp import GLPDenoiser  # noqa: E402
 
 AA20 = list("ACDEFGHIKLMNPQRSTVWY")
-KD = {"A": 1.8, "R": -4.5, "N": -3.5, "D": -3.5, "C": 2.5, "Q": -3.5, "E": -3.5,
-      "G": -0.4, "H": -3.2, "I": 4.5, "L": 3.8, "K": -3.9, "M": 1.9, "F": 2.8,
-      "P": -1.6, "S": -0.8, "T": -0.7, "W": -0.9, "Y": -1.3, "V": 4.2}
+
+
+def property_readout(key, device):
+    """(weights, is_exact, label) for the behaviour-space readout of each property.
+
+    Tables come from glp_plm.eval.steering_properties, which is the single place that
+    defines what each property IS -- a second copy here is exactly the drift CLAUDE.md
+    warns about.
+
+    GRAVY and charge are per-residue means, so E[property] = sum_a p(a)*w(a) is EXACT
+    under the model's own marginals. The instability index is a sum over DIPEPTIDES and
+    does not decompose that way; a masked LM gives per-position marginals, not the joint
+    over adjacent pairs, so the best available readout is mean-field,
+    sum_{a,b} p_i(a) p_{i+1}(b) D[a][b], which assumes adjacent positions are
+    independent. They are not. That arm is an approximation and is labelled as one
+    everywhere it is reported.
+    """
+    import glp_plm.eval.steering_properties as sp
+    if key == "gravy":
+        t = sp._kd_table()
+        return torch.tensor([t[a] for a in AA20], device=device), True, "E[GRAVY]"
+    if key == "charge":
+        t = sp._charge_table()
+        return torch.tensor([t[a] for a in AA20], device=device), True, "E[charge/res]"
+    if key == "instability":
+        from Bio.SeqUtils import ProtParamData
+        D = ProtParamData.DIWV
+        M = torch.tensor([[D[a][b] for b in AA20] for a in AA20], device=device)
+        return M, False, "E[instability]~"
+    raise ValueError(key)
 
 
 class _HeadForward:
     """Differentiable continuation of ESM-2 from hidden_states[layer] to AA logits."""
 
-    def __init__(self, model_name, layer, device):
+    def __init__(self, model_name, layer, device, prop_key):
         from transformers import AutoTokenizer, EsmForMaskedLM
         self.tok = AutoTokenizer.from_pretrained(model_name)
         self.m = EsmForMaskedLM.from_pretrained(model_name).to(device).eval()
@@ -71,7 +98,8 @@ class _HeadForward:
         self.layer, self.device = layer, device
         self.aa_ids = torch.tensor([self.tok.convert_tokens_to_ids(a) for a in AA20],
                                    device=device)
-        self.kd = torch.tensor([KD[a] for a in AA20], device=device, dtype=torch.float32)
+        self.w, self.exact, self.label = property_readout(prop_key, device)
+        self.w = self.w.float()
 
     def tokens(self, seq):
         ids = ([self.tok.cls_token_id]
@@ -86,12 +114,21 @@ class _HeadForward:
         return out.hidden_states[self.layer]                      # (1, L+2, d)
 
     def logits_from(self, h, tok_ids):
-        """Continue the encoder from hidden_states[layer]; differentiable wrt h."""
-        mask = torch.ones_like(tok_ids)
-        ext = self.m.esm.get_extended_attention_mask(mask, tok_ids.shape)
+        """Continue the encoder from hidden_states[layer]; differentiable wrt h.
+
+        Three things this transformers version requires and an earlier revision of this
+        function got wrong (it crashed inside validate(), which is where it was meant to):
+        rotary cos/sin must be built once and handed to every layer, an EsmLayer returns
+        the tensor and not a tuple, and attention_mask is None because we run one
+        unpadded sequence at a time -- a wrong mask would silently change the logits
+        rather than raise.
+        """
         x = h
+        pos_ids = torch.arange(tok_ids.shape[1], device=h.device).unsqueeze(0)
+        rot = getattr(self.m.esm, "rotary_embeddings", None)
+        pe = rot(x, pos_ids) if rot is not None else None
         for blk in self.m.esm.encoder.layer[self.layer:]:
-            x = blk(x, attention_mask=ext)[0]
+            x = blk(x, attention_mask=None, position_embeddings=pe)
         if self.m.esm.encoder.emb_layer_norm_after is not None:
             x = self.m.esm.encoder.emb_layer_norm_after(x)
         return self.m.lm_head(x)
@@ -109,11 +146,18 @@ class _HeadForward:
             sys.exit(1)
         print("[head] OK\n")
 
-    def gravy(self, h, tok_ids):
-        """Expected hydropathy under p(aa), averaged over real residues. Differentiable."""
+    def prop(self, h, tok_ids):
+        """Expected property under p(aa) over real residues. Differentiable.
+
+        Linear properties: sum_a p(a)*w(a), exact. Instability: mean-field over adjacent
+        pairs, (10/L) * sum_i p_i^T D p_{i+1}, an approximation (see property_readout).
+        """
         lg = self.logits_from(h, tok_ids)[0, 1:-1, :]             # drop cls/eos
-        p = torch.softmax(lg[:, self.aa_ids], dim=-1)
-        return (p * self.kd).sum(-1).mean()
+        p = torch.softmax(lg[:, self.aa_ids], dim=-1)             # (L, 20)
+        if self.exact:
+            return (p * self.w).sum(-1).mean()
+        pair = torch.einsum("ia,ab,ib->i", p[:-1], self.w, p[1:])
+        return 10.0 * pair.sum() / p.shape[0]
 
 
 def glp_energy(model, z, t_fix, n_rep):
@@ -134,7 +178,12 @@ def main() -> None:
     ap.add_argument("--scaler", default=None)
     ap.add_argument("--contrast", required=True)
     ap.add_argument("--mode", default="geodesic", choices=["geodesic", "levelset"])
-    ap.add_argument("--n-seqs", type=int, default=12)
+    ap.add_argument("--property", default="gravy",
+                    choices=["gravy", "charge", "instability"],
+                    help="instability's behaviour-space readout is MEAN-FIELD over "
+                         "adjacent pairs, not exact; see property_readout.")
+    ap.add_argument("--n-seqs", type=int, default=40,
+                    help="held-out starts; 40 is the full set the canonical runs use")
     ap.add_argument("--alpha", type=float, default=0.257,
                     help="chord strength in units of ||h||, the canonical operating point")
     ap.add_argument("--n-steps", type=int, default=40, help="[geodesic] predictor steps")
@@ -169,7 +218,7 @@ def main() -> None:
     vhat = v / v.norm()
     seqs = [h["sequence"] for h in gd["heldout"][:args.n_seqs]]   # low-GRAVY starts
 
-    head = _HeadForward(cfg.data.model_name, cfg.data.layer, device)
+    head = _HeadForward(cfg.data.model_name, cfg.data.layer, device, args.property)
     head.validate(seqs[0])
 
     E = lambda z: glp_energy(glp, z, args.t_energy, args.n_repeats)   # noqa: E731
@@ -178,7 +227,7 @@ def main() -> None:
         tok = head.tokens(seq)
         H = head.hidden(tok)                                       # (1, L+2, d)
         h0 = H[0, 1:-1, :].clone()                                 # real residues
-        g0 = float(head.gravy(H, tok))
+        g0 = float(head.prop(H, tok))
         alpha_raw = args.alpha * h0.norm(dim=-1).mean() / v.norm()
 
         def put(hh):
@@ -204,13 +253,13 @@ def main() -> None:
         else:
             # level set: reach the chord's OWN achieved gravy, as typically as possible
             with torch.no_grad():
-                target = float(head.gravy(put(hc), tok))
+                target = float(head.prop(put(hc), tok))
             hg = h0.clone().requires_grad_(True)
             opt = torch.optim.Adam([hg], lr=args.ls_lr)
             for _ in range(args.ls_steps):
                 opt.zero_grad()
                 z = scaler.standardize(hg)
-                dev = (head.gravy(put(hg), tok) - target).abs()
+                dev = (head.prop(put(hg), tok) - target).abs()
                 slack = torch.clamp(dev - args.tol, min=0.0)   # hinge: free inside the band
                 loss = E(z).mean() + args.lam * slack ** 2
                 loss.backward()
@@ -221,29 +270,31 @@ def main() -> None:
             def report(hh):
                 z = scaler.standardize(hh)
                 return (float(glp_energy(glp, z, args.t_energy, 16).mean()),
-                        float(head.gravy(put(hh), tok)),
+                        float(head.prop(put(hh), tok)),
                         float(((hh - h0) @ vhat).mean()),
                         float((hh - h0).norm() / h0.norm()))
             rows.append((report(h0), report(hc), report(hg)))
-        print(f"  [{si+1}/{len(seqs)}] start gravy {g0:+.3f}", flush=True)
+        print(f"  [{si+1}/{len(seqs)}] start {head.label} {g0:+.3f}", flush=True)
 
     A = np.array(rows)                                             # (n, 3, 4)
     names = ["start (real)", "chord  h+av", f"curved ({args.mode})"]
-    print(f"\n{'arm':>22} {'GLP energy':>11} {'E[gravy]':>9} {'proj on v':>10} {'moved':>7}")
+    print(f"\n[prop] {args.property}  readout {head.label}"
+          f"{'' if head.exact else '   (MEAN-FIELD APPROXIMATION)'}")
+    print(f"\n{'arm':>22} {'GLP energy':>11} {head.label:>14} {'proj on v':>10} {'moved':>7}")
     for i, n in enumerate(names):
-        print(f"{n:>22} {A[:,i,0].mean():>11.4f} {A[:,i,1].mean():>9.3f} "
+        print(f"{n:>22} {A[:,i,0].mean():>11.4f} {A[:,i,1].mean():>14.3f} "
               f"{A[:,i,2].mean():>10.3f} {A[:,i,3].mean():>7.3f}")
     d_g = A[:, 1, 1] - A[:, 0, 1]
     d_c = A[:, 2, 1] - A[:, 0, 1]
-    print(f"\n[effect]  chord dGRAVY {d_g.mean():+.4f}   curved {d_c.mean():+.4f}"
+    print(f"\n[effect]  chord dprop {d_g.mean():+.4f}   curved {d_c.mean():+.4f}"
           f"   (ratio {d_c.mean()/d_g.mean() if d_g.mean() else float('nan'):.2f})")
     print(f"[cost]    chord energy {A[:,1,0].mean()-A[:,0,0].mean():+.4f} over the real "
           f"start; curved {A[:,2,0].mean()-A[:,0,0].mean():+.4f}")
     per_g = (A[:,1,0]-A[:,0,0]) / np.maximum(np.abs(d_g), 1e-6)
     per_c = (A[:,2,0]-A[:,0,0]) / np.maximum(np.abs(d_c), 1e-6)
-    print(f"[MATCHED] off-manifold cost per unit of dGRAVY: chord {per_g.mean():.4f}  "
+    print(f"[MATCHED] off-manifold cost per unit of d(property): chord {per_g.mean():.4f}  "
           f"curved {per_c.mean():.4f}")
-    print("\n[note] dGRAVY here is the EXPECTED hydropathy under p(aa) from one forward")
+    print("\n[note] the effect here is the EXPECTED property under p(aa) from one forward")
     print("       pass -- no sampling, no Gibbs loop, so it is not comparable to the")
     print("       decoded-sequence numbers elsewhere in this project.")
 
