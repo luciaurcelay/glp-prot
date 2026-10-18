@@ -496,7 +496,9 @@ same ordering does not help, which is consistent with the account in
 Section~\ref{sec:steering-results} in which the decoder, not the prior, sets
 foldability. And selection is post hoc, so it can only choose among samples the
 decoder already produced. The prior's distinctive capability is that it can
-also be sampled from and corrected toward, which the next two roles test.
+also be sampled from and corrected toward, which the next two roles test. A
+comparison against a fitted Gaussian, the cheapest statistic that could replace
+the ranking, is in Appendix~\ref{app:mahalanobis}.
 
 \subsection{As a density corrector: the role that pays}
 \label{sec:steering-results}
@@ -882,6 +884,23 @@ on the complete evaluation set before camera-ready.
 
 \section{Steering appendices}
 \label{app:steering}
+
+\subsection{The selector against a Gaussian baseline}
+\label{app:mahalanobis}
+
+Section~\ref{sec:parity} reports the selector on its own terms. It can also be
+priced against the cheapest statistic that could replace it, a Mahalanobis
+distance $d_M$ to the mean of real activations, used as an on-manifold filter by
+\cite{zhang2026offmanifold} and costing roughly $90\times$ less to fit. The two
+rankings are near-collinear at both scales (Spearman $0.946$--$0.958$ at 8M,
+$0.944$--$0.948$ at 650M). Under stratified selection at $k{=}0.10$ pooled over
+three properties ($n{=}3360$ per scale) neither dominates: at 650M the GLP
+clears the preregistered rule on junk removal ($p{=}0.022$ where the Gaussian
+gives $p{=}0.058$), while the Gaussian leads on foldability by ${\sim}2.6$
+pLDDT. We therefore claim no selector advantage over a fitted covariance at
+either scale. The prior's distinct capability is not its ranking but that it can
+be sampled from and corrected toward, which Sections~\ref{sec:steering-results}
+and \ref{sec:geodesic} test.
 
 Carried unchanged from the workshop version (\texttt{docs/5pages\_new.tex}),
 which holds them in full: the estimand and the gated/ungated convention, the
