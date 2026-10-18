@@ -3036,3 +3036,36 @@ end of M_y, then rerun the three arms at that scale. If no reasonable m produces
 traversal, that is itself the result, and it would explain SS32 and SS19.3 together: a
 single additive activation edit of any defensible size does not move ESM's output
 distribution along the property's behaviour manifold.
+
+### §34.1 Why the GLP arm does not bend: the energy is radial along every path tested
+
+Re-analysis of the §34 arrays, no new compute.
+
+**First, a claim to retract before it spreads.** The printed energies say the fitted
+manifold is MORE off-manifold than the chord (+0.041 charge p=3e-07, +0.031 instability
+p=5e-05). That does not survive the displacement control: the manifold path is 3x longer,
+and at matched |offset| its advantage **flips sign** across properties (-0.032 gravy,
++0.018 charge, +0.021 instability). Do not quote "the fitted spline is off-manifold".
+
+**What does survive is stronger.** Along every path and every arm, GLP energy is a
+near-perfect function of displacement magnitude and nearly blind to direction:
+r(|offset|, E) = +0.996/+0.961/+0.996 (gravy), +0.973/+0.884/+0.978 (charge),
++0.974/+0.965/+0.978 (instability).
+
+A radial energy has a radial gradient, and a radial gradient cannot curve a path. It can
+only shorten it -- and the geodesic arm came out 2% shorter than the chord (5.88 vs 6.00)
+with the same behaviour. So the geodesic arm is not broken; it is doing the only thing
+available to it in a radial landscape. This one fact accounts for §32's null and §34's
+tie together, without further hypotheses.
+
+**Two readings, and they need different fixes.** Either the density really is close to
+isotropic around the data in this subspace, which closes geodesic steering on this host;
+or it is an artifact of the probe, because one offset shared by ~2000 residues averages
+their gradients and only the common radial component survives. The discriminator is the
+cancellation ratio ||mean_i g_i|| / mean_i ||g_i||, against its 1/sqrt(N) independent
+null. `scripts/adhoc_density_anisotropy.py`, job 47497158.
+
+If it is the probe, the deeper problem is that the fitted manifold lives in
+position-averaged activation space while the GLP's density lives in per-residue space.
+They are not the same manifold and there is no reason for them to agree; the fix is a
+manifold fitted on residues, or per-residue offsets.
