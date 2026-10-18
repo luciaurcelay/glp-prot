@@ -91,7 +91,7 @@ them. \emph{What is it good for?} As a post-hoc selector the prior only reaches
 parity with a Mahalanobis distance costing $90\times$ less. As an editing prior
 it works: the on-manifold correction turns a flat naive baseline into clean
 separation on all three biochemical properties we steer, and restores
-on-manifoldness in isolation --- but neither survives decoding, a failure we
+on-manifoldness in isolation, but neither survives decoding, a failure we
 localise to the discrete decoder rather than to the prior. The same prior also
 supplies the energy that density-metric steering needs, giving its first
 unsupervised form; the resulting geodesic edits travel through demonstrably
@@ -118,8 +118,8 @@ A dictionary gives a basis in which to \emph{read} an activation. A prior
 additionally gives a density with which to \emph{score} one and a sampler with
 which to \emph{move} one. This paper follows that difference through, in four
 steps: we train the prior, we ask what its units read, we ask what the resulting
-advantage is actually made of, and we then use it --- as a selector and as an
-editor --- with what the third step established in hand.
+advantage is actually made of, and we then use it, as a selector and as an
+editor, with what the third step established in hand.
 
 \begin{figure}[t]
 \centering
@@ -140,7 +140,7 @@ collapsing onto a single power law in $C{=}6ND$ (Section~\ref{sec:gen-quality}).
 \textbf{(ii) A single-unit probing analysis} in which GLP meta-neurons isolate
 Swiss-Prot concepts better than InterPLM \cite{simon2024interplm} features at
 both hosts, reported on the complete evaluation set, defended against an
-untrained-architecture control at both scales, and localised --- we report
+untrained-architecture control at both scales, and localised: we report
 \emph{where} in the model each winning unit sits, in depth and in noise level
 (Section~\ref{sec:probing-results}).
 
@@ -155,7 +155,7 @@ velocity field into per-unit write directions shows that what a unit
 (Section~\ref{sec:using}): as a post-hoc selector the prior ties a Mahalanobis
 distance costing $90\times$ less, and as an on-manifold editing prior it makes
 difference-of-means steering of three biochemical properties effective but not
-natural once decoded --- a failure we localise to the discrete decoder.
+natural once decoded, a failure we localise to the discrete decoder.
 
 \section{Method}
 \label{sec:method}
@@ -318,8 +318,8 @@ SAE \cite{simon2024interplm}      & 0.845 [0.826, 0.865]          & 0.890 [0.872
 ESM FFN     & 0.877 [0.859, 0.894]          & 0.841 [0.824, 0.858]          & 0.563 [0.524, 0.603]          & 0.377 [0.317, 0.429] \\
 Res. Stream & 0.833 [0.815, 0.850]          & 0.851 [0.833, 0.868]          & 0.469 [0.407, 0.532]          & 0.362 [0.300, 0.416] \\
 \midrule
-\emph{GLP, untrained (control)}       & \emph{0.791} [0.773, 0.810] & \emph{0.810} & --- & --- \\
-\emph{GLP, basis rotated (control)}   & \emph{0.887} [0.870, 0.904] & ---          & --- & --- \\
+\emph{GLP, untrained (control)}       & \emph{0.791} [0.773, 0.810] & \emph{0.810} & & \\
+\emph{GLP, basis rotated (control)}   & \emph{0.887} [0.870, 0.904] &              & & \\
 \bottomrule
 \end{tabular}
 \end{table*}
@@ -361,19 +361,19 @@ $9\times$ pool searched with validation selection could win on that alone, and
 nothing in the comparison as usually reported separates that from learned
 structure.
 
-An untrained GLP --- identical architecture at initialisation, identical
-pipeline, identical candidate pool --- reaches $0.785$--$0.791$ across three
+An untrained GLP, with identical architecture at initialisation, identical
+pipeline and identical candidate pool, reaches $0.785$--$0.791$ across three
 initialisation seeds and \emph{loses} to the SAE's $0.845$, while the trained
 model reaches $0.903$. Seed-to-seed standard deviation of the mean is $0.007$
 against a $0.11$ gap. Taking the \emph{best of the three seeds per concept}
 triples the untrained budget again, to ${\sim}276$k candidates, and still reaches
-only $0.809$ --- below the SAE ($p{=}3.4\times10^{-8}$). Of the 94 concepts where
+only $0.809$, below the SAE ($p{=}3.4\times10^{-8}$). Of the 94 concepts where
 the trained GLP beats every SAE feature, only 16--21 survive with random weights.
 
 At 650M the asymmetry is $36\times$ ($368{,}640$ candidates), so a budget artifact
 should be strongest there. It is not: the untrained GLP reaches $0.810$ and loses
 to the SAE by $0.080$ ($p{=}3.8\times10^{-13}$), while the trained arm reaches
-$0.938$. The \emph{direction} of the scaling is the telling part --- quadrupling
+$0.938$. The \emph{direction} of the scaling is the telling part: quadrupling
 the untrained pool bought it only $+0.025$ while the gap to the SAE
 \emph{widened} from $-0.056$ to $-0.080$, the opposite of what a budget artifact
 would do.
@@ -423,7 +423,7 @@ $1280$-dimensional span and re-run the entire protocol. A single-unit probe then
 asks ``does \emph{any} direction in this subspace separate the concept?'' rather
 than ``does one of the model's own coordinates?''. Rotation costs the GLP
 $-0.0153$ AUC ($0.903 \rightarrow 0.887$, paired $p{=}1.1\times10^{-10}$), so the
-learned basis is genuinely privileged --- but only slightly: the margin over the
+learned basis is genuinely privileged, but only slightly: the margin over the
 SAE falls from $+0.057$ to $+0.050$, i.e.\ \textbf{$87\%$ of the advantage
 survives destroying the basis}. The same rotation applied to the SAE, whose basis
 is \emph{designed} to be privileged, costs it $-0.0079$ ($p{=}0.0078$), which is
@@ -447,7 +447,7 @@ gives an exact budget of which units moved an activation along a concept
 direction. Measured on the hydrophobicity direction, that budget is
 \emph{diffuse}: the top 10 of 30{,}720 units carry $3.2\%$ of the total
 $|$contribution$|$, the top 100 carry $12.3\%$, and ${\sim}1000$ are needed to
-reach $35\%$ --- which is what superposition predicts, since $30{,}720$ write
+reach $35\%$, which is what superposition predicts, since $30{,}720$ write
 directions cannot be close to orthogonal in $320$ dimensions.
 
 Read together with the probing result, the two measurements point the same way as
@@ -458,7 +458,7 @@ unit. We state this as what the two measurements jointly suggest, not as a
 measured correlation: the direct test, correlating each unit's probe AUC against
 its write alignment $|\omega_{b,i}\cdot\hat v|$, is left to future work. It
 nonetheless carries a concrete warning into Section~\ref{sec:using}, where the
-edit direction is a difference of means --- that is, a \emph{detector} direction
+edit direction is a difference of means, that is, a \emph{detector} direction
 pressed into service as an \emph{actuator}.
 
 \subsection{Using it: as a selector, and as an editing prior}
@@ -468,9 +468,9 @@ pressed into service as an \emph{actuator}.
 \label{sec:parity}
 
 Ranking finished generations by the prior's flow-matching loss does select real
-quality. Against the cheap statistic it must be priced against --- a Mahalanobis
+quality. Against the cheap statistic it must be priced against, a Mahalanobis
 distance $d_M$ to the mean of real activations, used as an on-manifold filter by
-\cite{zhang2026offmanifold} and costing roughly $90\times$ less --- the two
+\cite{zhang2026offmanifold} and costing roughly $90\times$ less, the two
 rankings are near-collinear at both scales (Spearman $0.946$--$0.958$ at 8M,
 $0.944$--$0.948$ at 650M). Under stratified selection at $k{=}0.10$ pooled over
 three properties ($n{=}3360$ per scale) neither dominates: at 650M the GLP clears
@@ -478,7 +478,7 @@ the preregistered rule on junk removal ($p{=}0.022$ where the Gaussian gives
 $p{=}0.058$), while the Gaussian leads on foldability by ${\sim}2.6$ pLDDT. We
 report this as \emph{parity} and claim no selector advantage at any scale. What
 it establishes is that the prior's ranking is not \emph{worse} than the dedicated
-statistic --- and the prior, unlike a covariance, can be sampled from and
+statistic. The prior, unlike a covariance, can be sampled from and
 corrected toward, which is where its distinct value must come from.
 
 \subsubsection{As an editing prior, the correction works}
@@ -528,36 +528,32 @@ quality.
 \section{Steering under the density geometry}
 \label{sec:geodesic}
 
-Every edit so far has been a straight line followed by a repair. Wurgaft et
-al.~\cite{wurgaft2026manifold} argue that the straight line is a choice of
-Riemannian metric rather than a neutral default, and show in language and video
-models that chords cut through low-density regions where geodesics under a
-density-derived metric $G_E(h) = (\alpha e^{-E(h)} + \beta)^{-1}I$ do not. Both
-their construction and ours need the same object: an energy $E(h) \propto -\log
-p(h)$. They obtain it by splining through concept centroids under a known
-conceptual ordering, and name an unsupervised protocol as their method's main
-limitation.
+Every edit up to here has been a straight line followed by a repair. We now
+replace the line itself, steering along a path that the prior's own density
+defines. A GLP returns an energy $E(h) \propto -\log p(h)$ for any activation,
+which is precisely the object a density-derived Riemannian metric $G_E(h) =
+(\alpha e^{-E(h)} + \beta)^{-1}I$ requires \cite{wurgaft2026manifold}. Because we
+read that energy off a trained generative model rather than fitting a surface
+through labelled concept centroids, the construction needs no conceptual
+ordering and no supervision of any kind, and it applies to properties that have
+no natural coordinate to interpolate along. One trained prior therefore covers
+both roles this paper asks of it: the retraction operator that repairs a linear
+edit, which is Algorithm~\ref{alg:steer} and every generation in
+Section~\ref{sec:steering-results}, and the metric that defines a curved edit,
+which is what we build and measure here.
 
-A GLP removes that requirement outright --- it returns $E(h)$ for any
-activation, with no centroids, no ordering and no surface fit --- so one trained
-prior covers both roles. As a \textbf{retraction operator} it repairs a linear
-edit after the fact: that is Algorithm~\ref{alg:steer}, and every generation in
-Section~\ref{sec:steering-results}. As a \textbf{metric} it defines the curved
-edit itself, which to our knowledge gives the first unsupervised instance of
-density-metric steering, and is what this section builds and measures.
-
-\paragraph{Two ways to curve an edit.} We compare two alternatives against the
-chord at the canonical $\alpha{=}0.257$, on the same 40 held-out proteins per
-property. The \textbf{geodesic} arm keeps the destination and changes the
-\emph{path}: it walks the same diff-of-means direction in small steps, each
-followed by a corrector step down $\nabla E$, staying in high density throughout.
-The \textbf{level-set} arm keeps the path straight and changes the
-\emph{destination}: it targets the surface $\{h : \mathrm{prop}(h) = \tau\}$ at
-the chord's own achieved value $\tau$, reading the property through ESM-2's
-output head and so independently of $v$. To isolate the geometry from the
-decoder, we read the effect out of a single forward pass --- the expected
-property under the head's amino-acid distribution --- rather than through the
-30-round masked-Gibbs loop of Algorithm~\ref{alg:steer}.
+\paragraph{Two ways to curve an edit.} We compare two curved formulations
+against the chord at the canonical $\alpha{=}0.257$, on the same 40 held-out
+proteins per property. The \textbf{geodesic} arm keeps the destination and
+changes the \emph{path}: it walks the diff-of-means direction in small steps,
+each followed by a corrector step down $\nabla E$, so the trajectory stays in
+high density throughout. The \textbf{level-set} arm keeps the path straight and
+changes the \emph{destination}: it targets the surface $\{h : \mathrm{prop}(h) =
+\tau\}$ at the chord's own achieved value $\tau$, reading the property through
+ESM-2's output head and therefore independently of $v$. To separate the geometry
+from the decoder, we read every effect out of a single forward pass, as the
+expected property under the head's amino-acid distribution, rather than through
+the 30-round masked-Gibbs loop.
 
 \begin{table}[t]
 \centering
@@ -568,7 +564,7 @@ property of the argmax sequence, ``distance'' the length of the edit, ``same
 sequence'' the fraction of starts whose decoded sequence is identical to the
 chord's. The geodesic matches the chord on both readouts at matched distance.
 The level-set arm moves the decoded sequence further while moving the continuous
-readout \emph{less} --- and on two properties it lands on an activation scoring
+readout \emph{less}, and on two properties it lands on an activation scoring
 better than real data (last column, curved vs.\ natural $E$).}
 \label{tab:geodesic}
 \small
@@ -577,9 +573,9 @@ better than real data (last column, curved vs.\ natural $E$).}
 property & continuous & decoded & distance & same seq. & $E$ vs.\ real \\
 \midrule
 \multicolumn{6}{l}{\emph{geodesic} (same destination, curved path)} \\
-\quad hydrophobicity & $94\%$ & $98\%$  & $97\%$ & $88\%$ & --- \\
-\quad charge         & $98\%$ & $111\%$ & $98\%$ & $90\%$ & --- \\
-\quad instability    & $98\%$ & $107\%$ & $96\%$ & $90\%$ & --- \\
+\quad hydrophobicity & $94\%$ & $98\%$  & $97\%$ & $88\%$ & \\
+\quad charge         & $98\%$ & $111\%$ & $98\%$ & $90\%$ & \\
+\quad instability    & $98\%$ & $107\%$ & $96\%$ & $90\%$ & \\
 \addlinespace
 \multicolumn{6}{l}{\emph{level set} (straight path, moved destination)} \\
 \quad hydrophobicity & $88\%$  & $267\%$ & $72\%$ & $32\%$ & $0.60 / 0.94$ \\
@@ -592,55 +588,55 @@ property & continuous & decoded & distance & same seq. & $E$ vs.\ real \\
 \paragraph{The curved path succeeds in activation space and is invisible in
 behaviour space.} The geodesic arm does what it was built to do: it lowers the
 GLP's energy on $40/40$ starts in every property ($p{=}1.8\!\times\!10^{-12}$),
-so the path genuinely stays in denser territory than the chord. It then changes
-what the model writes no more than the chord does. It retains $94$--$98\%$ of the
-chord's continuous effect --- and matches it on the decoded one --- while
-travelling $96$--$98\%$ as far (Table~\ref{tab:geodesic}), so per unit of
-perturbation the two are a wash, and the decoded sequence is
-identical to the chord's on $88$--$90\%$ of starts. Curving the route to the same
-destination buys typicality that never reaches the output.
+so the trajectory genuinely stays in denser territory than the chord. It then
+changes what the model writes no more than the chord does. It retains
+$94$--$98\%$ of the chord's continuous effect, matches it on the decoded one,
+and travels $96$--$98\%$ as far (Table~\ref{tab:geodesic}), so per unit of
+perturbation the two are a wash, and the decoded sequence is identical to the
+chord's on $88$--$90\%$ of starts. Curving the route to the same destination
+buys typicality that never reaches the output.
 
-\paragraph{Changing the destination moves the sequence, but not for the reason we
-wanted.} The level-set arm does shift the decoded property more than the chord
-($1.7$--$3.6\times$), and it is the one arm the discrete readout resolves. Its
-energy, however, falls \emph{below} that of real activations on two of the three
-properties ($0.60$ and $0.59$ against $0.94$ and $0.97$). That is the signature
-of mode-seeking rather than typicality: minimising $E$ under a constraint returns
-the mode of the conditional, and in high dimension the mode lies off the typical
-set. An activation that scores better than real data is a symptom, not a result,
-so we do not read this arm as the geometry working either.
+\paragraph{Changing the destination moves the sequence, but not for the reason
+we wanted.} The level-set arm does shift the decoded property more than the
+chord ($1.7$--$3.6\times$), and it is the one arm the discrete readout resolves.
+Its energy, however, falls \emph{below} that of real activations on two of the
+three properties ($0.60$ and $0.59$ against $0.94$ and $0.97$). That is the
+signature of mode-seeking rather than typicality: minimising $E$ under a
+constraint returns the mode of the conditional, and in high dimension the mode
+lies off the typical set. An activation that scores better than real data is a
+symptom rather than a result, so we do not read this arm as the geometry working
+either.
 
-\paragraph{What this comparison does not cover.} Two bounds, both of which we
-read as scoping the result rather than threatening it. First, \emph{scale}:
-measured against the natural spread of the 40 starting proteins, every arm's
-effect on the \emph{written} sequence is at most $0.13$\,SD --- one or two
-residues in a protein of $\sim\!140$. This is one forward pass at a single
-$\alpha$, so small is expected, but it means the discrete readout cannot
-adjudicate \emph{between} the two curved arms, and it is why the geodesic ties
-with the chord so often; we therefore rest only on the part the data does
-support, the geodesic's dissociation between a measurably denser activation and
-an unchanged output. Second, \emph{reach}: this section reads the effect out of
-a single forward pass, not through the 30-round loop that produces the sequences
-of Section~\ref{sec:steering-results}. So we can say a curved path does not
-change what the model writes in one step; we cannot say whether the correction's
-compositional drift, which accumulates over rounds, would survive one.
+\paragraph{What this comparison does not cover.} Two bounds scope the result.
+First, \emph{scale}: measured against the natural spread of the 40 starting
+proteins, every arm's effect on the \emph{written} sequence is at most
+$0.13$\,SD, one or two residues in a protein of $\sim\!140$. This is a single
+forward pass at a single $\alpha$, so small is expected, but it means the
+discrete readout cannot adjudicate \emph{between} the two curved arms, and it is
+why the geodesic ties with the chord so often. We therefore rest only on the
+part the data supports, which is the geodesic's dissociation between a
+measurably denser activation and an unchanged output. Second, \emph{reach}: we
+read the effect out of one forward pass, not through the 30-round loop that
+produces the sequences of Section~\ref{sec:steering-results}. We can say a
+curved path does not change what the model writes in one step; we cannot say
+whether the correction's compositional drift, which accumulates over rounds,
+would survive one.
 
-\paragraph{What we take from it.} One prior serves both roles, and they are worth
-different amounts. As a retraction it earns its place: it is what turns a flat
+\paragraph{What we take from it.} One prior serves both roles, and they are
+worth different amounts. As a retraction it earns its place, turning a flat
 naive baseline into clean separation on all three properties
-(Table~\ref{tab:steer-div}). As a metric it delivers what it promises in
-activation space --- the geodesic provably travels in denser territory, and it
-does so without any of the supervision the construction previously required ---
-but that gain stops at the output: on this host, \emph{where the edit lands}
-matters and \emph{how it gets there} does not. The practical reading is that the
-chord-plus-retraction is not an approximation to be upgraded later; it already
-captures what the geometry has to offer at this operating point. The deeper one
-is the asymmetry the rest of the paper keeps finding: the prior scores an
-activation well and acts on the output weakly, and curving the path changes the
-first without touching the second. That locates the bottleneck rather than
-closing the direction --- the limit is not the shape of the path but the
-discrete head at the end of it --- and the natural test, which we leave open, is
-the same geometry on a host whose output never discretizes.
+(Table~\ref{tab:steer-div}). As a metric it delivers in activation space, where
+the geodesic provably travels through denser territory, but that gain stops at
+the output: on this host, \emph{where the edit lands} matters and \emph{how it
+gets there} does not. The practical reading is that chord-plus-retraction is not
+an approximation to be upgraded later, since it already captures what the
+geometry has to offer at this operating point. The deeper reading is the
+asymmetry the rest of the paper keeps finding, that the prior scores an
+activation well and acts on the output weakly; curving the path changes the
+first without touching the second. We read that as locating the bottleneck
+rather than closing the direction. The limit is the discrete head at the end of
+the path rather than the shape of the path, and the natural test, which we leave
+open, is the same geometry on a host whose output never discretizes.
 
 \section{Limitations}
 \label{sec:limitations}
@@ -658,7 +654,7 @@ Swiss-Prot pool, removing every candidate with an MMseqs2 hit to an evaluation
 protein at $\ge30\%$ identity and $\ge80\%$ bidirectional coverage discards a
 further 29.3\% of proteins that had already survived accession filtering. Our
 absolute AUCs should be read as carrying leakage at approximately that rate, as
-should any result that excludes by accession alone --- including the SAE
+should any result that excludes by accession alone, including the SAE
 baseline, so the \emph{comparison} is affected far less than the absolutes. A
 family-disjoint split is the right test and we have not run it.
 
@@ -679,7 +675,7 @@ undoing the SDEdit noise with the drift itself.
 
 \textbf{Scope of the steering result.} One hook layer per host, a single-layer
 intervention on masked positions only, one host for all steering experiments, one
-decoding family, and whole-sequence biochemical properties only --- structural
+decoding family, and whole-sequence biochemical properties only. Structural
 concepts are out of scope here.
 
 \textbf{Naturalness has no safe metric.} pLDDT and pseudo-perplexity score known
@@ -703,8 +699,8 @@ But two tests bound what that means. Falsification reads most of the lead as
 \emph{concentration} rather than new information, and a rotation control shows
 $87\%$ of it is a property of the learned \emph{subspace} rather than of the
 meta-neuron basis. The right claim is that GLP learns a space with better concept
-directions in it, which its coordinates expose slightly better than chance would
---- useful as a lens, and a weaker statement than ``GLP finds better features''.
+directions in it, which its coordinates expose slightly better than chance would.
+This is useful as a lens, and a weaker statement than ``GLP finds better features''.
 
 As a selector it only ties a covariance fitted in minutes. As an editing prior it
 genuinely works: the correction turns a flat naive baseline into clean separation
@@ -715,8 +711,8 @@ whose output stays continuous throughout (structural or latent diffusion), or an
 edit constrained inside the sampler so the result is on-manifold by construction.
 
 \textbf{The density is a geometry, and a GLP is what makes it usable.} One
-trained prior covers both roles the geometry needs --- the retraction that
-repairs a linear edit and the metric that defines a curved one --- the second
+trained prior covers both roles the geometry needs, the retraction that
+repairs a linear edit and the metric that defines a curved one, the second
 without the supervision that construction previously required. The retraction
 pays; the metric pays in activation space only (Section~\ref{sec:geodesic}).
 
