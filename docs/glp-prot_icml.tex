@@ -259,8 +259,8 @@ chord, i.e.\ it treats activation space as flat. Wurgaft et al.~\cite{wurgaft202
 that assumption as one choice of Riemannian metric among several, and show in language and
 video models that chords cut through low-density regions while geodesics under a
 density-derived metric do not. Our correction is best read in those terms: not a geodesic,
-but a chord followed by a retraction back onto the manifold. We return to this in
-Section~\ref{sec:conclusions}.
+but a chord followed by a retraction back onto the manifold. Section~\ref{sec:geodesic}
+tests the geodesic alternative directly.
 
 \section{Results}
 
@@ -524,6 +524,101 @@ corrected activation only picks amino acids and re-embedding returns whatever ES
 computes, unconstrained by GLP. GLP's typicality is thus not a proxy for sample
 quality.
 
+\section{Steering under the density geometry}
+\label{sec:geodesic}
+
+Everything above treats activation space as flat: we add $\alpha v$ and retract.
+Wurgaft et al.~\cite{wurgaft2026manifold} argue that this is a choice of metric,
+not a neutral default, and that geodesics under a density-derived metric avoid
+the low-density regions a chord cuts through. Their method needs a density, which
+they obtain by splining through concept centroids under a known ordering --- and
+they name the unsupervised case as its main limitation. A GLP supplies $E(h)
+\propto -\log p(h)$ directly, so we can simply build the curved edit and ask
+whether the geometry is worth its cost.
+
+\paragraph{Two ways to curve an edit.} We compare two alternatives against the
+chord at the canonical $\alpha{=}0.257$, on the same 40 held-out proteins per
+property. The \textbf{geodesic} arm keeps the destination and changes the
+\emph{path}: it walks the same diff-of-means direction in small steps, each
+followed by a corrector step down $\nabla E$, staying in high density throughout.
+The \textbf{level-set} arm keeps the path straight and changes the
+\emph{destination}: it targets the surface $\{h : \mathrm{prop}(h) = \tau\}$ at
+the chord's own achieved value $\tau$, reading the property through ESM-2's
+output head and so independently of $v$. To isolate the geometry from the
+decoder, we read the effect out of a single forward pass --- the expected
+property under the head's amino-acid distribution --- rather than through the
+30-round masked-Gibbs loop of Algorithm~\ref{alg:steer}.
+
+\begin{table}[t]
+\centering
+\caption{Curved edits against the chord at $\alpha{=}0.257$ ($n{=}40$ held-out
+starts per property), as a percentage of the chord's own effect. ``Continuous''
+is the change in expected property under the head, ``decoded'' the change in the
+property of the argmax sequence, ``distance'' the length of the edit, ``same
+sequence'' the fraction of starts whose decoded sequence is identical to the
+chord's. The geodesic matches the chord on both readouts at matched distance.
+The level-set arm moves the decoded sequence further while moving the continuous
+readout \emph{less} --- and on two properties it lands on an activation scoring
+better than real data (last column, curved vs.\ natural $E$).}
+\label{tab:geodesic}
+\small
+\begin{tabular}{lrrrrr}
+\toprule
+property & continuous & decoded & distance & same seq. & $E$ vs.\ real \\
+\midrule
+\multicolumn{6}{l}{\emph{geodesic} (same destination, curved path)} \\
+\quad hydrophobicity & $94\%$ & $98\%$  & $97\%$ & $88\%$ & --- \\
+\quad charge         & $98\%$ & $111\%$ & $98\%$ & $90\%$ & --- \\
+\quad instability    & $98\%$ & $107\%$ & $96\%$ & $90\%$ & --- \\
+\addlinespace
+\multicolumn{6}{l}{\emph{level set} (straight path, moved destination)} \\
+\quad hydrophobicity & $88\%$  & $267\%$ & $72\%$ & $32\%$ & $0.60 / 0.94$ \\
+\quad charge         & $62\%$  & $358\%$ & $85\%$ & $45\%$ & $0.59 / 0.97$ \\
+\quad instability    & $100\%$ & $166\%$ & $16\%$ & $28\%$ & $1.03 / 0.99$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{The curved path succeeds in activation space and is invisible in
+behaviour space.} The geodesic arm does what it was built to do: it lowers the
+GLP's energy on $40/40$ starts in every property ($p{=}1.8\!\times\!10^{-12}$),
+so the path genuinely stays in denser territory than the chord. It then changes
+what the model writes no more than the chord does. It retains $94$--$98\%$ of the
+chord's continuous effect --- and matches it on the decoded one --- while
+travelling $96$--$98\%$ as far (Table~\ref{tab:geodesic}), so per unit of
+perturbation the two are a wash, and the decoded sequence is
+identical to the chord's on $88$--$90\%$ of starts. Curving the route to the same
+destination buys typicality that never reaches the output.
+
+\paragraph{Changing the destination moves the sequence, but not for the reason we
+wanted.} The level-set arm does shift the decoded property more than the chord
+($1.7$--$3.6\times$), and it is the one arm the discrete readout resolves. Its
+energy, however, falls \emph{below} that of real activations on two of the three
+properties ($0.60$ and $0.59$ against $0.94$ and $0.97$). That is the signature
+of mode-seeking rather than typicality: minimising $E$ under a constraint returns
+the mode of the conditional, and in high dimension the mode lies off the typical
+set. An activation that scores better than real data is a symptom, not a result,
+so we do not read this arm as the geometry working either.
+
+\paragraph{The scale, which bounds all of it.} Measured against the natural
+spread of the 40 starting proteins, every arm's effect on the \emph{written}
+sequence is at most $0.13$\,SD --- one or two residues in a protein of
+$\sim\!140$. This is one forward pass at a single $\alpha$, so small is expected,
+but it means the discrete readout cannot adjudicate between the two curved arms,
+and it is why the geodesic ties with the chord so often. We therefore report the
+comparison \emph{between} curved variants as unresolved, and rest only on the
+part the data does support: the geodesic's dissociation between a measurably
+denser activation and an unchanged output.
+
+\paragraph{What we take from it.} On this host the useful part of the prior is
+\emph{where the edit lands}, not \emph{how it gets there}. The
+chord-plus-retraction of Section~\ref{sec:method-steering} is a reasonable
+simplification rather than a corner cut, and the density geometry --- now
+available without centroids or a known ordering, which was the obstacle
+\cite{wurgaft2026manifold} identified --- does not by itself convert into
+behavioural control. This is the same asymmetry the rest of the paper keeps
+finding: the prior scores an activation well and acts on the output weakly.
+
 \section{Limitations}
 \label{sec:limitations}
 
@@ -564,11 +659,14 @@ intervention on masked positions only, one host for all steering experiments, on
 decoding family, and whole-sequence biochemical properties only --- structural
 concepts are out of scope here.
 
-\textbf{We steer under a flat geometry.} Every edit reported here is a chord plus a
-retraction (Section~\ref{sec:method-steering}). We do not compare against a geodesic under
-a density-derived metric \cite{wurgaft2026manifold}, so we cannot say how much of the
-correction's work --- or of its compositional drift --- is an artifact of starting from a
-straight-line path.
+\textbf{The geodesic comparison is narrower than the steering results it
+qualifies.} Every generated sequence we report comes from a chord plus a
+retraction (Section~\ref{sec:method-steering}); the density-metric alternative
+\cite{wurgaft2026manifold} is evaluated separately (Section~\ref{sec:geodesic})
+at one steering strength and through a single forward pass, not through the
+30-round decoding loop. So while we can say a curved path does not change what
+the model writes, we cannot say whether the correction's compositional drift ---
+which accumulates over rounds --- would survive one.
 
 \textbf{Naturalness has no safe metric.} pLDDT and pseudo-perplexity score known
 non-proteins above our own clean output, and pTM's verdict changes with the
@@ -602,8 +700,8 @@ amino acids, the correction that produced them is gone. Fixing that needs a host
 whose output stays continuous throughout (structural or latent diffusion), or an
 edit constrained inside the sampler so the result is on-manifold by construction.
 
-\textbf{The density is a geometry, and we have not used it as one.} Our edits assume a
-flat activation space: we add a vector and retract. Wurgaft et al.~\cite{wurgaft2026manifold} recast
+\textbf{The density is a geometry, and using it as one did not pay off.}
+Wurgaft et al.~\cite{wurgaft2026manifold} recast
 steering as a choice of Riemannian metric rather than of direction, and show that
 geodesics under a density metric $G_E(h) = (\alpha e^{-E(h)} + \beta)^{-1}I$, with $E(h)
 \propto -\log p(h)$, produce smooth behavioural transitions where chords produce abrupt
@@ -611,9 +709,12 @@ ones. They obtain the manifold by fitting splines through concept centroids, sup
 a known conceptual ordering, and name an unsupervised protocol as the main limitation of
 their method. A GLP is exactly the missing ingredient: it supplies $E(h)$ directly, with
 no centroids, no ordering and no surface fit, which makes the density geometry available
-for concepts that have no natural coordinate to spline along. We regard this, rather than
-better post-hoc ranking, as the most promising use of the prior we have trained, and it is
-the one our results point at rather than demonstrate.
+for concepts that have no natural coordinate to spline along. We built it and it did not
+convert (Section~\ref{sec:geodesic}): geodesic edits reach demonstrably denser activations
+and write the same protein as the chord does. This is the same asymmetry as everywhere
+else in the paper --- the prior scores the activation well and acts on the output weakly
+--- and it suggests the limiting factor is not the shape of the path but the discrete head
+at the end of it.
 
 The thread connecting the rest is that reading and acting are different
 operations on the same object, and the GLP is currently much better at the first.
