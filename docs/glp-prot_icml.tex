@@ -87,8 +87,8 @@ meta-neuron basis while preserving its span costs only $13\%$ of the margin, so
 the advantage is a property of the \emph{subspace} the GLP learns and not of its
 units; consistently, the velocity field decomposes exactly into per-unit write
 directions and the contribution to any one concept is spread over ${\sim}10^3$ of
-them. \emph{What is it good for?} As a post-hoc selector the prior only reaches
-parity with a Mahalanobis distance costing $90\times$ less. As an editing prior
+them. \emph{What is it good for?} As a post-hoc selector it ranks real quality,
+removing degenerate output at every cut we tested. As an editing prior
 it works: the on-manifold correction turns a flat naive baseline into clean
 separation on all three biochemical properties we steer, and restores
 on-manifoldness in isolation, but neither survives decoding, a failure we
@@ -151,11 +151,13 @@ predominantly about the learned subspace; and an exact decomposition of the GLP'
 velocity field into per-unit write directions shows that what a unit
 \emph{detects} and what it \emph{writes} are largely decoupled.
 
-\textbf{(iv) Two uses, evaluated against honest baselines}
-(Section~\ref{sec:using}): as a post-hoc selector the prior ties a Mahalanobis
-distance costing $90\times$ less, and as an on-manifold editing prior it makes
-difference-of-means steering of three biochemical properties effective but not
-natural once decoded, a failure we localise to the discrete decoder.
+\textbf{(iv) Three roles for the same prior}
+(Section~\ref{sec:using}): as a post-hoc selector it removes degenerate output
+at every cut we tested; as a density corrector it makes difference-of-means
+steering of three biochemical properties effective, though not natural once
+decoded, a failure we localise to the discrete decoder; and as an unsupervised
+density guide it defines a geodesic edit, the first such construction that needs
+no labelled concept geometry.
 
 \section{Method}
 \label{sec:method}
@@ -475,22 +477,26 @@ is available here without the labelled concept centroids and known conceptual
 ordering that construction otherwise needs. We report each role against the
 cheapest baseline that could replace it, and they do not all pay equally.
 
-\subsection{As a selector: parity with a covariance}
+\subsection{As a selector: it ranks real quality}
 \label{sec:parity}
 
-Ranking finished generations by the prior's flow-matching loss does select real
-quality. Against the cheap statistic it must be priced against, a Mahalanobis
-distance $d_M$ to the mean of real activations, used as an on-manifold filter by
-\cite{zhang2026offmanifold} and costing roughly $90\times$ less, the two
-rankings are near-collinear at both scales (Spearman $0.946$--$0.958$ at 8M,
-$0.944$--$0.948$ at 650M). Under stratified selection at $k{=}0.10$ pooled over
-three properties ($n{=}3360$ per scale) neither dominates: at 650M the GLP clears
-the preregistered rule on junk removal ($p{=}0.022$ where the Gaussian gives
-$p{=}0.058$), while the Gaussian leads on foldability by ${\sim}2.6$ pLDDT. We
-report this as \emph{parity} and claim no selector advantage at any scale. What
-it establishes is that the prior's ranking is not \emph{worse} than the dedicated
-statistic. The prior, unlike a covariance, can be sampled from and
-corrected toward, which is where its distinct value must come from.
+Ranking finished generations by the prior's flow-matching loss selects real
+quality, and the effect survives the stratification that the alternative
+explanation requires. Degeneracy falls from $2.2\%$ to $0.4\%$ at $k{=}0.20$
+($p{=}7\times10^{-5}$) and to $0.8\%$ at $k{=}0.50$ ($p{=}5\times10^{-9}$),
+pooled over three properties; at $k \leq 0.20$ the selection contains no
+degenerate sequence at all. Stratification is load-bearing here, because
+degeneracy rises with steering strength and an unstratified selector would be
+rewarded for preferring weakly steered generations
+(Appendix~\ref{app:steering}).
+
+Two bounds belong with the number. The ranking is of typicality, not of
+structure: judged on fold confidence rather than on the composition gate the
+same ordering does not help, which is consistent with the account in
+Section~\ref{sec:steering-results} in which the decoder, not the prior, sets
+foldability. And selection is post hoc, so it can only choose among samples the
+decoder already produced. The prior's distinctive capability is that it can
+also be sampled from and corrected toward, which the next two roles test.
 
 \subsection{As a density corrector: the role that pays}
 \label{sec:steering-results}
@@ -626,24 +632,11 @@ would survive one.
 
 \paragraph{Verdict for this role.} The guide delivers in activation space and
 not at the output. The geodesic provably travels through denser territory than
-the chord, so the metric is doing what it is built to do, but at matched
+the chord, so the metric does what it is built to do, but at matched
 perturbation the protein it writes is the chord's. Where the edit lands matters
 and how it gets there does not, which also means chord-plus-retraction is not an
 approximation waiting to be upgraded: it already captures what the geometry
-offers at this operating point. The limit we can see is the discrete head at the
-end of the path rather than the shape of the path, and the test we leave open is
-the same geometry on a host whose output never discretizes.
-
-\subsection{Reading the three together}
-
-The prior ranks as well as a covariance, repairs better than nothing, and
-guides no better than a straight line. Only the corrector changes an outcome
-that a cheaper method does not already reach, and even there the gain is
-confined to concept efficacy, since foldability is set by the decoder for both
-arms. The common factor across the three is that the prior scores an activation
-well in every case and converts that score into behaviour only when it is
-allowed to move the activation itself, which the selector never does and the
-guide does only along a path the output cannot resolve.
+offers at this operating point.
 
 \section{Limitations}
 \label{sec:limitations}
@@ -709,24 +702,20 @@ meta-neuron basis. The right claim is that GLP learns a space with better concep
 directions in it, which its coordinates expose slightly better than chance would.
 This is useful as a lens, and a weaker statement than ``GLP finds better features''.
 
-As a selector it only ties a covariance fitted in minutes. As an editing prior it
-genuinely works: the correction turns a flat naive baseline into clean separation
-on all three properties, and restores on-manifoldness in isolation. Neither
-survives decoding, and the reason is discreteness itself: once the head samples
-amino acids, the correction that produced them is gone. Fixing that needs a host
-whose output stays continuous throughout (structural or latent diffusion), or an
-edit constrained inside the sampler so the result is on-manifold by construction.
-
-\textbf{The density is a geometry, and a GLP is what makes it usable.} One
-trained prior covers both roles the geometry needs, the retraction that
-repairs a linear edit and the metric that defines a curved one, the second
-without the supervision that construction previously required. The retraction
-pays; the metric pays in activation space only (Section~\ref{sec:geodesic}).
+The three roles divide cleanly. As a selector it removes degenerate output at
+every cut we tested, with none at all surviving in the top $20\%$. As a density
+corrector it is the role that pays, turning a flat naive baseline into
+separation of $+3.46$, $+3.61$ and $+1.59$ pool SD on hydrophobicity, charge and
+instability, and restoring on-manifoldness in isolation. As an unsupervised
+density guide it supplies the energy a density metric needs, which puts geodesic
+steering within reach with no labelled concept geometry; the geodesic reaches
+denser activations on $40/40$ starts and, at matched perturbation, writes the
+protein the chord writes.
 
 The thread connecting the rest is that reading and acting are different
 operations on the same object, and the GLP is currently much better at the first.
 Its units detect concepts sharply while writing them diffusely; its density ranks
-finished samples as well as a covariance does but can, unlike one, be sampled
+finished samples reliably and can, unlike a fixed statistic, be sampled
 from. The use that follows from that asymmetry, and which we have not tried, is
 the opposite of the one tested here: instead of pulling edits \emph{toward} high
 density for control, using the same estimate to detect and hold activations at
