@@ -50,6 +50,11 @@ STEER_ROOT = Path("runs/uniref50_500m_4096_d24_steering")
 AUTO_CELLS: Dict[Tuple[int, float], str] = {
     (1, 0.10): "steering_diffmean_hydro_3a_random_gravy_r1_n20",
     (10, 0.10): "steering_diffmean_hydro_3a_random_gravy_r10_n20",
+    # r30 is the Exp B canon and was folded long before the grid existed, but it predates
+    # the rounds-in-tag scheme so its leaf carries no `r30`. It was missing from this map,
+    # which silently cut the rounds axis off at 10 -- the end of the axis where the
+    # coverage law has to be checked for saturation (at 30x10% coverage is already 96%).
+    (30, 0.10): "steering_diffmean_hydro_3a_random_gravy_n20",
     **{(k, 0.10): f"steering_diffmean_hydro_kabl_random_gravy_r{k}_n20"
        for k in (2, 3, 5, 7)},
     (10, 0.025): "steering_diffmean_hydro_mwin_random_gravy_r10_m025_n20",
