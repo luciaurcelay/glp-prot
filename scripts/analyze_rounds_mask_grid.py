@@ -205,8 +205,13 @@ def loss_by_arm(clean: List[dict]) -> Dict[Tuple[bool, float], Optional[float]]:
                 truthy(r["corrected"])] = v
         both = [(v[False], v[True]) for v in pairs.values() if True in v and False in v]
         if both:
-            out[(True, alpha)] = mean([b - a for a, b in both])
-            out[(False, alpha)] = mean([a for a, _ in both])
+            # ("gap", alpha): the paired difference, the only form SS19.3 permits as a
+            # judgement. ("abs", arm, alpha): the raw means, kept because a caller may
+            # want to SHOW that the absolute value disagrees with everything else -- which
+            # is an argument for the ban, not a use of the metric.
+            out[("gap", alpha)] = mean([b - a for a, b in both])
+            out[("abs", False, alpha)] = mean([a for a, _ in both])
+            out[("abs", True, alpha)] = mean([b for _, b in both])
     return out
 
 
@@ -223,6 +228,16 @@ def summarise(run_dir: Path, prop_col: str) -> dict:
         "fold_arm": fold_by_arm(clean),
         "cost": corrector_cost(clean),
         "loss_arm": loss_by_arm(clean),
+        # Mean composition distance (pp from the natural amino-acid distribution) per
+        # (arm, alpha). This is the damage itself rather than a model's opinion of it,
+        # which is why it is the one cost axis that strong steering cannot flatter.
+        "comp_arm": {
+            (arm, a): mean([float(r["composition_distance"]) for r in clean
+                            if truthy(r["corrected"]) == arm
+                            and float(r["alpha"]) == a
+                            and r.get("composition_distance")])
+            for arm in (False, True)
+            for a in sorted({float(r["alpha"]) for r in clean})},
     }
 
 

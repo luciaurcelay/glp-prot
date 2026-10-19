@@ -199,7 +199,7 @@ def figure_three(cells: list[dict], alpha: float, nat: Optional[dict], out: Path
     # here = the correction moved the final activation toward the prior's own notion of
     # typical, which is a statement about the operator and not about the protein. It needs
     # no fold stage, so it is filled wherever the property panel is.
-    loss = grid(lambda c: c["loss_arm"].get((True, alpha)))
+    loss = grid(lambda c: c["loss_arm"].get(("gap", alpha)))
 
     lim = float(np.nanmax(np.abs(gap))) if np.isfinite(gap).any() else 1.0
     llim = float(np.nanmax(np.abs(loss))) if np.isfinite(loss).any() else 1.0
@@ -249,6 +249,88 @@ def figure_three(cells: list[dict], alpha: float, nat: Optional[dict], out: Path
     print(f"wrote {out}")
 
 
+
+def figure_four(cells: list[dict], alpha: float, nat: Optional[dict], out: Path) -> None:
+    """Property bought against the cost -- measured two ways, because they disagree.
+
+    The GLP loss panel is included because the prior's own score is the natural thing to
+    reach for and it must be seen failing rather than described as failing. SS19.3 bans
+    the absolute diffusion loss as a quality metric -- both arms score BELOW the
+    real-activation baseline, so low does not mean protein-like -- and per-sequence it
+    tracks pLDDT (Spearman +0.405 within cell/alpha/arm) rather than the property
+    (-0.117), with the WRONG sign: higher loss goes with higher pLDDT.
+
+    The left panel pays in pLDDT, which is the obvious cost axis and the WRONG one here.
+    pLDDT is gamed by exactly the composition shift strong steering produces: at 10x20%,
+    alpha=5 the corrected arm's clean rows are 36.1% Leu+Val against ~16% in natural
+    proteins, and pLDDT RISES from 46.4 to 62.1 as alpha goes 0 -> 5. Those rows pass the
+    degeneracy gate (19 distinct amino acids), so the gate does not catch it either. A
+    frontier drawn on pLDDT therefore recommends the most composition-damaged setting
+    precisely because it is the most damaged.
+
+    The right panel pays in composition distance -- how far the amino-acid distribution
+    has moved from natural, in percentage points. It is the damage itself rather than a
+    model's opinion of it, so the intervention cannot flatter it.
+
+    Both are drawn, at the same scale of y, so the disagreement is the point. Where the
+    two panels pick the same setting, the choice is safe; where they diverge, pLDDT is
+    the one to distrust (CLAUDE.md finding 3: no naturalness metric is safe, and which one
+    fails depends on the property steered).
+    """
+    nat_pl = nat["plddt"] if (nat and nat.get("plddt")) else None
+    if nat_pl is None:
+        return
+    specs = [("foldability given up\n(pLDDT below the natural %.1f)" % nat_pl,
+              lambda c: (lambda v: None if v is None else nat_pl - v)(
+                  c["fold_arm"].get((True, alpha), {}).get("plddt")), "gamed by the steering"),
+             ("composition moved\n(pp from the natural distribution)",
+              lambda c: c["comp_arm"].get((True, alpha)), "the damage itself"),
+             ("GLP diffusion loss\n(corrected arm, absolute)",
+              lambda c: c["loss_arm"].get(("abs", True, alpha)),
+              "banned as quality (§19.3) -- shown to see it disagree")]
+    fig, axes = plt.subplots(1, 3, figsize=(17.4, 5.2), sharey=True, facecolor=SURFACE)
+    for ax, (xlab, costfn, note) in zip(axes, specs):
+        ax.set_facecolor(SURFACE)
+        ax.grid(True, color=GRID, lw=0.8, alpha=0.9)
+        ax.set_axisbelow(True)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        for side in ("left", "bottom"):
+            ax.spines[side].set_color(GRID)
+        ax.tick_params(colors=INK2, labelsize=9)
+        pts = []
+        for c in cells:
+            pr, co = c["eff"].get((alpha, True)), costfn(c)
+            if pr is not None and co is not None:
+                pts.append((co, pr, c["k"], c["frac"]))
+        if not pts:
+            continue
+        front = [p for p in pts if not any(q[0] <= p[0] and q[1] > p[1] for q in pts)]
+        front.sort()
+        if len(front) > 1:
+            ax.plot([p[0] for p in front], [p[1] for p in front], color=INK2, lw=1.4,
+                    ls=(0, (6, 3)), zorder=2)
+        for x, y, k, f in pts:
+            on = (x, y, k, f) in front
+            ax.plot(x, y, marker="o", ms=11 if on else 8,
+                    color=MASK_COLORS.get(f, INK2), mec=INK if on else SURFACE,
+                    mew=1.8 if on else 1.2, ls="none", zorder=4)
+            ax.annotate(f"{k}$\\times${100*f:g}%", (x, y), xytext=(9, -3),
+                        textcoords="offset points", color=INK if on else INK2,
+                        fontsize=9 if on else 8.5,
+                        fontweight="bold" if on else "normal")
+        ax.set_xlabel(xlab, color=INK, fontsize=10)
+        ax.set_title(note, color=INK2, fontsize=9.5, loc="left", pad=5)
+    axes[0].set_ylabel("property gained ($\\Delta$gravy divergence)", color=INK, fontsize=10)
+    fig.suptitle(f"What each setting buys, and what it costs -- three cost axes that "
+                 f"disagree ($\\alpha$={alpha:g}, corrected)\n"
+                 "up-left is better; outlined points are undominated on that axis",
+                 color=INK, fontsize=10.5, x=0.012, ha="left", y=0.99)
+    fig.tight_layout(rect=(0, 0, 1, 0.9))
+    fig.savefig(out, dpi=200, facecolor=SURFACE)
+    print(f"wrote {out}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -258,6 +340,8 @@ def main() -> None:
     ap.add_argument("--alpha", type=float, default=5.0,
                     help="alpha the property panel is read at (default 5)")
     ap.add_argument("--out", default="docs/figures/rounds_mask_grid.png")
+    ap.add_argument("--out4", default="docs/figures/rounds_mask_tradeoff.png",
+                    help="fourth figure: property bought vs foldability given up")
     ap.add_argument("--out3", default="docs/figures/rounds_mask_heatmap.png",
                     help="third figure: the grid as a heatmap, at --alpha")
     ap.add_argument("--out2", default="docs/figures/rounds_mask_alpha.png",
@@ -369,6 +453,7 @@ def main() -> None:
 
     figure_three(collect(root, prop_col, require_fold=False), args.alpha, nat,
                  Path(args.out3))
+    figure_four(cells, args.alpha, nat, Path(args.out4))
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
