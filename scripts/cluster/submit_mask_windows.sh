@@ -85,6 +85,14 @@ case "$PROPERTY" in
 esac
 CONTRAST="${GLP_CONTRAST:-$DEFAULT_CONTRAST}"
 
+# GLP_SELECTION picks the masking rule. Default `random` keeps every name and every setting
+# byte-identical to the cells already on disk; set it to `relatedness` (Huang et al. Eq. 4)
+# or `confidence` to mirror this whole grid with a different rule. Mirroring it THROUGH THIS
+# LAUNCHER rather than a new script is the point: the grid's value is that each new cell is
+# paired with a random cell differing in exactly one thing, and a second script restating
+# the alphas, starts, contrast, t_start and temperature is how that stops being true.
+SELECTION="${GLP_SELECTION:-random}"
+
 ALPHAS="${GLP_ALPHAS:-0,1,5}"
 NSEQ="${GLP_NSEQ:-20}"
 BLOCK="${GLP_BLOCK:-both}"
@@ -112,7 +120,7 @@ for CELL in $CELLS; do
   # m-tag: 0.025 -> m025, 0.05 -> m05, 0.20 -> m20 (strip the leading "0." only).
   MTAG="m$(echo "$FRACTION" | sed 's/^0\.//')"
   if [ "${SMOKE:-0}" = "1" ]; then TAG="smoke"; else TAG="r${ROUNDS}_${MTAG}_n${NSEQ}"; fi
-  NAME="mwin_random_${PROPERTY}_${TAG}"
+  NAME="mwin_${SELECTION}_${PROPERTY}_${TAG}"
   echo
   echo "=== mask window: $PROPERTY, k=$ROUNDS rounds x $FRACTION of L -> steering_$NAME"
   python scripts/run_steering.py \
@@ -123,7 +131,7 @@ for CELL in $CELLS; do
     --max-heldout "$NSEQ" \
     --property "$PROPERTY" \
     --directions up,down \
-    --mask-selection random \
+    --mask-selection "$SELECTION" \
     --mask-fraction "$FRACTION" \
     --n-rounds "$ROUNDS" \
     --temperature 1.0 \
@@ -140,5 +148,5 @@ echo "=== done. Fold each cell:"
 for CELL in $CELLS; do
   ROUNDS="${CELL%%:*}"; FRACTION="${CELL##*:}"
   MTAG="m$(echo "$FRACTION" | sed 's/^0\.//')"
-  echo "    sbatch scripts/cluster/submit_fold.sh runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_mwin_random_${PROPERTY}_r${ROUNDS}_${MTAG}_n${NSEQ}"
+  echo "    sbatch scripts/cluster/submit_fold.sh runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_mwin_${SELECTION}_${PROPERTY}_r${ROUNDS}_${MTAG}_n${NSEQ}"
 done

@@ -85,6 +85,14 @@ CONTRAST="${GLP_CONTRAST:-$DEFAULT_CONTRAST}"
 
 # Raw alphas, same three values as the anchor cells (0 is the drift control the
 # differencing needs, then one mid and one strong effect size).
+# GLP_SELECTION picks the masking rule. Default `random` keeps every name and every setting
+# byte-identical to the cells already on disk; set it to `relatedness` (Huang et al. Eq. 4)
+# or `confidence` to mirror this whole grid with a different rule. Mirroring it THROUGH THIS
+# LAUNCHER rather than a new script is the point: the grid's value is that each new cell is
+# paired with a random cell differing in exactly one thing, and a second script restating
+# the alphas, starts, contrast, t_start and temperature is how that stops being true.
+SELECTION="${GLP_SELECTION:-random}"
+
 ALPHAS="${GLP_ALPHAS:-0,1,5}"
 NSEQ="${GLP_NSEQ:-20}"
 ROUNDS_LIST="${GLP_ROUNDS_LIST:-2,3,5,7}"
@@ -96,7 +104,7 @@ fi
 
 for ROUNDS in $(echo "$ROUNDS_LIST" | tr ',' ' '); do
   if [ "${SMOKE:-0}" = "1" ]; then TAG="smoke"; else TAG="r${ROUNDS}_n${NSEQ}"; fi
-  NAME="kabl_random_${PROPERTY}_${TAG}"
+  NAME="kabl_${SELECTION}_${PROPERTY}_${TAG}"
   echo
   echo "=== rounds ablation: $PROPERTY, k=$ROUNDS rounds -> steering_$NAME"
   python scripts/run_steering.py \
@@ -107,7 +115,7 @@ for ROUNDS in $(echo "$ROUNDS_LIST" | tr ',' ' '); do
     --max-heldout "$NSEQ" \
     --property "$PROPERTY" \
     --directions up,down \
-    --mask-selection random \
+    --mask-selection "$SELECTION" \
     --mask-fraction 0.10 \
     --n-rounds "$ROUNDS" \
     --temperature 1.0 \
@@ -122,5 +130,5 @@ done
 echo
 echo "=== done. Fold each cell, then read the curve against r1/r10/r30:"
 for ROUNDS in $(echo "$ROUNDS_LIST" | tr ',' ' '); do
-  echo "    sbatch scripts/cluster/submit_fold.sh runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_kabl_random_${PROPERTY}_r${ROUNDS}_n${NSEQ}"
+  echo "    sbatch scripts/cluster/submit_fold.sh runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_kabl_${SELECTION}_${PROPERTY}_r${ROUNDS}_n${NSEQ}"
 done
