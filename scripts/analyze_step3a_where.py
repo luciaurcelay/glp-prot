@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Step 3A: did letting the PRIOR choose WHERE to edit beat a uniform random mask?
 
-Reads the three arms of `submit_step3a_where.sh` -- `random` (the control), `off_manifold`
+Reads the selection arms of `submit_step3a_where.sh` -- `random` (the control), `off_manifold`
 and `typical` -- and applies the decision rule fixed in docs/PLAN_steps_3_4.md BEFORE any
 of it ran:
 
@@ -51,7 +51,11 @@ from glp_plm.eval.steering_properties import (  # noqa: E402
     find_run_csv, is_degenerate_row, resolve_contrast, row_delta, PROPERTIES,
 )
 
-ARMS = ("random", "off_manifold", "typical")
+#: Default arms: the three `submit_step3a_where.sh` runs. `--arms` overrides this, which is
+#: how the published editing-site rules join the comparison (`relatedness` = Huang et al.
+#: Eq. 4, `confidence` = the MLM's own p(x_i|context)) without re-running the control. Any
+#: arm list must keep `random` -- every number here is a paired delta against it.
+DEFAULT_ARMS = ("random", "off_manifold", "typical")
 
 
 def _merge_fold(run_dir: Path, rows: List[dict]) -> int:
@@ -91,6 +95,9 @@ def load_arm(run_dir: Path, prop_key: str) -> dict:
             "degenerate": is_degenerate_row(r),
             "plddt": _f(r.get("plddt")),
             "ptm": _f(r.get("ptm")),
+            # blank for every run written before SITE_COLUMNS existed, which is why the
+            # report prints the column only when some arm actually carries it
+            "coverage": _f(r.get("sites_coverage")),
         })
     contrast = resolve_contrast(run_dir, prop_key, None)
     sd = (contrast.get("pool_property_stats") or {}).get(prop_key, {}).get("sd")
@@ -131,7 +138,15 @@ def main() -> None:
     ap.add_argument("--property", default="gravy", choices=sorted(PROPERTIES))
     ap.add_argument("--runs", nargs="*", default=None, help="arm=path overrides")
     ap.add_argument("--out-dir", default="runs/step3a_where")
+    ap.add_argument("--arms", nargs="*", default=list(DEFAULT_ARMS),
+                    help="selection arms to compare; 'random' is the control and must be "
+                         "present. Default: the three step-3A arms.")
     args = ap.parse_args()
+
+    arms = tuple(args.arms)
+    if "random" not in arms:
+        ap.error("--arms must include 'random': every effect here is a paired delta "
+                 "against the uniform-mask control.")
 
     root = Path(args.runs_root)
     paths = {}
@@ -140,7 +155,7 @@ def main() -> None:
             a, _, p = spec.partition("=")
             paths[a] = Path(p)
     else:
-        for a in ARMS:
+        for a in arms:
             # Two traps in one lookup. run_steering prefixes the out-dir leaf with the
             # contrast/property tag (steering_diffmean_hydro_3a_random_gravy_smoke), so
             # match on the suffix; and RunLogger's redirect leaves an EMPTY directory of
@@ -154,7 +169,7 @@ def main() -> None:
             if hit:
                 paths[a] = hit
 
-    missing = [a for a in ARMS if a not in paths]
+    missing = [a for a in arms if a not in paths]
     if missing:
         print(f"[step3a] missing arm(s): {', '.join(missing)} -- nothing to compare yet.")
         if not paths:
@@ -173,13 +188,14 @@ def main() -> None:
         print("[step3a] no random control -> the decision rule cannot be applied.")
         return
 
-    report = {"property": args.property, "tag": args.tag, "arms": {}}
+    report = {"property": args.property, "tag": args.tag,
+              "arm_names": list(arms), "arms": {}}
     ctrl = data["random"]
     ctrl_attr = attributable(ctrl["rows"])
     sd = ctrl["pool_sd"]
 
     print("\n=== attributable effect (differenced against each arm's own alpha=0, per init)")
-    for a in ARMS:
+    for a in arms:
         if a not in data:
             continue
         attr = attributable(data[a]["rows"])
@@ -204,7 +220,7 @@ def main() -> None:
 
     print("\n=== junk and structure (clean rows = gate-passing, both sides)")
     verdict = {}
-    for a in ARMS:
+    for a in arms:
         if a not in data:
             continue
         rows = data[a]["rows"]
@@ -218,9 +234,18 @@ def main() -> None:
               f"  {a:13s} %degen {100*deg/max(n,1):5.1f}   clean pLDDT    n/a")
         if pt:
             print(f"                 clean pTM {np.mean(pt):.4f} (n={len(pt)})")
+        # How concentrated the arm's edits were. A ranking selector re-scores every round
+        # and can re-pick the same residues indefinitely, so an arm can match random on
+        # every other line while having rewritten one patch instead of the protein --
+        # a different intervention, not a better one. Absent for pre-SITE_COLUMNS runs.
+        cov = [r["coverage"] for r in rows if r["coverage"] is not None]
+        if cov:
+            print(f"                 edit coverage {np.mean(cov):.3f} of the sequence "
+                  f"(n={len(cov)})")
         verdict[a] = {"pct_degen": 100 * deg / max(n, 1),
                       "clean_plddt": float(np.mean(pl)) if pl else None,
-                      "clean_ptm": float(np.mean(pt)) if pt else None}
+                      "clean_ptm": float(np.mean(pt)) if pt else None,
+                      "edit_coverage": float(np.mean(cov)) if cov else None}
         report["arms"].setdefault(a, {}).update(verdict[a])
 
     # ---- the preregistered decision rule ----
@@ -231,7 +256,7 @@ def main() -> None:
     # on any axis counted. The rule needs divergence, %degen AND pTM, so all three are
     # tested and an arm that trades one for another is reported as a trade-off.
     print("\n=== decision rule (docs/PLAN_steps_3_4.md, fixed before the run)")
-    if not any(verdict.get(a, {}).get("clean_ptm") is not None for a in ARMS):
+    if not any(verdict.get(a, {}).get("clean_ptm") is not None for a in arms):
         print("  pTM/pLDDT are absent -- the folding stage (submit_fold.sh) has not run on")
         print("  these arms yet, so the rule CANNOT be applied: it needs divergence, %degen")
         print("  AND pTM at matched budget. Run folding, then re-run this script.")
@@ -244,7 +269,7 @@ def main() -> None:
         print(f"  paired on {len(shared)} cells shared by every arm")
         ctl = cells["random"]
         wins, notes = [], {}
-        for a in ("off_manifold", "typical"):
+        for a in [x for x in arms if x != "random"]:
             if a not in cells:
                 continue
             arm = cells[a]

@@ -625,7 +625,8 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
                           diag_fn: Optional[Callable[[int, torch.Tensor, torch.Tensor], None]] = None,
                           select_fn: Optional[Callable[[int, str], float]] = None,
                           log_fn: Optional[Callable[[int, str], None]] = None,
-                          stop_fn: Optional[Callable[[int, torch.Tensor], bool]] = None
+                          stop_fn: Optional[Callable[[int, torch.Tensor], bool]] = None,
+                          site_fn: Optional[Callable[[int, torch.Tensor], None]] = None
                           ) -> str:
     """Shared masked-Gibbs refinement loop (spec Part 2A/2B): starting from
     `init_tokens` (already containing cls/eos, shape (1, L+2)), run `n_rounds` of
@@ -662,6 +663,15 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
     is what keeps the adaptive arm and its preset-round control running byte-identical
     code everywhere except the one decision. Costs one extra clean forward per round,
     paid only by arms that actually monitor.
+
+    `site_fn(round_idx, positions)`, if given, is called each round with the 0-based
+    interior positions this round masked, purely for bookkeeping. It exists because the
+    ranking selectors have a failure mode uniform masking cannot have: the score is
+    recomputed every round from the CURRENT sequence, so a position whose score stays
+    lowest is re-picked every round, and 30 rounds of k edits can touch as few as k
+    distinct residues. Whether a selector spends its budget broadly or re-writes one
+    patch is not visible in the efficacy or foldability numbers, so it has to be counted
+    separately (see `sites_*` in the Exp B CSV).
 
     `no_revisit=True` draws each round's positions from the ones NOT YET resampled
     instead of from all L, so `1/mask_fraction` rounds cover every position exactly
@@ -769,6 +779,8 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
         else:
             order = torch.randperm(cand.numel(), generator=generator)[:kk]
         perm = cand[order]
+        if site_fn is not None:
+            site_fn(round_idx, perm)
         if no_revisit:
             keep = torch.ones(pending.numel(), dtype=torch.bool)
             keep[order] = False
@@ -1143,6 +1155,13 @@ CANDIDATE_COLUMNS: List[str] = ["n_candidates", "candidate_select_by",
 #: where the criterion never fired is visible rather than indistinguishable from a fixed
 #: one.
 STOP_COLUMNS: List[str] = ["stop_criterion", "stop_round", "n_rounds_requested"]
+
+#: Edit-site bookkeeping, written by the masked-Gibbs decoder only (the beam decoder makes
+#: single-residue edits by a different rule and gets no `site_fn`). These exist to make the
+#: ranking selectors' concentration visible: `--mask-selection relatedness` re-scores every
+#: round, so nothing stops it from re-picking the same residues until the run ends, and
+#: `sites_coverage` is the only column that would show it.
+SITE_COLUMNS: List[str] = ["sites_edits", "sites_unique", "sites_coverage"]
 
 
 def stop_key(direction: str, corrected: bool, alpha: float, init_id: str) -> str:
@@ -2572,6 +2591,7 @@ def main():
                           + (MAHA_COLUMNS if maha is not None else [])
                           + (CANDIDATE_COLUMNS if args.n_candidates > 1 else [])
                           + (STOP_COLUMNS if args.stop_criterion != "none" else [])
+                          + (SITE_COLUMNS if args.decoder == "gibbs" else [])
                           + ["sequence"])
 
         mode = "a" if existing else "w"
@@ -2920,7 +2940,17 @@ def main():
                                         _at[0] = round_idx + 1
                                     return stop
 
-                            def generate_once(_sel=select_fn):
+                            # Which residues the selector actually spent its budget on.
+                            # Reset per generation (and so per best-of-N candidate, which
+                            # leaves the winner's own tally in place for n_candidates=1 --
+                            # every selector run so far).
+                            _sites: List[int] = []
+
+                            def _record_sites(round_idx, positions, _s=_sites):
+                                _s.extend(int(p) for p in positions.tolist())
+
+                            def generate_once(_sel=select_fn, _s=_sites):
+                                _s.clear()
                                 if args.decoder == "beam":
                                     # beam search shares steer_fn/correct_fn (steering + GLP enter
                                     # through the PLL matrix A) but is Exp B only; select_fn/log_fn
@@ -2957,7 +2987,8 @@ def main():
                                     # Step 3B's per-sequence stopping policy; None unless
                                     # --stop-criterion is set, so the fixed-round arm runs
                                     # the identical loop with no extra forward.
-                                    stop_fn=stop_fn)
+                                    stop_fn=stop_fn,
+                                    site_fn=_record_sites)
 
                             if args.n_candidates > 1:
                                 cand_scorer = make_sequence_scorer(
@@ -2995,6 +3026,19 @@ def main():
                             # ceiling -- recorded as n_rounds so the mean stop round is
                             # computed over what actually happened, with
                             # n_rounds_requested alongside to show the ceiling was hit.
+                            # Where the budget went. `sites_edits` is the total number of
+                            # position-edits (rounds x k, after any early stop),
+                            # `sites_unique` how many DISTINCT residues those touched, and
+                            # `sites_coverage` that as a fraction of the protein. For
+                            # uniform random at 30x10% the ratio is ~1/3 by the coupon
+                            # collector; a ranking selector that locks onto one patch
+                            # drives it to k/L with no other number moving.
+                            site_cols = {
+                                "sites_edits": len(_sites),
+                                "sites_unique": len(set(_sites)),
+                                "sites_coverage": (len(set(_sites)) / length) if length else "",
+                            } if _sites else {}
+
                             stop_cols = {}
                             if args.stop_criterion != "none":
                                 realized = (_stopped_at[0] if _stopped_at[0] is not None
@@ -3075,6 +3119,7 @@ def main():
                                       "plddt": plddt, "ptm": ptm, "direction": direction,
                                       **maha_columns(maha, acts_final, tau_filter),
                                       **cand_cols,
+                                      **site_cols,
                                       **stop_cols,
                                       "sequence": seq}
                                 concept_score = delta_prop
