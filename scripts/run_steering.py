@@ -699,11 +699,13 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
         best_seq = decode()
         best_score = select_fn(-1, best_seq)
 
-    # relatedness and confidence both rank positions and take a fixed edit budget; honor
-    # --n-mutations if set, else default to the same round(mask_fraction * L) the random loop
-    # uses so the modes are compared at an identical number of edits per round.
-    k = n_mutations if (selection in ("relatedness", "confidence", "off_manifold", "typical")
-                        and n_mutations) else max(1, round(mask_fraction * L))
+    # Every selection rule takes the same edit budget k: --n-mutations when given (Huang et
+    # al.'s fixed T, which is a COUNT and not a fraction, so it cannot be expressed as a
+    # mask fraction across sequences of different length), else round(mask_fraction * L).
+    # `random` honours it too, because the control for "their rule at their T" has to be
+    # "uniform masking at the same T" -- otherwise the comparison confounds WHICH positions
+    # move with HOW MANY. No run predating this passed --n-mutations, so none changes.
+    k = n_mutations if n_mutations else max(1, round(mask_fraction * L))
     k = min(max(1, k), L)
     # Positions still eligible this round. Under --mask-without-replacement this shrinks
     # as positions get used up (the pool Huang et al. draw from); otherwise it stays all
@@ -1878,9 +1880,12 @@ def main():
                          "partly comes from revisiting — expect efficacy to drop too, and "
                          "report both axes.")
     ap.add_argument("--n-mutations", type=int,
-                    help="[--mask-selection relatedness] mutation sites per round (Huang et "
-                         "al.'s T). Defaults to round(mask_fraction * L) so the edit budget "
-                         "matches the random baseline unless set.")
+                    help="Mutation sites per round as a fixed COUNT (Huang et al.'s T; they "
+                         "use T=4 over R=8 rounds for thermostability, T=2 over R=4 for "
+                         "solubility and GFP). Applies to EVERY --mask-selection including "
+                         "random, so their rule at their T has a uniform-masking control at "
+                         "the same T. Unset: k = round(mask_fraction * L), the budget every "
+                         "existing run used.")
     ap.add_argument("--decoder", choices=["gibbs", "beam"], default="gibbs",
                     help="[B] sequence decoder. 'gibbs' (default): the masked-Gibbs refinement "
                          "loop (--n-rounds x --mask-fraction resampling). 'beam': temperature-"
