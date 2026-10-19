@@ -151,6 +151,104 @@ def figure_two(cells: list[dict], alphas: list[float], nat: Optional[dict],
     print(f"wrote {out}")
 
 
+
+def figure_three(cells: list[dict], alpha: float, nat: Optional[dict], out: Path) -> None:
+    """The grid as a grid: rounds x mask fraction, one heatmap per quantity.
+
+    Lines were the wrong form once the second knob was real. Four mask fractions as four
+    series over rounds is a 2-D field drawn as 1-D slices, and it makes an unmeasured cell
+    indistinguishable from a cell between two markers. A heatmap puts one square per
+    (rounds, fraction) and leaves the holes visibly empty, which is also the honest way to
+    show a rectangle that is not yet full.
+
+    Three panels, and the color job differs per panel, which is the whole reason not to use
+    one ramp for all three:
+      - property gained and pLDDT are MAGNITUDES -> one hue, light to dark (sequential)
+      - corrected minus naive has a meaningful ZERO -> two hues with a neutral midpoint
+        (diverging), symmetric about 0 so that the midpoint is the midpoint
+    Every square is annotated with its value, so the reading never depends on judging a
+    color, and the color carries the pattern.
+    """
+    import numpy as np
+    from matplotlib.colors import TwoSlopeNorm
+
+    rounds = sorted({c["k"] for c in cells})
+    fracs = sorted({c["frac"] for c in cells})
+    idx = {(c["k"], c["frac"]): c for c in cells}
+
+    def grid(fn):
+        m = np.full((len(fracs), len(rounds)), np.nan)
+        for i, f in enumerate(fracs):
+            for j, k in enumerate(rounds):
+                c = idx.get((k, f))
+                if c is None:
+                    continue
+                v = fn(c)
+                if v is not None:
+                    m[i, j] = v
+        return m
+
+    prop = grid(lambda c: c["eff"].get((alpha, True)))
+    pl = grid(lambda c: c["fold_arm"].get((True, alpha), {}).get("plddt"))
+    gap = grid(lambda c: (lambda a_, b_: None if a_ is None or b_ is None else a_ - b_)(
+        c["fold_arm"].get((True, alpha), {}).get("plddt"),
+        c["fold_arm"].get((False, alpha), {}).get("plddt")))
+    # GLP loss enters ONLY as the paired corrected-minus-naive difference. The absolute
+    # value is banned as a quality metric (SS19.3): both arms sit below the
+    # real-activation baseline, so "lower" does not mean "more protein-like". Negative
+    # here = the correction moved the final activation toward the prior's own notion of
+    # typical, which is a statement about the operator and not about the protein. It needs
+    # no fold stage, so it is filled wherever the property panel is.
+    loss = grid(lambda c: c["loss_arm"].get((True, alpha)))
+
+    lim = float(np.nanmax(np.abs(gap))) if np.isfinite(gap).any() else 1.0
+    llim = float(np.nanmax(np.abs(loss))) if np.isfinite(loss).any() else 1.0
+    panels = [
+        ("Property gained\n(corrected arm)", prop, "Greens", None, "{:.2f}"),
+        ("Foldability\n(clean pLDDT, corrected)", pl, "Blues", None, "{:.0f}"),
+        ("Corrector vs naive\n(pLDDT, 0 = no difference)", gap, "RdBu",
+         TwoSlopeNorm(vmin=-lim, vcenter=0.0, vmax=lim), "{:+.1f}"),
+        # Reversed ramp: for GLP loss LOWER is "nearer the prior's typical", so the cool
+        # end has to mean the same direction as the cool end next door (corrector ahead).
+        ("Corrector vs naive\n(GLP loss, operator diagnostic)", loss, "RdBu_r",
+         TwoSlopeNorm(vmin=-llim, vcenter=0.0, vmax=llim), "{:+.3f}"),
+    ]
+    fig, axes = plt.subplots(1, 4, figsize=(18.5, 3.5), facecolor=SURFACE)
+    for ax, (title, m, cmap, norm, numfmt) in zip(axes, panels):
+        ax.set_facecolor(SURFACE)
+        im = ax.imshow(m, cmap=cmap, norm=norm, aspect="auto", origin="lower")
+        ax.set_xticks(range(len(rounds)), [str(k) for k in rounds])
+        ax.set_yticks(range(len(fracs)), [f"{100*f:g}%" for f in fracs])
+        ax.set_xlabel("rounds", color=INK, fontsize=10)
+        ax.set_ylabel("masked per round", color=INK, fontsize=10)
+        ax.set_title(title, color=INK, fontsize=10, loc="left", pad=6)
+        ax.tick_params(colors=INK2, labelsize=9)
+        for sp in ax.spines.values():
+            sp.set_visible(False)
+        for i in range(len(fracs)):
+            for j in range(len(rounds)):
+                if not np.isfinite(m[i, j]):
+                    # an unrun cell, said rather than left to look like a gap in a line
+                    ax.text(j, i, "·", ha="center", va="center", color=GRID, fontsize=14)
+                    continue
+                # ink on the light half of the ramp, paper on the dark half
+                scale = (abs(norm.vmax) if norm is not None else np.nanmax(m))
+                rel = abs(m[i, j]) / (scale if scale else 1.0)
+                ax.text(j, i, numfmt.format(m[i, j]), ha="center", va="center",
+                        fontsize=8, color=("#ffffff" if rel > 0.62 else INK))
+        cb = fig.colorbar(im, ax=ax, fraction=0.045, pad=0.03)
+        cb.outline.set_visible(False)
+        cb.ax.tick_params(colors=INK2, labelsize=8)
+    fig.suptitle(f"The grid as a grid, $\\alpha$={alpha:g}   "
+                 f"(· = not run; natural starts fold at "
+                 f"{nat['plddt']:.1f} pLDDT)" if nat and nat.get("plddt") else
+                 f"The grid as a grid, $\\alpha$={alpha:g}   (· = not run)",
+                 color=INK, fontsize=10.5, x=0.012, ha="left", y=0.98)
+    fig.tight_layout(rect=(0, 0, 1, 0.9))
+    fig.savefig(out, dpi=200, facecolor=SURFACE)
+    print(f"wrote {out}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -160,6 +258,8 @@ def main() -> None:
     ap.add_argument("--alpha", type=float, default=5.0,
                     help="alpha the property panel is read at (default 5)")
     ap.add_argument("--out", default="docs/figures/rounds_mask_grid.png")
+    ap.add_argument("--out3", default="docs/figures/rounds_mask_heatmap.png",
+                    help="third figure: the grid as a heatmap, at --alpha")
     ap.add_argument("--out2", default="docs/figures/rounds_mask_alpha.png",
                     help="second figure: efficacy vs coverage, per mask fraction and alpha")
     args = ap.parse_args()
@@ -266,6 +366,9 @@ def main() -> None:
     all_alphas = sorted({a for c in cells for (a, _) in c["eff"]})
     figure_two(collect(root, prop_col, require_fold=False), all_alphas, nat,
                    Path(args.out2))
+
+    figure_three(collect(root, prop_col, require_fold=False), args.alpha, nat,
+                 Path(args.out3))
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)

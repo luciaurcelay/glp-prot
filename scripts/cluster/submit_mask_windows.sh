@@ -102,12 +102,20 @@ BLOCK="${GLP_BLOCK:-both}"
 BLOCK1="10:0.025 10:0.05 10:0.20"
 BLOCK2="5:0.20 20:0.05"
 
-case "$BLOCK" in
-  1)    CELLS="$BLOCK1" ;;
-  2)    CELLS="$BLOCK2" ;;
-  both) CELLS="$BLOCK1 $BLOCK2" ;;
-  *) echo "unknown GLP_BLOCK '$BLOCK' (1|2|both)" >&2; exit 2 ;;
-esac
+# GLP_CELLS overrides the two named blocks with an explicit "rounds:fraction" list. The
+# blocks were chosen to probe a window and a constant-budget diagonal, which is a sparse
+# sample by design; filling a full rounds x fraction rectangle needs an arbitrary list, and
+# a fraction measured at ONE rounds setting is a point that cannot be read as a trend.
+if [ -n "${GLP_CELLS:-}" ]; then
+  CELLS="$GLP_CELLS"
+else
+  case "$BLOCK" in
+    1)    CELLS="$BLOCK1" ;;
+    2)    CELLS="$BLOCK2" ;;
+    both) CELLS="$BLOCK1 $BLOCK2" ;;
+    *) echo "unknown GLP_BLOCK '$BLOCK' (1|2|both)" >&2; exit 2 ;;
+  esac
+fi
 
 if [ "${SMOKE:-0}" = "1" ]; then
   NSEQ=2; CELLS="2:0.20"; ALPHAS="0,5"

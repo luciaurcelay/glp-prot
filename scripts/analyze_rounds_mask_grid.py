@@ -178,6 +178,38 @@ def corrector_cost(clean: List[dict]) -> Optional[dict]:
             "p": float(wilcoxon(d).pvalue)}
 
 
+def loss_by_arm(clean: List[dict]) -> Dict[Tuple[bool, float], Optional[float]]:
+    """{(corrected, alpha): paired mean GLP diffusion loss, corrected minus naive}.
+
+    PAIRED and differenced on purpose. SS19.3 bans absolute diffusion loss as a quality
+    metric -- both arms score BELOW the real-activation baseline, so a low number does not
+    mean "more protein-like" -- and SS30 extends that ban to within-trajectory monitoring.
+    What survives is the within-alpha paired comparison, as an operator diagnostic: it says
+    whether the correction moved the final activation toward the prior's own notion of
+    typical, and nothing about whether that made a better protein.
+
+    Keyed by (True, alpha) for the difference and (False, alpha) for the naive arm's own
+    mean, so a caller can plot either and the difference is the one with a defined zero.
+    """
+    out: Dict[Tuple[bool, float], Optional[float]] = {}
+    for alpha in sorted({float(r["alpha"]) for r in clean}):
+        pairs: Dict[tuple, dict] = {}
+        for r in clean:
+            if float(r["alpha"]) != alpha or not r.get("diffusion_loss"):
+                continue
+            try:
+                v = float(r["diffusion_loss"])
+            except ValueError:
+                continue
+            pairs.setdefault((r["init_sequence_id"], r["direction"]), {})[
+                truthy(r["corrected"])] = v
+        both = [(v[False], v[True]) for v in pairs.values() if True in v and False in v]
+        if both:
+            out[(True, alpha)] = mean([b - a for a, b in both])
+            out[(False, alpha)] = mean([a for a, _ in both])
+    return out
+
+
 def summarise(run_dir: Path, prop_col: str) -> dict:
     rows = load_cell(run_dir)
     clean = [r for r in rows if not is_degenerate_sequence(r["sequence"])]
@@ -190,6 +222,7 @@ def summarise(run_dir: Path, prop_col: str) -> dict:
         "eff": attributable(rows, prop_col),
         "fold_arm": fold_by_arm(clean),
         "cost": corrector_cost(clean),
+        "loss_arm": loss_by_arm(clean),
     }
 
 
