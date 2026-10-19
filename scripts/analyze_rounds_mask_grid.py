@@ -97,6 +97,8 @@ def attributable(rows: List[dict], prop_col: str) -> Dict[Tuple[float, bool], fl
     """Per-(alpha, arm) up-down divergence, each row differenced against its own arm's
     alpha=0 run on the same init. Returns {} for a cell with no alpha grid (natural starts).
     """
+    if not rows or prop_col not in rows[0]:
+        return {}
     base = {(r["init_sequence_id"], r["direction"], truthy(r["corrected"])): float(r[prop_col])
             for r in rows if float(r["alpha"]) == 0.0}
     out: Dict[Tuple[float, bool], float] = {}
@@ -116,6 +118,61 @@ def attributable(rows: List[dict], prop_col: str) -> Dict[Tuple[float, bool], fl
     return out
 
 
+def fold_by_arm(clean: List[dict]) -> Dict[Tuple[bool, float], dict]:
+    """{(corrected, alpha): {plddt, ptm, n}} over clean rows.
+
+    Pooling the two arms' foldability hides the only thing the corrector can be charged
+    for. SS19.2 is the reason this has to be per (arm, alpha) and not per arm: the
+    correction's pLDDT cost is -0.012 pTM (p=0.43) at 30 rounds and -8.4 pLDDT
+    (p=1.8e-35) at 5 rounds/T=0.5, and both are right -- at 30 rounds BOTH arms are on
+    the decoder's floor, so there is nothing left for the correction to cost. A grid is
+    the only way to see where between those points the cost appears, and an alpha=0 cell
+    separates what the operator costs from what the steering costs.
+    """
+    out: Dict[Tuple[bool, float], dict] = {}
+    for arm in (False, True):
+        for alpha in sorted({float(r["alpha"]) for r in clean}):
+            sel = [r for r in clean
+                   if truthy(r["corrected"]) == arm and float(r["alpha"]) == alpha]
+            pl = [float(r["_plddt"]) for r in sel if r["_plddt"]]
+            pt = [float(r["_ptm"]) for r in sel if r["_ptm"]]
+            if pl or pt:
+                out[(arm, alpha)] = {"plddt": mean(pl), "ptm": mean(pt), "n": len(pl)}
+    return out
+
+
+def corrector_cost(clean: List[dict]) -> Optional[dict]:
+    """The operator's clean-row pLDDT cost at alpha=0, PAIRED on (init, direction).
+
+    Paired and at alpha=0 for two separate reasons. Paired because the arms are run on the
+    same starting proteins and an unpaired difference of means throws that away; at alpha=0
+    because the correction's drift exists with no steering at all (SS14.5/SS19.2), so a cost
+    measured at alpha>0 silently bills the operator for what the steering did.
+
+    Returns the mean, a bootstrap 95% CI and a Wilcoxon p, because the cost in this regime
+    turns out to be smaller than its own noise -- and a point estimate alone invites a
+    gain/cost ratio whose denominator is noise. An earlier version of this table printed
+    exactly that ratio and made r2 look 7x better than r10 off a -0.1 pLDDT denominator.
+    """
+    pairs: Dict[tuple, dict] = {}
+    for r in clean:
+        if float(r["alpha"]) != 0.0 or not r["_plddt"]:
+            continue
+        pairs.setdefault((r["init_sequence_id"], r["direction"]), {})[
+            truthy(r["corrected"])] = float(r["_plddt"])
+    both = [(v[False], v[True]) for v in pairs.values() if True in v and False in v]
+    if len(both) < 6:
+        return None
+    import numpy as np
+    from scipy.stats import wilcoxon
+    d = np.array([b - a for a, b in both])
+    rng = np.random.default_rng(0)
+    boot = [float(rng.choice(d, d.size).mean()) for _ in range(5000)]
+    return {"n": int(d.size), "mean": float(d.mean()),
+            "lo": float(np.percentile(boot, 2.5)), "hi": float(np.percentile(boot, 97.5)),
+            "p": float(wilcoxon(d).pvalue)}
+
+
 def summarise(run_dir: Path, prop_col: str) -> dict:
     rows = load_cell(run_dir)
     clean = [r for r in rows if not is_degenerate_sequence(r["sequence"])]
@@ -126,6 +183,8 @@ def summarise(run_dir: Path, prop_col: str) -> dict:
         "ptm": mean([float(r["_ptm"]) for r in clean if r["_ptm"]]),
         "n_folded": sum(1 for r in clean if r["_plddt"]),
         "eff": attributable(rows, prop_col),
+        "fold_arm": fold_by_arm(clean),
+        "cost": corrector_cost(clean),
     }
 
 
@@ -191,6 +250,49 @@ def main() -> None:
             line += (f" {fmt(s['eff'].get((alpha, False)),'+.3f'):>8}"
                      f" {fmt(s['eff'].get((alpha, True)),'+.3f'):>8}")
         print(line)
+    # ---- the four surfaces, per cell ----
+    #
+    # The question this answers: is there an operating region where the density corrector
+    # earns its cost? It cannot be read off the pooled table above, because that charges
+    # the correction nothing (both arms averaged together) and because the property gain
+    # and the foldability cost live in different columns at different alphas.
+    #
+    # Each row is ONE cell. `prop` is the steering-attributable up-down divergence at the
+    # largest alpha; `pLDDT` is clean-row mean at alpha=0, i.e. the OPERATOR's cost with no
+    # steering in it (SS19.2's point: the correction's drift is present at alpha=0, so a
+    # cost measured at alpha=5 silently includes what the steering did). `gain/cost` is the
+    # property the correction buys per pLDDT point it spends -- the only number that can
+    # have an optimum, and meaningless where the cost is negative (the correction is free
+    # there, which is itself the finding, not a divide-by-zero).
+    amax = alphas_seen[-1] if alphas_seen else None
+    if amax is not None:
+        print("\n=== the four surfaces (property at alpha=%g, pLDDT at alpha=0)" % amax)
+        print(f"{'k':>3} {'mask':>6} {'cover':>6} "
+              f"{'propNai':>8} {'propCor':>8} {'dProp':>7} "
+              f"{'plddtNai':>9} {'plddtCor':>9} {'dpLDDT':>7} {'95% CI':>16} {'p':>6}")
+        for s in results:
+            k, frac = s["k"], s["frac"]
+            cover = 100.0 * (1.0 - (1.0 - frac) ** k)
+            pn, pc = s["eff"].get((amax, False)), s["eff"].get((amax, True))
+            fn = s["fold_arm"].get((False, 0.0), {}).get("plddt")
+            fc = s["fold_arm"].get((True, 0.0), {}).get("plddt")
+            dp = (pc - pn) if (pn is not None and pc is not None) else None
+            c = s["cost"]
+            ci = f"[{c['lo']:+.2f},{c['hi']:+.2f}]" if c else "--"
+            tag = ""
+            if c and c["lo"] <= 0.0 <= c["hi"]:
+                tag = "  <- cost not distinguishable from 0"
+            print(f"{k:>3} {frac:>6.3f} {cover:>5.0f}% "
+                  f"{fmt(pn,'+.3f'):>8} {fmt(pc,'+.3f'):>8} {fmt(dp,'+.3f'):>7} "
+                  f"{fmt(fn,'.1f'):>9} {fmt(fc,'.1f'):>9} "
+                  f"{(format(c['mean'],'+.2f') if c else '--'):>7} {ci:>16} "
+                  f"{(format(c['p'],'.3f') if c else '--'):>6}{tag}")
+        print("\ndProp = corrected - naive property divergence (what the corrector buys).")
+        print("dpLDDT = corrected - naive clean pLDDT at alpha=0, PAIRED on (init,direction):")
+        print("  what the OPERATOR costs with no steering mixed in, with a bootstrap 95% CI")
+        print("  and a Wilcoxon p. No gain/cost ratio is printed on purpose -- where the CI")
+        print("  spans 0 the denominator is noise and any ratio is an artifact of it.")
+
     print("\nbudget = rounds x mask fraction (edits per residue); cover = 1-(1-f)^k, the "
           "expected fraction of positions touched at least once (masking is WITH "
           "replacement).\nEfficacy columns are steering-attributable up-down divergence in "
