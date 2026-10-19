@@ -70,29 +70,26 @@ MASK_COLORS = {0.025: "#2a78d6", 0.05: "#eb6834", 0.10: "#1baf7a", 0.20: "#eda10
 
 def figure_two(cells: list[dict], alphas: list[float], nat: Optional[dict],
                out: Path) -> None:
-    """Rounds on x, mask fraction as the series, property AND pLDDT as the two rows.
+    """What the corrector CHANGES: corrected minus naive, per mask fraction and alpha.
 
-    Both arms are drawn. Arm is a LINESTYLE (solid corrected, dashed + hollow naive) and
-    mask fraction is the color, rather than eight colored series: four hues with a second
-    channel stays readable and keeps identity off color alone, which eight hues would not.
-    The vertical distance between a dashed and a solid line of the same color is what the
-    corrector buys at that fraction, read directly off the panel.
+    Drawing both arms needed four colors times two linestyles -- eight lines a panel, and
+    the quantity anyone actually reads off it is the vertical distance between each pair.
+    So the difference is computed instead of left to the eye: the arm dimension collapses,
+    four clean lines remain, and the zero rule turns "is the corrector worth it here" into
+    a question about which side of a line a point sits on.
 
-    Round 0 is the un-decoded start in both rows: divergence 0 by construction, and the
-    natural starts' pLDDT. The x axis is symlog so that 0 can appear at all.
+    What is lost is the absolute level -- a +1 gain means something different at pLDDT 70
+    than at 53. Figure 1 carries the levels for the 10% series, and that is the division
+    of labour: levels there, differences here.
 
-    The pLDDT row is sparse on purpose rather than by omission: foldability needs the
-    separate fold stage, and at the time of writing only the 10% series is complete. A
-    fraction with one folded cell is drawn as a lone marker, not joined into a line that
-    would imply a trend through a single point.
+    Rows: what it buys (property divergence) and what it costs (clean pLDDT). Columns: one
+    per alpha, because the whole point is that the corrector's value is not a constant --
+    at alpha=0 there is no off-manifold push to undo, so no grid measured at alpha=0 alone
+    can find it.
     """
     alphas = [a for a in alphas if a > 0]
-    nat_pl = nat["plddt"] if (nat and nat.get("plddt")) else None
-    fig, axes = plt.subplots(2, len(alphas), figsize=(5.4 * len(alphas), 6.4),
-                             sharex=True, sharey="row", facecolor=SURFACE,
-                             squeeze=False)
-    # 0 is a plotted x position (the un-decoded start), so it needs a tick of its own --
-    # taking the ticks from the cells alone draws the point and labels no origin.
+    fig, axes = plt.subplots(2, len(alphas), figsize=(5.2 * len(alphas), 6.0),
+                             sharex=True, sharey="row", facecolor=SURFACE, squeeze=False)
     rounds_seen = [0] + sorted({c["k"] for c in cells})
     for j, alpha in enumerate(alphas):
         for i, row in enumerate(("property", "plddt")):
@@ -105,48 +102,38 @@ def figure_two(cells: list[dict], alphas: list[float], nat: Optional[dict],
             for side in ("left", "bottom"):
                 ax.spines[side].set_color(GRID)
             ax.tick_params(colors=INK2, labelsize=9)
+            ax.axhline(0, color=INK2, lw=1.1, zorder=2)
             for frac in sorted(MASK_COLORS):
                 sel = sorted((c for c in cells if abs(c["frac"] - frac) < 1e-9),
                              key=lambda c: c["k"])
-                for arm in (True, False):
+                pts = []
+                for c in sel:
                     if row == "property":
-                        pts = [(c["k"], c["eff"].get((alpha, arm))) for c in sel]
-                        zero = 0.0
+                        a_, b_ = c["eff"].get((alpha, True)), c["eff"].get((alpha, False))
                     else:
-                        pts = [(c["k"], c["fold_arm"].get((arm, alpha), {}).get("plddt"))
-                               for c in sel]
-                        zero = nat_pl
-                    pts = [(k, v) for k, v in pts if v is not None]
-                    if not pts:
-                        continue
-                    xs = ([0] if zero is not None else []) + [k for k, _ in pts]
-                    ys = ([zero] if zero is not None else []) + [v for _, v in pts]
-                    style = dict(color=MASK_COLORS[frac], marker="o", ms=5.5, zorder=3)
-                    if arm:
-                        style.update(ls="-", mec=SURFACE, mew=1.2,
-                                     label=f"{100*frac:g}%")
-                    else:
-                        # hollow + dashed: the naive arm reads as the lighter of the pair
-                        # at a glance, and the gap to its solid twin is the corrector
-                        style.update(ls=(0, (4, 2.5)), mfc=SURFACE, mew=1.6, lw=1.6)
-                    # one measured point: a marker, never a line implying a trend
-                    if len(pts) == 1:
-                        ax.plot([pts[0][0]], [pts[0][1]], ls="none",
-                                **{k2: v2 for k2, v2 in style.items() if k2 != "ls"})
-                    else:
-                        ax.plot(xs, ys, lw=style.pop("lw", 2.0), **style)
-            if row == "plddt" and nat_pl is not None:
-                ax.axhline(nat_pl, color=INK2, lw=1.2, ls=(0, (5, 4)), zorder=2)
-                if j == 0:
-                    ax.annotate(f"natural starts ({nat_pl:.1f})", (0, nat_pl),
-                                xytext=(4, -12), textcoords="offset points",
-                                color=INK2, fontsize=8.5)
+                        a_ = c["fold_arm"].get((True, alpha), {}).get("plddt")
+                        b_ = c["fold_arm"].get((False, alpha), {}).get("plddt")
+                    if a_ is not None and b_ is not None:
+                        pts.append((c["k"], a_ - b_))
+                if not pts:
+                    continue
+                # 0 rounds: neither the loop nor the correction has run, so the arms are
+                # the same protein and the difference is exactly 0 -- construction, not a
+                # measurement, but it is the honest left end of every line.
+                xs = [0] + [k for k, _ in pts]
+                ys = [0.0] + [v for _, v in pts]
+                style = dict(color=MASK_COLORS[frac], marker="o", ms=6, mec=SURFACE,
+                             mew=1.2, zorder=3, label=f"{100*frac:g}%")
+                if len(pts) == 1:
+                    ax.plot([pts[0][0]], [pts[0][1]], ls="none", **style)
+                else:
+                    ax.plot(xs, ys, lw=2.0, **style)
             if i == 0:
                 ax.set_title(f"$\\alpha$={alpha:g}", color=INK, fontsize=10.5,
                              loc="left", pad=5)
             if j == 0:
-                ax.set_ylabel("$\\Delta$gravy divergence" if i == 0
-                              else "clean pLDDT",
+                ax.set_ylabel("property bought\n($\\Delta$gravy divergence)" if i == 0
+                              else "foldability changed\n(clean pLDDT)",
                               color=INK, fontsize=10)
             if i == 1:
                 ax.set_xscale("symlog", linthresh=1)
@@ -154,18 +141,12 @@ def figure_two(cells: list[dict], alphas: list[float], nat: Optional[dict],
                 ax.set_xticks(rounds_seen)
                 ax.set_xticklabels([str(k) for k in rounds_seen])
                 ax.set_xlabel("rounds; 0 = the un-decoded start", color=INK, fontsize=10)
-    from matplotlib.lines import Line2D
-    handles, labels = axes[0][-1].get_legend_handles_labels()
-    handles += [Line2D([], [], color=INK2, ls="-", lw=2.0),
-                Line2D([], [], color=INK2, ls=(0, (4, 2.5)), lw=1.6)]
-    labels += ["corrected", "naive"]
-    axes[0][-1].legend(handles, labels, frameon=False, fontsize=8.5, labelcolor=INK2,
-                       loc="upper left", ncol=2, columnspacing=1.2,
-                       title="masked per round          arm",
-                       title_fontproperties={"size": 8.5})
-    fig.suptitle("Both outcomes against rounds, for four mask fractions and both arms",
-                 color=INK, fontsize=10.5, x=0.012, ha="left", y=0.985)
-    fig.tight_layout(rect=(0, 0, 1, 0.955))
+    axes[0][-1].legend(frameon=False, fontsize=8.5, labelcolor=INK2, loc="upper left",
+                       title="masked per round", title_fontproperties={"size": 8.5})
+    fig.suptitle("What the corrector changes: corrected minus naive  "
+                 "(above 0 = corrector ahead)", color=INK, fontsize=10.5, x=0.012,
+                 ha="left", y=0.985)
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
     fig.savefig(out, dpi=200, facecolor=SURFACE)
     print(f"wrote {out}")
 
