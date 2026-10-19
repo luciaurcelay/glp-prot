@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+from typing import Optional
 
 import matplotlib
 matplotlib.use("Agg")
@@ -67,27 +68,33 @@ def collect(root: Path, prop_col: str, require_fold: bool = True) -> list[dict]:
 MASK_COLORS = {0.025: "#2a78d6", 0.05: "#eb6834", 0.10: "#1baf7a", 0.20: "#eda100"}
 
 
-def figure_two(cells: list[dict], alphas: list[float], out: Path) -> None:
-    """Does coverage unify the mask fractions, or does the fraction matter on its own?
+def figure_two(cells: list[dict], alphas: list[float], nat: Optional[dict],
+               out: Path) -> None:
+    """Rounds on x, mask fraction as the series, property AND pLDDT as the two rows.
 
-    One panel per (alpha, arm). Within a panel, x is COVERAGE and each mask fraction is its
-    own line, so the question is read off the geometry: if the fractions lie on a common
-    curve, coverage is the controlling variable and `how many distinct residues you
-    rewrite` is the whole story. If a fraction sits systematically above the others at the
-    same coverage, then rewriting many residues in few passes is not the same intervention
-    as rewriting the same residues in many passes, and coverage is not sufficient.
+    The arm is not a facet here: Figure 1 already compares naive against corrected, and
+    this figure asks a different question -- how the two outcomes move with the two knobs
+    the decoding loop actually exposes. Everything shown is the CORRECTED arm, said in the
+    row labels rather than left to be assumed.
 
-    Efficacy needs no folding, so every cell of the grid appears here -- unlike the pLDDT
-    panels, which are limited to what the fold stage has processed. The attributable
-    effect is undefined at alpha=0 (it is differenced AGAINST alpha=0), so alpha=0 is not
-    a panel; coverage 0 is pinned at divergence 0, which is construction, not measurement.
+    Round 0 is the un-decoded start in both rows: divergence 0 by construction, and the
+    natural starts' pLDDT. The x axis is symlog so that 0 can appear at all.
+
+    The pLDDT row is sparse on purpose rather than by omission: foldability needs the
+    separate fold stage, and at the time of writing only the 10% series is complete. A
+    fraction with one folded cell is drawn as a lone marker, not joined into a line that
+    would imply a trend through a single point.
     """
     alphas = [a for a in alphas if a > 0]
-    fig, axes = plt.subplots(len(alphas), 2, figsize=(10.4, 2.9 * len(alphas)),
+    nat_pl = nat["plddt"] if (nat and nat.get("plddt")) else None
+    fig, axes = plt.subplots(2, len(alphas), figsize=(5.4 * len(alphas), 6.4),
                              sharex=True, sharey="row", facecolor=SURFACE,
                              squeeze=False)
-    for i, alpha in enumerate(alphas):
-        for j, (arm, armlab) in enumerate(((False, "naive"), (True, "corrected"))):
+    # 0 is a plotted x position (the un-decoded start), so it needs a tick of its own --
+    # taking the ticks from the cells alone draws the point and labels no origin.
+    rounds_seen = [0] + sorted({c["k"] for c in cells})
+    for j, alpha in enumerate(alphas):
+        for i, row in enumerate(("property", "plddt")):
             ax = axes[i][j]
             ax.set_facecolor(SURFACE)
             ax.grid(True, color=GRID, lw=0.8, alpha=0.9)
@@ -98,35 +105,51 @@ def figure_two(cells: list[dict], alphas: list[float], out: Path) -> None:
                 ax.spines[side].set_color(GRID)
             ax.tick_params(colors=INK2, labelsize=9)
             for frac in sorted(MASK_COLORS):
-                pts = sorted(((100 * c["cover"], c["eff"].get((alpha, arm)), c["k"])
-                              for c in cells if abs(c["frac"] - frac) < 1e-9
-                              and c["eff"].get((alpha, arm)) is not None),
-                             key=lambda t: t[0])
+                sel = sorted((c for c in cells if abs(c["frac"] - frac) < 1e-9),
+                             key=lambda c: c["k"])
+                if row == "property":
+                    pts = [(c["k"], c["eff"].get((alpha, True))) for c in sel]
+                    zero = 0.0
+                else:
+                    pts = [(c["k"], c["fold_arm"].get((True, alpha), {}).get("plddt"))
+                           for c in sel]
+                    zero = nat_pl
+                pts = [(k, v) for k, v in pts if v is not None]
                 if not pts:
                     continue
-                xs = [0.0] + [p[0] for p in pts]
-                ys = [0.0] + [p[1] for p in pts]
-                ax.plot(xs, ys, color=MASK_COLORS[frac], lw=2.0, marker="o", ms=6,
-                        mec=SURFACE, mew=1.2, zorder=3,
-                        label=f"{100*frac:g}% per round")
-                for x, y, k in pts:
-                    ax.annotate(f"{k}", (x, y), xytext=(0, 7),
-                                textcoords="offset points", color=INK2,
-                                fontsize=7.5, ha="center")
-            ax.set_title(f"$\\alpha$={alpha:g}, {armlab}", color=INK, fontsize=10,
-                         loc="left", pad=5)
+                xs = ([0] if zero is not None else []) + [k for k, _ in pts]
+                ys = ([zero] if zero is not None else []) + [v for _, v in pts]
+                # one measured point: a marker, never a line implying a trend
+                style = dict(color=MASK_COLORS[frac], marker="o", ms=6,
+                             mec=SURFACE, mew=1.2, zorder=3,
+                             label=f"{100*frac:g}%")
+                if len(pts) == 1:
+                    ax.plot([pts[0][0]], [pts[0][1]], ls="none", **style)
+                else:
+                    ax.plot(xs, ys, lw=2.0, **style)
+            if row == "plddt" and nat_pl is not None:
+                ax.axhline(nat_pl, color=INK2, lw=1.2, ls=(0, (5, 4)), zorder=2)
+                if j == 0:
+                    ax.annotate(f"natural starts ({nat_pl:.1f})", (0, nat_pl),
+                                xytext=(4, -12), textcoords="offset points",
+                                color=INK2, fontsize=8.5)
+            if i == 0:
+                ax.set_title(f"$\\alpha$={alpha:g}", color=INK, fontsize=10.5,
+                             loc="left", pad=5)
             if j == 0:
-                ax.set_ylabel("$\\Delta$gravy divergence", color=INK, fontsize=10)
-            if i == len(alphas) - 1:
-                ax.set_xlabel("coverage: distinct residues rewritten (%)",
+                ax.set_ylabel("$\\Delta$gravy divergence\n(corrected arm)" if i == 0
+                              else "clean pLDDT\n(corrected arm)",
                               color=INK, fontsize=10)
-    axes[0][1].legend(frameon=False, fontsize=8.5, labelcolor=INK2,
-                      loc="upper left", title="mask fraction",
-                      title_fontproperties={"size": 8.5})
-    fig.text(0.012, 0.5, "", rotation=90)
-    fig.suptitle("Steering efficacy vs coverage, by mask fraction  "
-                 "(point labels are rounds)", color=INK, fontsize=10.5, x=0.012,
-                 ha="left", y=0.985)
+            if i == 1:
+                ax.set_xscale("symlog", linthresh=1)
+                ax.set_xlim(left=-0.22)
+                ax.set_xticks(rounds_seen)
+                ax.set_xticklabels([str(k) for k in rounds_seen])
+                ax.set_xlabel("rounds; 0 = the un-decoded start", color=INK, fontsize=10)
+    axes[0][-1].legend(frameon=False, fontsize=8.5, labelcolor=INK2, loc="upper left",
+                       title="masked per round", title_fontproperties={"size": 8.5})
+    fig.suptitle("Both outcomes against rounds, for four mask fractions",
+                 color=INK, fontsize=10.5, x=0.012, ha="left", y=0.985)
     fig.tight_layout(rect=(0, 0, 1, 0.955))
     fig.savefig(out, dpi=200, facecolor=SURFACE)
     print(f"wrote {out}")
@@ -185,10 +208,6 @@ def main() -> None:
         y = [0.0] + [c["eff"].get((args.alpha, arm)) for c in axis]
         axA.plot(ks, y, color=SERIES[label], lw=2.0, marker="o", ms=5.5,
                  mec=SURFACE, mew=1.2, label=label, zorder=3)
-        if y[-1] is not None:
-            axA.annotate(label, (ks[-1], y[-1]), xytext=(7, 0),
-                         textcoords="offset points", color=SERIES[label],
-                         fontsize=9, va="center", fontweight="medium")
     axA.set_ylabel(f"$\\Delta${args.property} divergence", color=INK, fontsize=10)
     axA.set_title(f"A  What the corrector buys (attributable, $\\alpha$={args.alpha:g})",
                   color=INK, fontsize=10.5, loc="left", pad=6)
@@ -200,10 +219,6 @@ def main() -> None:
         y = [nat_plddt] + [c["fold_arm"].get((arm, 0.0), {}).get("plddt") for c in axis]
         axB.plot(ks, y, color=SERIES[label], lw=2.0, marker="o", ms=5.5,
                  mec=SURFACE, mew=1.2, label=label, zorder=3)
-        if y[-1] is not None:
-            axB.annotate(label, (ks[-1], y[-1]), xytext=(7, 0),
-                         textcoords="offset points", color=SERIES[label],
-                         fontsize=9, va="center", fontweight="medium")
     if nat and nat["plddt"]:
         axB.axhline(nat["plddt"], color=INK2, lw=1.2, ls=(0, (5, 4)), zorder=2)
         axB.annotate(f"natural starts ({nat['plddt']:.1f})",
@@ -253,7 +268,8 @@ def main() -> None:
                  ha="center", va="bottom")
 
     all_alphas = sorted({a for c in cells for (a, _) in c["eff"]})
-    figure_two(collect(root, prop_col, require_fold=False), all_alphas, Path(args.out2))
+    figure_two(collect(root, prop_col, require_fold=False), all_alphas, nat,
+                   Path(args.out2))
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
