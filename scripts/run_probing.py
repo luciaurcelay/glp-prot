@@ -36,6 +36,43 @@ from glp_plm.model import GLPDenoiser
 from glp_plm.utils import get_device, resolve_config_data_dir, resolve_storage_dir, set_seed
 
 
+
+_ROT_CACHE: dict = {}
+
+
+def _rotate_bank(Ftr, Fte, method, seed, group_width):
+    """Rotate the candidate bank within contiguous column groups (--rotate-basis).
+
+    Each group's span is preserved exactly and its basis is destroyed, so a single-unit
+    probe on the rotated bank is asking "does ANY direction in this subspace separate the
+    concept?" rather than "does one of the model's own coordinates?". A result that
+    survives this is a statement about the subspace, not about meta-neurons.
+
+    The rotation is drawn once per (method, width) and reused for every concept and for
+    both splits: a per-concept or per-split draw would let selection chase the draw.
+    """
+    n_cols = Ftr.shape[1]
+    w = min(group_width, n_cols)
+    key = (method, n_cols, w, seed)
+    if key not in _ROT_CACHE:
+        rng = np.random.default_rng(seed + 1_000_003 * (hash(method) % 997))
+        mats = []
+        for start in range(0, n_cols, w):
+            k = min(w, n_cols - start)
+            q, r = np.linalg.qr(rng.standard_normal((k, k)))
+            mats.append((q * np.sign(np.diag(r))).astype(np.float32))  # Haar-correct
+        _ROT_CACHE[key] = mats
+        print(f"[probing] --rotate-basis: {method} bank {n_cols} cols -> "
+              f"{len(mats)} groups of <={w}, seed {seed}", flush=True)
+    mats = _ROT_CACHE[key]
+    out_tr, out_te = np.empty_like(Ftr), np.empty_like(Fte)
+    for gi, q in enumerate(mats):
+        sl = slice(gi * w, gi * w + q.shape[0])
+        out_tr[:, sl] = Ftr[:, sl] @ q
+        out_te[:, sl] = Fte[:, sl] @ q
+    return out_tr, out_te
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", required=True)
@@ -57,6 +94,31 @@ def main():
                     help="suffix for probing{,_partial}.json(l) so a control run does not "
                          "overwrite the headline run's metrics in the same run dir")
     ap.add_argument("--max-concepts", type=int, help="cap concepts (smoke tests)")
+    ap.add_argument("--probe-noise-seed", type=int, default=None, metavar="SEED",
+                    help="CONTROL: give the TRAINED glp arm its own noise generator for "
+                         "the (t, eps) draw meta_neuron_bank takes. The bank is a function "
+                         "of one random draw, so the probing features are stochastic; "
+                         "varying this seed and nothing else isolates how much of the "
+                         "margin is the draw. Left unset the arm uses the global RNG "
+                         "seeded by cfg.seed, which is what every run so far did -- do not "
+                         "set it to reproduce those.")
+    ap.add_argument("--rotate-basis", type=int, default=None, metavar="SEED",
+                    help="CONTROL: apply a fixed random orthogonal rotation to the "
+                         "candidate bank, within contiguous groups of "
+                         "--rotate-group-width columns, before unit selection. The "
+                         "rotation preserves each group's SPAN and destroys its BASIS, "
+                         "so comparing against an unrotated run asks whether the "
+                         "neuron/feature basis is privileged or whether any direction in "
+                         "the same subspace would do. The same rotation is used for every "
+                         "concept and for train and test, or selection would be fitting "
+                         "noise.")
+    ap.add_argument("--rotate-group-width", type=int, default=1280,
+                    help="--rotate-basis only: columns per rotation group. The default "
+                         "matches d_mlp, so for GLP a group is exactly one block; the "
+                         "SAE's 10,240 features are cut into groups of the same width so "
+                         "both arms get the same construction. Rotating within groups is "
+                         "a WEAKER perturbation than a full rotation, so AUC surviving it "
+                         "is the stronger evidence that the basis does not matter.")
     ap.add_argument("--n-shards-per-split", type=int,
                     help="use only the first N shards of each split (bounds the raw_mlp cache)")
     ap.add_argument("--restart", action="store_true", help="ignore any saved partial results")
@@ -174,6 +236,15 @@ def main():
     # Generator must live on the same device as the noise it fills (meta_neuron_bank calls
     # torch.randn(..., device=device, generator=generator), which rejects a CPU generator
     # on a CUDA device).
+    # Own generator for the trained arm's noise draw, so --probe-noise-seed varies the
+    # draw and nothing else (cfg.seed also drives the residue subsample, which would
+    # confound the two). None keeps the historical behaviour: the global RNG.
+    probe_noise_gen = (torch.Generator(device=device).manual_seed(args.probe_noise_seed)
+                       if args.probe_noise_seed is not None else None)
+    if probe_noise_gen is not None:
+        print(f"[probing] --probe-noise-seed {args.probe_noise_seed}: trained glp arm "
+              "uses its own (t, eps) generator")
+
     rand_gen = (torch.Generator(device=device).manual_seed(args.random_init_seed + 1)
                 if rand_model else None)
 
@@ -258,7 +329,7 @@ def main():
             if method in ("glp", "glp_rand"):
                 # pool candidates across the u grid; selection happens on val
                 m = model if method == "glp" else rand_model
-                g = None if method == "glp" else rand_gen
+                g = rand_gen if method == "glp_rand" else probe_noise_gen
                 z_tr, z_te = scaler.standardize(a_tr), scaler.standardize(a_te)
                 btr = torch.cat([meta_neuron_bank(m, z_tr, u, device=device, generator=g)
                                  for u in u_grid], dim=1)
@@ -276,6 +347,10 @@ def main():
                 Fte = np.asarray(mlp_te[i_te], dtype=np.float32)
             else:
                 raise ValueError(method)
+
+            if args.rotate_basis is not None:
+                Ftr, Fte = _rotate_bank(Ftr, Fte, method, args.rotate_basis,
+                                        args.rotate_group_width)
 
             res = pr.probe_concept(Ftr, y_tr, Fte, y_te, concept, method,
                                    topk=cfg.probing.topk, seed=cfg.probing.seed, n_jobs=args.n_jobs)

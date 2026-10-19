@@ -12,15 +12,22 @@ whether 70.8 *is* what these proteins fold to.
 The starts are natural Swiss-Prot proteins, so this also calibrates the whole pLDDT axis:
 it is the only row in the experiment that is not model output.
 
-`sample_id` is `<direction>_<NN>` with NN the contrast's own held-out index, so the first
-20 of each direction are the subset every `--max-heldout 20` run used and the comparison
-stays paired. `direction` follows the steering convention: `up` runs start from the
-LOW-property held-out set (`heldout`) and `down` from the HIGH one (`heldout_high`), which
-is why a start appears once per direction and not once overall.
+The two held-out sets are labelled `low` and `high`, NOT `up` and `down`. A direction is a
+property of the steering, and nothing is steered here: `low`/`high` are two DISJOINT sets
+of natural proteins (verified: 40 + 40, zero overlap), selected by their own property
+value, from which the up-runs and the down-runs respectively start. Calling them up/down
+would read as one protein measured under two treatments, which is not what they are, and
+it would hide that the two sets fold differently to begin with -- the gap between them is
+the baseline, not an effect. The set label also has to be in `sample_id` because the
+contrast numbers both sets 0..39, so `id` alone collides.
+
+`sample_id` is `<set>_<NN>` with NN the contrast's own held-out index, so the first 20 of
+each set are the subset every `--max-heldout 20` run used and the comparison stays paired.
 
 alpha=0 / corrected=False is a lie of convenience -- there is no steering and no
 correction here -- but the fold stage keys its restart logic and its cells on those
-columns, so they have to be present and constant.
+columns, so they have to be present and constant. `direction` carries the set label for
+the same reason: the fold stage groups cells on it.
 
 Usage:
     python scripts/build_natural_starts_csv.py \
@@ -48,13 +55,15 @@ def main() -> None:
                     help="property contrast JSON (carries `heldout` and `heldout_high`)")
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--max-heldout", type=int, default=None,
-                    help="keep only the first N per direction, matching a run's "
-                         "--max-heldout. Default: all of them (folding 80 natural "
-                         "sequences costs ~4 min, so there is no reason to subset)")
+                    help="keep only the first N per set, matching a run's --max-heldout. "
+                         "Default: all of them (folding 80 natural sequences costs ~4 min, "
+                         "so there is no reason to subset)")
     args = ap.parse_args()
 
     contrast = json.loads(Path(args.contrast).read_text())
-    sets = {"up": contrast["heldout"], "down": contrast["heldout_high"]}
+    # `heldout` is the LOW-property set (the up-runs start there); `heldout_high` the HIGH
+    # one (the down-runs start there). Disjoint, so this is 80 proteins and not 40 twice.
+    sets = {"low": contrast["heldout"], "high": contrast["heldout_high"]}
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -64,13 +73,13 @@ def main() -> None:
     with out_path.open("w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=FIELDS)
         w.writeheader()
-        for direction, entries in sets.items():
+        for set_name, entries in sets.items():
             kept = entries[: args.max_heldout] if args.max_heldout else entries
             for i, entry in enumerate(kept):
                 seq = entry["sequence"]
-                w.writerow({"sample_id": f"{direction}_{i:02d}",
+                w.writerow({"sample_id": f"{set_name}_{i:02d}",
                             "init_sequence_id": entry["id"],
-                            "direction": direction, "alpha": 0.0, "corrected": False,
+                            "direction": set_name, "alpha": 0.0, "corrected": False,
                             "length": len(seq), "sequence": seq})
                 n += 1
     print(f"[natural-starts] wrote {n} sequences to {out_path}")
