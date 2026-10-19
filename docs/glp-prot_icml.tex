@@ -145,7 +145,7 @@ untrained-architecture control at both scales, and localised: we report
 (Section~\ref{sec:probing-results}).
 
 \textbf{(iii) A characterisation of what that advantage is made of}
-(Section~\ref{sec:subspace}): a rotation control that preserves each block's span
+(Appendix~\ref{sec:subspace}): a rotation control that preserves each block's span
 and destroys its basis removes only $13\%$ of the margin, so the result is
 predominantly about the learned subspace; and an exact decomposition of the GLP's
 velocity field into per-unit write directions shows that what a unit
@@ -221,7 +221,7 @@ winning meta-neuron is linearly recoverable from the full 10{,}240-feature SAE
 dictionary, and whether a joint probe over the SAE's top-$k$ features
 ($k{\le}20$) matches it (Appendix~\ref{app:tables}). A \textbf{rotation control}
 replaces each block's basis with a random orthogonal one, preserving its span, to
-separate ``this unit'' from ``this subspace'' (Section~\ref{sec:subspace}).
+separate ``this unit'' from ``this subspace'' (Appendix~\ref{sec:subspace}).
 
 For \textbf{continuous properties}, we probe ten protein-level properties on
 whole-sequences with the same per-unit selection procedure: GRAVY
@@ -304,10 +304,9 @@ is uniformly lower.}
 95\% bootstrap CI. Continuous: mean test Spearman $\rho$ over 10 properties. The
 8M discrete column is on the complete evaluation set ($n{=}110$); the workshop
 version of this work used a 25\% shard ($n{=}104$), which moves every arm by at
-most $+0.006$ and reorders nothing. The last two rows are controls, not baseline
-representations: the untrained GLP (Section~\ref{sec:probing-control}) and the
-GLP with each block's basis randomly rotated but its span preserved
-(Section~\ref{sec:subspace}).}
+most $+0.006$ and reorders nothing. The last row is a control, not a baseline
+representation: the untrained GLP of
+Section~\ref{sec:probing-control}.}
 \label{tab:probing}
 \begin{tabular}{lcccc}
 \toprule
@@ -321,7 +320,6 @@ ESM FFN     & 0.877 [0.859, 0.894]          & 0.841 [0.824, 0.858]          & 0.
 Res. Stream & 0.833 [0.815, 0.850]          & 0.851 [0.833, 0.868]          & 0.469 [0.407, 0.532]          & 0.362 [0.300, 0.416] \\
 \midrule
 \emph{GLP, untrained (control)}       & \emph{0.791} [0.773, 0.810] & \emph{0.810} & & \\
-\emph{GLP, basis rotated (control)}   & \emph{0.887} [0.870, 0.904] &              & & \\
 \bottomrule
 \end{tabular}
 \end{table*}
@@ -332,136 +330,67 @@ Res. Stream & 0.833 [0.815, 0.850]          & 0.851 [0.833, 0.868]          & 0.
 \textbf{Meta-neurons are the best unit probes on most concepts.}
 Table~\ref{tab:probing} reports mean test AUC over each host's own qualifying
 Swiss-Prot concepts and mean test Spearman $\rho$ over 10 continuous properties;
-GLP meta-neurons lead every baseline in every column. We test each
-GLP-vs-baseline margin as a matched pair and a paired bootstrap over these
-differences (10,000 resamples) gives the 95\% CIs. At 8M, paired over the 110
-concepts, GLP leads the SAE by $+0.057$ ($p{=}1.9\times10^{-19}$, 106/110
-concepts), ESM's own feedforward neurons by $+0.026$ ($p{=}1.3\times10^{-14}$,
-94/110, the narrowest margin) and the raw residual stream by $+0.070$; on the
-continuous properties it wins 8/10, 8/10 and 10/10 respectively. Re-aggregating
-by concept category rather than by concept, so that the dominant domain/motif
-bucket counts once, leaves the lead intact ($+0.053$, GLP ahead in 6/6
-categories).
+GLP meta-neurons lead every baseline in every column, each margin tested as a
+matched pair with a paired bootstrap over the differences (10,000 resamples).
+At 8M, paired over the 110 concepts, GLP leads the SAE by $+0.057$
+($p{=}1.9\times10^{-19}$, 106/110 concepts), ESM's own feedforward neurons by
+$+0.026$ ($p{=}1.3\times10^{-14}$, the narrowest margin) and the raw residual
+stream by $+0.070$; on the continuous properties it wins 8/10, 8/10 and 10/10
+respectively. Re-aggregating by concept category rather than by concept, so that
+the dominant domain/motif bucket counts once, leaves the lead intact ($+0.053$,
+GLP ahead in 6/6 categories). The discrete result reproduces on ESM-2-650M
+(24-block GLP, layer~18), where a meta-neuron wins 152/166 concepts against the
+SAE, 160/166 against ESM's feedforward neurons and 158/166 against the raw
+residual stream (all $p{<}10^{-25}$); the two hosts use different concept pools,
+so only the within-host GLP-over-SAE margin is comparable across them, and it
+holds at $+0.048$ against $+0.057$. The lead is specific to discrete concepts:
+on the ten continuous properties GLP leads at 8M ($0.663$ vs $0.605$) but not at
+650M, where the SAE nominally edges it ($0.569$ vs $0.545$, overlapping CIs).
 
-\textbf{The discrete lead holds at scale.} Repeating the single-unit comparison
-on ESM-2-650M (24-block GLP, layer~18) reproduces the discrete result: a GLP
-meta-neuron again isolates concepts better than every baseline, winning 152/166
-concepts against the SAE, 160/166 against ESM's feedforward neurons, and 158/166
-against the raw residual stream (all $p{<}10^{-25}$). The two hosts use different
-concept pools (166 vs 110), so absolute AUCs are not comparable across hosts, but
-the within-host GLP-over-SAE margin is: $+0.048$ at 650M, matching $+0.057$ at
-8M. The lead is specific to discrete concepts: on the ten continuous properties
-GLP leads at 8M ($0.663$ vs $0.605$) but not at 650M, where the SAE nominally
-edges it ($0.569$ vs $0.545$, overlapping CIs).
-
-\subsubsection{The margin is not a search-budget artifact}
+\textbf{The margin is not a search-budget artifact.}
 \label{sec:probing-control}
-
 For each concept the protocol selects the best single meta-neuron from
-$24\times1280\times3 = 92{,}160$ candidates against the SAE's $10{,}240$. A
-$9\times$ pool searched with validation selection could win on that alone, and
-nothing in the comparison as usually reported separates that from learned
-structure.
+$24\times1280\times3 = 92{,}160$ candidates against the SAE's $10{,}240$, and a
+$9\times$ pool searched with validation selection could win on that alone. An
+untrained GLP --- identical architecture at initialisation, identical pipeline,
+identical candidate pool --- reaches $0.785$--$0.791$ across three initialisation
+seeds and \emph{loses} to the SAE's $0.845$, where the trained model reaches
+$0.903$; seed-to-seed standard deviation of the mean is $0.007$ against a $0.11$
+gap. Taking the \emph{best of three seeds per concept} triples the untrained
+budget again, to ${\sim}276$k candidates, and still reaches only $0.809$, below
+the SAE ($p{=}3.4\times10^{-8}$); of the 94 concepts where the trained GLP beats
+every SAE feature, only 16--21 survive with random weights. At 650M the asymmetry
+is $36\times$, so a budget artifact should be strongest there, and it is not: the
+untrained arm reaches $0.810$ and loses to the SAE by $0.080$
+($p{=}3.8\times10^{-13}$) against the trained arm's $0.938$. The \emph{direction}
+of the scaling is the telling part --- quadrupling the untrained pool bought it
+only $+0.025$ while the gap to the SAE \emph{widened} from $-0.056$ to $-0.080$,
+the opposite of what a budget artifact would do.
 
-An untrained GLP, with identical architecture at initialisation, identical
-pipeline and identical candidate pool, reaches $0.785$--$0.791$ across three
-initialisation seeds and \emph{loses} to the SAE's $0.845$, while the trained
-model reaches $0.903$. Seed-to-seed standard deviation of the mean is $0.007$
-against a $0.11$ gap. Taking the \emph{best of the three seeds per concept}
-triples the untrained budget again, to ${\sim}276$k candidates, and still reaches
-only $0.809$, below the SAE ($p{=}3.4\times10^{-8}$). Of the 94 concepts where
-the trained GLP beats every SAE feature, only 16--21 survive with random weights.
-
-At 650M the asymmetry is $36\times$ ($368{,}640$ candidates), so a budget artifact
-should be strongest there. It is not: the untrained GLP reaches $0.810$ and loses
-to the SAE by $0.080$ ($p{=}3.8\times10^{-13}$), while the trained arm reaches
-$0.938$. The \emph{direction} of the scaling is the telling part: quadrupling
-the untrained pool bought it only $+0.025$ while the gap to the SAE
-\emph{widened} from $-0.056$ to $-0.080$, the opposite of what a budget artifact
-would do.
-
-\subsubsection{Where the winning unit is read}
+\textbf{Where the winning unit is read.}
 \label{sec:probing-where}
-
-Two coordinates index the candidate bank: the block a meta-neuron sits in, and
-the noise level $u$ at which it is read.
-
-\textbf{Noise.} The grid is nearly inert. Of 110 concepts the winner is read at
-the cleanest grid point ($u{=}0.9$) for 104, at $u{=}0.5$ for 6, and at $u{=}0.1$
-for none; for the untrained control it is $u{=}0.9$ for all 110. Readability
-rises monotonically toward clean input and no concept prefers a noisier read.
-Methodologically the effective candidate pool is therefore $30{,}720$ rather than
-$92{,}160$, so the search asymmetry is $3\times$ rather than $9\times$,
-strengthening Section~\ref{sec:probing-control}. Substantively it is a negative
+Two coordinates index the candidate bank --- the block a meta-neuron sits in and
+the noise level $u$ at which it is read --- and only one of them is informative.
+The \emph{noise} grid is nearly inert: of 110 concepts the winner is read at the
+cleanest grid point ($u{=}0.9$) for 104, at $u{=}0.5$ for 6 and at $u{=}0.1$ for
+none, and for the untrained control at $u{=}0.9$ for all 110. The effective
+candidate pool is therefore $30{,}720$ and the search asymmetry $3\times$ rather
+than $9\times$, strengthening the control above; substantively it is a negative
 result against the analogous finding in image diffusion models, where concept
-content varies strongly with diffusion time \cite{tinaz2025emergence}: here noise
-is simply harmful for reading and selects no scale. We cannot exclude an optimum
-beyond our grid's clean endpoint. The draw itself does not matter either:
-re-running with a different $(t,\epsilon)$ seed moves the mean by $+0.0003$
-($p{=}0.79$).
-
-\textbf{Depth.} Winning units span all 24 blocks (quartiles $7/13/19$), with
-composition-defined concepts read early (median block 1) and domain/motif
-concepts late (median 15, Mann--Whitney $p{=}2.3\times10^{-4}$). This is the
-familiar local-to-global ordering of deep networks and we claim nothing from it;
-we report it because it localises the result and because it closes one confound.
-Early blocks predict amino-acid identity almost perfectly (best held-out AUC
-$0.995$ at block 0, decaying to $0.72$ by block 23), so a concept \emph{defined}
-by composition could be won trivially by a unit reading residue identity. That is
-not what drives the lead: the GLP-over-SAE margin is $+0.049$ on the seven
+content varies strongly with diffusion time \cite{tinaz2025emergence}. We cannot
+exclude an optimum beyond our grid's clean endpoint, but within it noise is
+simply harmful for reading and selects no scale, and the draw itself does not
+matter either (re-running with a different $(t,\epsilon)$ seed moves the mean by
+$+0.0003$, $p{=}0.79$). In \emph{depth}, winning units span all 24 blocks
+(quartiles $7/13/19$), with composition-defined concepts read early (median block
+1) and domain/motif concepts late (median 15, Mann--Whitney
+$p{=}2.3\times10^{-4}$). We claim nothing from this familiar local-to-global
+ordering beyond the one confound it closes: early blocks predict amino-acid
+identity almost perfectly (best held-out AUC $0.995$ at block 0, decaying to
+$0.72$ by block 23), so a concept \emph{defined} by composition could be won
+trivially by a unit reading residue identity --- but that is not what drives the
+lead, since the GLP-over-SAE margin is $+0.049$ on the seven
 composition-defined concepts against $+0.058$ on the other 103.
-
-\subsection{The subspace: what the advantage is made of}
-\label{sec:subspace}
-
-Section~\ref{sec:probing-results} establishes that a single GLP coordinate reads
-concepts well. It does not establish that the \emph{coordinate} is the meaningful
-object rather than the space it lives in, and the two have very different
-implications for anything built on top.
-
-\textbf{The advantage is mostly the subspace, not the basis.} We replace each
-block's $1280$ meta-neuron coordinates with a random orthogonal basis of the same
-$1280$-dimensional span and re-run the entire protocol. A single-unit probe then
-asks ``does \emph{any} direction in this subspace separate the concept?'' rather
-than ``does one of the model's own coordinates?''. Rotation costs the GLP
-$-0.0153$ AUC ($0.903 \rightarrow 0.887$, paired $p{=}1.1\times10^{-10}$), so the
-learned basis is genuinely privileged, but only slightly: the margin over the
-SAE falls from $+0.057$ to $+0.050$, i.e.\ \textbf{$87\%$ of the advantage
-survives destroying the basis}. The same rotation applied to the SAE, whose basis
-is \emph{designed} to be privileged, costs it $-0.0079$ ($p{=}0.0078$), which is
-what gives the test its power: it can detect a privileged basis, and it finds
-only a small one here. The honest reading of
-Section~\ref{sec:probing-results} is therefore that the GLP learns a subspace
-containing better concept directions, of which its units capture a modest extra
-share.
-
-\textbf{What a unit writes is not what it reads.} The GLP's residual stream is
-purely additive and its read-out is linear up to one per-row scalar, so the
-velocity field decomposes \emph{exactly} into per-unit write directions
-$\omega_{b,i} = W_{\text{out}}(\gamma \odot \mathrm{center}(W^{b}_{\text{down}}[:,i]))$:
-\begin{equation}
-u_\theta(z,t) \;=\; \tfrac{1}{\sigma}\Big[\,b(z) + \textstyle\sum_{b,i} m_{b,i}(z,t)\,\omega_{b,i}\Big] + c ,
-\label{eq:decomp}
-\end{equation}
-verified against the model's own forward pass to a relative error of
-$1.2\times10^{-6}$. Because an SDEdit trajectory integrates $u_\theta$, this
-gives an exact budget of which units moved an activation along a concept
-direction. Measured on the hydrophobicity direction, that budget is
-\emph{diffuse}: the top 10 of 30{,}720 units carry $3.2\%$ of the total
-$|$contribution$|$, the top 100 carry $12.3\%$, and ${\sim}1000$ are needed to
-reach $35\%$, which is what superposition predicts, since $30{,}720$ write
-directions cannot be close to orthogonal in $320$ dimensions.
-
-Read together with the probing result, the two measurements point the same way as
-the rotation control: a unit's \emph{read} side is concentrated enough to win a
-1-D probe, while its \emph{write} side is spread across the dictionary, so
-detecting a concept well and acting on it well are different properties of a
-unit. We state this as what the two measurements jointly suggest, not as a
-measured correlation: the direct test, correlating each unit's probe AUC against
-its write alignment $|\omega_{b,i}\cdot\hat v|$, is left to future work. It
-nonetheless carries a concrete warning into Section~\ref{sec:using}, where the
-edit direction is a difference of means, that is, a \emph{detector} direction
-pressed into service as an \emph{actuator}.
 
 \section{Three roles for one prior}
 \label{sec:using}
@@ -547,105 +476,63 @@ quality.
 \subsection{As an unsupervised density guide: the geodesic}
 \label{sec:geodesic}
 
-The previous role repairs a straight-line edit after the fact. This one
-replaces the straight line, steering along a path the density itself defines.
-The baseline it must beat is therefore the chord of
-Section~\ref{sec:steering-results}, at matched perturbation.
+The previous role repairs a straight-line edit after the fact; this one replaces
+the straight line, steering along a path the density itself defines. The baseline
+it must beat is therefore the chord of Section~\ref{sec:steering-results}, at
+matched perturbation. We compare two curved formulations against it at the
+canonical $\alpha{=}0.257$, on the same 40 held-out proteins per property. The
+\textbf{geodesic} arm keeps the destination and changes the \emph{path}: it walks
+the diff-of-means direction in small steps, each followed by a corrector step
+down $\nabla E$, so the trajectory stays in high density throughout. The
+\textbf{level-set} arm keeps the path straight and changes the
+\emph{destination}: it targets the surface $\{h : \mathrm{prop}(h) = \tau\}$ at
+the chord's own achieved value $\tau$, reading the property through ESM-2's
+output head and therefore independently of $v$.
 
-\paragraph{Two ways to curve an edit.} We compare two curved formulations
-against the chord at the canonical $\alpha{=}0.257$, on the same 40 held-out
-proteins per property. The \textbf{geodesic} arm keeps the destination and
-changes the \emph{path}: it walks the diff-of-means direction in small steps,
-each followed by a corrector step down $\nabla E$, so the trajectory stays in
-high density throughout. The \textbf{level-set} arm keeps the path straight and
-changes the \emph{destination}: it targets the surface $\{h : \mathrm{prop}(h) =
-\tau\}$ at the chord's own achieved value $\tau$, reading the property through
-ESM-2's output head and therefore independently of $v$. To separate the geometry
-from the decoder, we read every effect out of a single forward pass, as the
-expected property under the head's amino-acid distribution, rather than through
-the 30-round masked-Gibbs loop.
-
-\begin{table}[t]
-\centering
-\caption{Curved edits against the chord at $\alpha{=}0.257$ ($n{=}40$ held-out
-starts per property), as a percentage of the chord's own effect. ``Continuous''
-is the change in expected property under the head, ``decoded'' the change in the
-property of the argmax sequence, ``distance'' the length of the edit, ``same
-sequence'' the fraction of starts whose decoded sequence is identical to the
-chord's. The geodesic matches the chord on both readouts at matched distance.
-The level-set arm moves the decoded sequence further while moving the continuous
-readout \emph{less}, and on two properties it lands on an activation scoring
-better than real data (last column, curved vs.\ natural $E$).}
-\label{tab:geodesic}
-\small
-\begin{tabular}{lrrrrr}
-\toprule
-property & continuous & decoded & distance & same seq. & $E$ vs.\ real \\
-\midrule
-\multicolumn{6}{l}{\emph{geodesic} (same destination, curved path)} \\
-\quad hydrophobicity & $94\%$ & $98\%$  & $97\%$ & $88\%$ & \\
-\quad charge         & $98\%$ & $111\%$ & $98\%$ & $90\%$ & \\
-\quad instability    & $98\%$ & $107\%$ & $96\%$ & $90\%$ & \\
-\addlinespace
-\multicolumn{6}{l}{\emph{level set} (straight path, moved destination)} \\
-\quad hydrophobicity & $88\%$  & $267\%$ & $72\%$ & $32\%$ & $0.60 / 0.94$ \\
-\quad charge         & $62\%$  & $358\%$ & $85\%$ & $45\%$ & $0.59 / 0.97$ \\
-\quad instability    & $100\%$ & $166\%$ & $16\%$ & $28\%$ & $1.03 / 0.99$ \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\paragraph{The curved path succeeds in activation space and is invisible in
+\textbf{The curved path succeeds in activation space and is invisible in
 behaviour space.} The geodesic arm does what it was built to do: it lowers the
 GLP's energy on $40/40$ starts in every property ($p{=}1.8\!\times\!10^{-12}$),
 so the trajectory genuinely stays in denser territory than the chord. It then
-changes what the model writes no more than the chord does. It retains
-$94$--$98\%$ of the chord's continuous effect, matches it on the decoded one,
-and travels $96$--$98\%$ as far (Table~\ref{tab:geodesic}), so per unit of
-perturbation the two are a wash, and the decoded sequence is identical to the
-chord's on $88$--$90\%$ of starts. Curving the route to the same destination
-buys typicality that never reaches the output.
+changes what the model writes no more than the chord does. Read out of a single
+forward pass --- as the expected property under the head's amino-acid
+distribution, so that the geometry is separated from the decoder --- it retains
+$94$--$98\%$ of the chord's continuous effect, matches it on the decoded
+property ($98$--$111\%$), travels $96$--$98\%$ as far, and decodes to a sequence
+\emph{identical} to the chord's on $88$--$90\%$ of starts. Run instead as the
+steering operator inside the full 10\%-masked Gibbs loop, the tie becomes exact:
+at one round every generation of the uncorrected arm is identical to the chord's
+($40/40$ at both $\alpha{=}1$ and $\alpha{=}5$), and at ten rounds --- where the
+chain's own $\alpha{=}0$ control already differs between the two runs --- the
+up$-$down divergence agrees at $+1.72$ against the chord's $+1.70$. Curving the
+route to the same destination buys typicality that never reaches the output.
 
-\paragraph{Changing the destination moves the sequence, but not for the reason
-we wanted.} The level-set arm does shift the decoded property more than the
-chord ($1.7$--$3.6\times$), and it is the one arm the discrete readout resolves.
-Its energy, however, falls \emph{below} that of real activations on two of the
-three properties ($0.60$ and $0.59$ against $0.94$ and $0.97$). That is the
-signature of mode-seeking rather than typicality: minimising $E$ under a
-constraint returns the mode of the conditional, and in high dimension the mode
-lies off the typical set. An activation that scores better than real data is a
-symptom rather than a result, so we do not read this arm as the geometry working
-either.
+\textbf{Changing the destination moves the sequence, but not for the reason we
+wanted.} The level-set arm does shift the decoded property more than the chord
+($1.7$--$3.6\times$), and it is the one arm the discrete readout resolves. Its
+energy, however, falls \emph{below} that of real activations on two of the three
+properties ($0.60$ and $0.59$ against $0.94$ and $0.97$). That is the signature
+of mode-seeking rather than typicality: minimising $E$ under a constraint returns
+the mode of the conditional, and in high dimension the mode lies off the typical
+set. An activation that scores better than real data is a symptom rather than a
+result, so we do not read this arm as the geometry working either.
 
-\paragraph{What this comparison does not cover.} Two bounds scope the result.
-First, \emph{scale}: measured against the natural spread of the 40 starting
-proteins, every arm's effect on the \emph{written} sequence is at most
-$0.13$\,SD, one or two residues in a protein of $\sim\!140$. This is a single
-forward pass at a single $\alpha$, so small is expected, but it means the
-discrete readout cannot adjudicate \emph{between} the two curved arms, and it is
-why the geodesic ties with the chord so often. We therefore rest only on the
-part the data supports, which is the geodesic's dissociation between a
-measurably denser activation and an unchanged output. Second, \emph{reach}: we
-read the effect out of one forward pass, not through the 30-round loop that
-produces the sequences of Section~\ref{sec:steering-results}. We can say a
-curved path does not change what the model writes in one step; we cannot say
-whether the correction's compositional drift, which accumulates over rounds,
-would survive one.
-
-\paragraph{Verdict for this role.} The guide delivers in activation space and
-not at the output. The geodesic provably travels through denser territory than
-the chord, so the metric does what it is built to do, but at matched
-perturbation the protein it writes is the chord's. Where the edit lands matters
-and how it gets there does not, which also means chord-plus-retraction is not an
-approximation waiting to be upgraded: it already captures what the geometry
-offers at this operating point.
+\textbf{Verdict for this role.} One bound scopes all of it: measured against the
+natural spread of the 40 starting proteins, every arm's effect on the
+\emph{written} sequence is at most $0.13$\,SD, one or two residues in a protein
+of $\sim\!140$, so the discrete readout cannot adjudicate \emph{between} the two
+curved arms, and we rest only on the part the data supports --- the geodesic's
+dissociation between a measurably denser activation and an unchanged output. The
+guide delivers in activation space and not at the output. Where the edit lands
+matters and how it gets there does not, which also means chord-plus-retraction is
+not an approximation waiting to be upgraded: it already captures what the
+geometry offers at this operating point.
 
 \section{Limitations}
 \label{sec:limitations}
 
 \textbf{Probing is correlational.} Meta-neurons are read by 1-D probing, which
 measures what a unit correlates with rather than what it does.
-Section~\ref{sec:subspace} bounds how much of the result is about the unit at all
+Appendix~\ref{sec:subspace} bounds how much of the result is about the unit at all
 ($13\%$ of the margin), but does not replace a causal account.
 
 \textbf{Robustness across protein families is not established.} The evaluation
@@ -670,7 +557,7 @@ bucket (85 of 110 at 8M). The category-balanced re-aggregation above leaves the
 lead intact, but the thin categories remain thin.
 
 \textbf{The attribution is one concept, one setting.} The diffuse budget of
-Section~\ref{sec:subspace} is measured on the hydrophobicity direction in the
+Appendix~\ref{sec:subspace} is measured on the hydrophobicity direction in the
 generative setting; whether it holds for discrete residue-level concepts is
 untested, and the displacement is measured from the noised state, so it mixes
 undoing the SDEdit noise with the drift itself.
@@ -841,7 +728,7 @@ procedure with the GLP's weights at initialisation, three seeds at 8M and one at
 reference run exactly ($0.8967$ vs $0.8969$; SAE exact), so the control is
 interpretable against them rather than against a stored number.
 
-\textbf{Rotation control.} Section~\ref{sec:subspace} re-runs the same procedure
+\textbf{Rotation control.} The rotation control re-runs the same procedure
 with the candidate bank right-multiplied, within contiguous groups of $1280$
 columns, by a Haar-distributed random orthogonal matrix drawn once and reused for
 every concept and both splits (a per-concept or per-split draw would let
@@ -882,6 +769,49 @@ per-property Spearman table and the 94-row $R^2$/$k^*$ falsification table are
 carried from the workshop version (\texttt{docs/5pages\_new.tex}) and regenerated
 on the complete evaluation set before camera-ready.
 
+\subsection{The subspace: basis versus span}
+\label{sec:subspace}
+
+Section~\ref{sec:probing-results} establishes that a single GLP coordinate reads
+concepts well, not that the \emph{coordinate} is the meaningful object rather
+than the space it lives in. Two measurements bound that, and both say the unit
+matters less than the subspace.
+
+\textbf{The advantage is mostly the subspace, not the basis.} Replacing each
+block's $1280$ meta-neuron coordinates with a random orthogonal basis of the same
+$1280$-dimensional span (construction above) and re-running the whole protocol
+costs the GLP $-0.0153$ AUC ($0.903 \rightarrow 0.887$, paired
+$p{=}1.1\times10^{-10}$), so the learned basis is genuinely privileged, but only
+slightly: the margin over the SAE falls from $+0.057$ to $+0.050$, i.e.\ $87\%$
+of the advantage survives destroying the basis. The same rotation applied to the
+SAE, whose basis is \emph{designed} to be privileged, costs it $-0.0079$
+($p{=}0.0078$), which is what gives the test its power --- it can detect a
+privileged basis, and it finds only a small one here.
+
+\textbf{What a unit writes is not what it reads.} The GLP's residual stream is
+purely additive and its read-out linear up to one per-row scalar, so the velocity
+field decomposes \emph{exactly} into per-unit write directions $\omega_{b,i} =
+W_{\text{out}}(\gamma \odot \mathrm{center}(W^{b}_{\text{down}}[:,i]))$, with
+$u_\theta(z,t) = \tfrac{1}{\sigma}[\,b(z) + \sum_{b,i} m_{b,i}(z,t)\,\omega_{b,i}]
++ c$, verified against the model's own forward pass to a relative error of
+$1.2\times10^{-6}$. Because an SDEdit trajectory integrates $u_\theta$, this
+gives an exact budget of which units moved an activation along a concept
+direction, and on the hydrophobicity direction that budget is \emph{diffuse}:
+the top 10 of $30{,}720$ units carry $3.2\%$ of the total $|$contribution$|$, the
+top 100 carry $12.3\%$, and ${\sim}1000$ are needed to reach $35\%$ --- what
+superposition predicts, since $30{,}720$ write directions cannot be close to
+orthogonal in $320$ dimensions.
+
+Read together, the two point the same way: a unit's \emph{read} side is
+concentrated enough to win a 1-D probe while its \emph{write} side is spread
+across the dictionary, so detecting a concept well and acting on it well are
+different properties of a unit. We state this as what the two measurements
+jointly suggest, not as a measured correlation --- the direct test, correlating
+each unit's probe AUC against its write alignment
+$|\omega_{b,i}\cdot\hat v|$, is left to future work. It nonetheless carries a
+concrete warning into Section~\ref{sec:using}, where the edit direction is a
+difference of means: a \emph{detector} direction pressed into service as an
+\emph{actuator}.
 \section{Steering appendices}
 \label{app:steering}
 
