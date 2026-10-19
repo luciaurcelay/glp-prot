@@ -46,19 +46,90 @@ GRID = "#d9d8d4"
 SURFACE = "#fcfcfb"
 
 
-def collect(root: Path, prop_col: str) -> list[dict]:
+def collect(root: Path, prop_col: str, require_fold: bool = True) -> list[dict]:
     out = []
     for (k, frac), leaf in sorted(AUTO_CELLS.items()):
         d = root / leaf
         if not d.is_dir():
             continue
         s = summarise(d, prop_col)
-        if not s["n_folded"]:
+        if require_fold and not s["n_folded"]:
             continue                      # unfolded cells have no pLDDT to plot
         s["k"], s["frac"] = k, frac
         s["cover"] = 1.0 - (1.0 - frac) ** k
         out.append(s)
     return out
+
+
+
+# Four mask fractions, in the palette's fixed order. Color encodes the fraction and
+# NEVER its rank, so adding a fraction repaints nothing.
+MASK_COLORS = {0.025: "#2a78d6", 0.05: "#eb6834", 0.10: "#1baf7a", 0.20: "#eda100"}
+
+
+def figure_two(cells: list[dict], alphas: list[float], out: Path) -> None:
+    """Does coverage unify the mask fractions, or does the fraction matter on its own?
+
+    One panel per (alpha, arm). Within a panel, x is COVERAGE and each mask fraction is its
+    own line, so the question is read off the geometry: if the fractions lie on a common
+    curve, coverage is the controlling variable and `how many distinct residues you
+    rewrite` is the whole story. If a fraction sits systematically above the others at the
+    same coverage, then rewriting many residues in few passes is not the same intervention
+    as rewriting the same residues in many passes, and coverage is not sufficient.
+
+    Efficacy needs no folding, so every cell of the grid appears here -- unlike the pLDDT
+    panels, which are limited to what the fold stage has processed. The attributable
+    effect is undefined at alpha=0 (it is differenced AGAINST alpha=0), so alpha=0 is not
+    a panel; coverage 0 is pinned at divergence 0, which is construction, not measurement.
+    """
+    alphas = [a for a in alphas if a > 0]
+    fig, axes = plt.subplots(len(alphas), 2, figsize=(10.4, 2.9 * len(alphas)),
+                             sharex=True, sharey="row", facecolor=SURFACE,
+                             squeeze=False)
+    for i, alpha in enumerate(alphas):
+        for j, (arm, armlab) in enumerate(((False, "naive"), (True, "corrected"))):
+            ax = axes[i][j]
+            ax.set_facecolor(SURFACE)
+            ax.grid(True, color=GRID, lw=0.8, alpha=0.9)
+            ax.set_axisbelow(True)
+            for side in ("top", "right"):
+                ax.spines[side].set_visible(False)
+            for side in ("left", "bottom"):
+                ax.spines[side].set_color(GRID)
+            ax.tick_params(colors=INK2, labelsize=9)
+            for frac in sorted(MASK_COLORS):
+                pts = sorted(((100 * c["cover"], c["eff"].get((alpha, arm)), c["k"])
+                              for c in cells if abs(c["frac"] - frac) < 1e-9
+                              and c["eff"].get((alpha, arm)) is not None),
+                             key=lambda t: t[0])
+                if not pts:
+                    continue
+                xs = [0.0] + [p[0] for p in pts]
+                ys = [0.0] + [p[1] for p in pts]
+                ax.plot(xs, ys, color=MASK_COLORS[frac], lw=2.0, marker="o", ms=6,
+                        mec=SURFACE, mew=1.2, zorder=3,
+                        label=f"{100*frac:g}% per round")
+                for x, y, k in pts:
+                    ax.annotate(f"{k}", (x, y), xytext=(0, 7),
+                                textcoords="offset points", color=INK2,
+                                fontsize=7.5, ha="center")
+            ax.set_title(f"$\\alpha$={alpha:g}, {armlab}", color=INK, fontsize=10,
+                         loc="left", pad=5)
+            if j == 0:
+                ax.set_ylabel("$\\Delta$gravy divergence", color=INK, fontsize=10)
+            if i == len(alphas) - 1:
+                ax.set_xlabel("coverage: distinct residues rewritten (%)",
+                              color=INK, fontsize=10)
+    axes[0][1].legend(frameon=False, fontsize=8.5, labelcolor=INK2,
+                      loc="upper left", title="mask fraction",
+                      title_fontproperties={"size": 8.5})
+    fig.text(0.012, 0.5, "", rotation=90)
+    fig.suptitle("Steering efficacy vs coverage, by mask fraction  "
+                 "(point labels are rounds)", color=INK, fontsize=10.5, x=0.012,
+                 ha="left", y=0.985)
+    fig.tight_layout(rect=(0, 0, 1, 0.955))
+    fig.savefig(out, dpi=200, facecolor=SURFACE)
+    print(f"wrote {out}")
 
 
 def main() -> None:
@@ -70,6 +141,8 @@ def main() -> None:
     ap.add_argument("--alpha", type=float, default=5.0,
                     help="alpha the property panel is read at (default 5)")
     ap.add_argument("--out", default="docs/figures/rounds_mask_grid.png")
+    ap.add_argument("--out2", default="docs/figures/rounds_mask_alpha.png",
+                    help="second figure: efficacy vs coverage, per mask fraction and alpha")
     args = ap.parse_args()
 
     # same column the table uses -- the per-row signed property change
@@ -99,11 +172,17 @@ def main() -> None:
             ax.spines[side].set_color(GRID)
         ax.tick_params(colors=INK2, labelsize=9)
 
-    ks = [c["k"] for c in axis]
+    # Round 0 is the un-decoded starting protein: no generation has happened, so the
+    # property has not moved (divergence 0 by construction, not measured) and the
+    # foldability is the natural starts' own. Both arms share it -- the correction cannot
+    # have run either. It anchors the axis: without it panel B's fall has no origin and
+    # r1's 72.2 reads as a level rather than as a 3-point drop already taken.
+    ks = [0] + [c["k"] for c in axis]
+    nat_plddt = nat["plddt"] if (nat and nat["plddt"]) else None
 
     # ---- A: what the corrector buys
     for arm, label in ((False, "naive"), (True, "corrected")):
-        y = [c["eff"].get((args.alpha, arm)) for c in axis]
+        y = [0.0] + [c["eff"].get((args.alpha, arm)) for c in axis]
         axA.plot(ks, y, color=SERIES[label], lw=2.0, marker="o", ms=5.5,
                  mec=SURFACE, mew=1.2, label=label, zorder=3)
         if y[-1] is not None:
@@ -118,7 +197,7 @@ def main() -> None:
 
     # ---- B: what the operator costs, at alpha=0 so no steering is in it
     for arm, label in ((False, "naive"), (True, "corrected")):
-        y = [c["fold_arm"].get((arm, 0.0), {}).get("plddt") for c in axis]
+        y = [nat_plddt] + [c["fold_arm"].get((arm, 0.0), {}).get("plddt") for c in axis]
         axB.plot(ks, y, color=SERIES[label], lw=2.0, marker="o", ms=5.5,
                  mec=SURFACE, mew=1.2, label=label, zorder=3)
         if y[-1] is not None:
@@ -130,10 +209,13 @@ def main() -> None:
         axB.annotate(f"natural starts ({nat['plddt']:.1f})",
                      (ks[-1], nat["plddt"]), xytext=(-4, -12),
                      textcoords="offset points", color=INK2, fontsize=8.5, ha="right")
-    axB.set_xscale("log")
+    axB.set_xscale("symlog", linthresh=1)
+    # symlog's linear stretch is symmetric about 0, so it reserves room for -1 that no
+    # data can occupy; clip it or the axis opens with a quarter-panel of blank.
+    axB.set_xlim(left=-0.22)
     axB.set_xticks(ks)
     axB.set_xticklabels([str(k) for k in ks])
-    axB.set_xlabel("rounds (mask 10% per round)", color=INK, fontsize=10)
+    axB.set_xlabel("rounds (mask 10% per round); 0 = the un-decoded start", color=INK, fontsize=10)
     axB.set_ylabel("clean pLDDT at $\\alpha$=0", color=INK, fontsize=10)
     axB.set_title("B  What the decoding loop costs (both arms)", color=INK,
                   fontsize=10.5, loc="left", pad=6)
@@ -169,6 +251,9 @@ def main() -> None:
     axC.annotate("beyond 65% coverage\npLDDT stops falling", (84, 0.80),
                  xycoords=("data", "axes fraction"), color=INK2, fontsize=8.5,
                  ha="center", va="bottom")
+
+    all_alphas = sorted({a for c in cells for (a, _) in c["eff"]})
+    figure_two(collect(root, prop_col, require_fold=False), all_alphas, Path(args.out2))
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
