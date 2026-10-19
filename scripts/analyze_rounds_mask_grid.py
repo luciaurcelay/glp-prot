@@ -57,10 +57,12 @@ AUTO_CELLS: Dict[Tuple[int, float], str] = {
     (30, 0.10): "steering_diffmean_hydro_3a_random_gravy_n20",
     **{(k, 0.10): f"steering_diffmean_hydro_kabl_random_gravy_r{k}_n20"
        for k in (2, 3, 5, 7)},
-    (10, 0.025): "steering_diffmean_hydro_mwin_random_gravy_r10_m025_n20",
-    (10, 0.05): "steering_diffmean_hydro_mwin_random_gravy_r10_m05_n20",
-    (10, 0.20): "steering_diffmean_hydro_mwin_random_gravy_r10_m20_n20",
-    (5, 0.20): "steering_diffmean_hydro_mwin_random_gravy_r5_m20_n20",
+    # The rest of the rectangle, filled by submit_mask_rectangle.sh. The fraction's TEXT
+    # form is what the run directory carries (m025 / m05 / m20), so it is written out
+    # rather than formatted from the float -- 0.20 tags m20 and 0.2 would tag m2.
+    **{(k, frac): f"steering_diffmean_hydro_mwin_random_gravy_r{k}_{tag}_n20"
+       for frac, tag in ((0.025, "m025"), (0.05, "m05"), (0.20, "m20"))
+       for k in (1, 2, 3, 5, 7, 10, 30)},
     (20, 0.05): "steering_diffmean_hydro_mwin_random_gravy_r20_m05_n20",
 }
 
