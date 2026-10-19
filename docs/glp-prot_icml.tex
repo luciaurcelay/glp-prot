@@ -1,29 +1,4 @@
-% ============================================================================
-%  Generative Latent Priors for Protein Language Model Activations
-%  ICML extended version
-%
-%  STRUCTURE (set by the project lead, 2026-10-18). The paper is one arc, and
-%  each part is supposed to justify the next:
-%    1. train and release the GLP                      -> §3.1
-%    2. probe it: how concepts are isolated, and WHERE  -> §3.2
-%    3. understand how the GLP relates to the subspace  -> §3.3
-%    4. use it as selector and editor, informed by 3    -> §3.4
-%  Do not reorder into a list of experiments again.
-%
-%  SCOPE: structural (SAE-feature-clamp) steering is deliberately OUT as of
-%  2026-10-18 — the paper covers property steering only. The clamp material is
-%  intact in docs/5pages_new.tex if it is ever wanted back. Note it carried the
-%  "best detector is not the best controller" observation (Zinc finger, F1 0.907,
-%  never fires), which §3.3 now makes on the diff-of-means vector instead.
-%
-%  TEXT: sections inherited from the NeurIPS workshop version
-%  (docs/5pages_new.tex) keep its wording verbatim. Do not paraphrase them.
-%  Deliberate deltas: the 8M probing column is on the COMPLETE evaluation set
-%  (n=110, do NOT re-import 0.897/0.842); §3.3 is new; Limitations is new (the
-%  workshop file referenced sec:limitations twice without defining it).
-%
-%  BUILD: needs icml2025.sty and references.bib, NEITHER IN THIS REPO (Overleaf).
-%  Does not build on MN5 login nodes (no font metrics). Wide tables use table*.
+
 % ============================================================================
 
 \documentclass{article}
@@ -43,12 +18,12 @@
 % Blind review: \usepackage{icml2025}
 \usepackage[accepted]{icml2025}
 
-\icmltitlerunning{Generative Latent Priors for Protein Language Model Activations}
+\icmltitlerunning{Generative Latent Priors from Protein Language Model Activations}
 
 \begin{document}
 
 \twocolumn[
-\icmltitle{Learning Generative Latent Priors for Protein Language Model Activations}
+\icmltitle{Learning Generative Latent Priors from Protein Language Model Activations}
 
 \icmlsetsymbol{equal}{*}
 
@@ -121,15 +96,15 @@ steps: we train the prior, we ask what its units read, we ask what the resulting
 advantage is actually made of, and we then use it, as a selector and as an
 editor, with what the third step established in hand.
 
-\begin{figure}[t]
+\begin{figure*}[t]
 \centering
-\includegraphics[width=0.99\columnwidth]{figures/pipeline.png}
+\includegraphics[width=0.95\textwidth]{figures/pipeline.png}
 \caption{Pipeline overview. (a) GLP trains by flow matching on ESM-2 activations
 from UniRef50 to learn their manifold. (b) Steering pushes an activation off that
 manifold toward a target property. (c) GLP correction re-noises and denoises the
 edit back onto the manifold.}
 \label{fig:pipeline}
-\end{figure}
+\end{figure*}
 
 Our contributions follow that order:
 
@@ -158,6 +133,56 @@ steering of three biochemical properties effective, though not natural once
 decoded, a failure we localise to the discrete decoder; and as an unsupervised
 density guide it defines a geodesic edit, the first such construction that needs
 no labelled concept geometry.
+
+\section{Related work}
+\label{sec:related}
+
+\textbf{Dictionaries over PLM activations.} The dominant approach to
+interpreting PLM internals is sparse dictionary learning. InterPLM
+\cite{simon2024interplm} trains SAEs on ESM-2 \cite{lin2023esm2} and matches the
+recovered features against Swiss-Prot annotations; subsequent work extends the
+recipe to further hosts and annotation sets
+\cite{gujral2025sparse,adams2025mechanistic}. These methods give a basis in which
+an activation can be read, and their feature--concept alignment is the baseline
+our probing analysis is measured against. What they do not provide is a density:
+a dictionary can say which features are active, but not whether the resulting
+activation is one the host would ever produce. That gap is what motivates a
+generative model of the same activations.
+
+\textbf{Generative models of activations.} The Generative Latent Prior
+\cite{luo2026glp} trains a diffusion model on a frozen LLM's activations, with no
+linearity or sparsity assumption, and reads concepts off the denoiser's own
+hidden units. We port that construction to a PLM host and keep its substrate
+fixed to the layer the published SAEs were trained on, so the two methods are
+compared on byte-identical activations rather than on separately chosen hooks.
+Relatedly, \cite{wurgaft2026manifold} studies activation manifolds directly, and
+\cite{tinaz2025emergence} the emergence of structure in representation space;
+our work differs in using the learned density as an operator --- to score, rank
+and move activations --- rather than only to describe them.
+
+\textbf{Steering PLMs.} Activation steering transfers from LLMs to proteins:
+\cite{huang2025diffmean} compute a difference-of-means direction between proteins
+with and without a target property and add it to the host's activations,
+reporting gains in thermostability and solubility, and extend the method to
+optimisation by selecting mutation sites from each token's cosine similarity to
+the steering vector. Our property-steering experiments use their steering vector
+and their renormalisation, but differ in protocol in ways that matter for reading
+the results across the two papers: we intervene at one layer on masked positions
+within a refinement loop, where they intervene at all layers and all tokens, and
+our properties are computed by sequence-level biochemical indices
+\cite{banerjee2025labelling} rather than learned predictors. For SAE-based
+steering of PLMs, \cite{villegas2025plmsae} clamp dictionary features; in both
+families the open question is the same one, whether an edited activation is still
+on the host's data manifold, which is what a prior is in a position to answer and
+a dictionary is not.
+
+\textbf{On-manifold editing.} The concern that a linear edit leaves the data
+distribution has been raised for activation interventions generally
+\cite{zhang2026offmanifold}, and is usually addressed with a distributional
+statistic such as a Gaussian fit. We treat that comparison as the relevant
+baseline rather than a straw man: it ties our prior on the ranking task
+(Section~\ref{sec:parity}), and the roles we report in Section~\ref{sec:using}
+are the ones where a covariance is not a substitute.
 
 \section{Method}
 \label{sec:method}
@@ -304,9 +329,10 @@ is uniformly lower.}
 95\% bootstrap CI. Continuous: mean test Spearman $\rho$ over 10 properties. The
 8M discrete column is on the complete evaluation set ($n{=}110$); the workshop
 version of this work used a 25\% shard ($n{=}104$), which moves every arm by at
-most $+0.006$ and reorders nothing. The last row is a control, not a baseline
-representation: the untrained GLP of
-Section~\ref{sec:probing-control}.}
+most $+0.006$ and reorders nothing. The last two rows are controls, not baseline
+representations: the untrained GLP (Section~\ref{sec:probing-control}) and the
+GLP with each block's basis randomly rotated but its span preserved
+(Appendix~\ref{sec:subspace}).}
 \label{tab:probing}
 \begin{tabular}{lcccc}
 \toprule
@@ -320,6 +346,7 @@ ESM FFN     & 0.877 [0.859, 0.894]          & 0.841 [0.824, 0.858]          & 0.
 Res. Stream & 0.833 [0.815, 0.850]          & 0.851 [0.833, 0.868]          & 0.469 [0.407, 0.532]          & 0.362 [0.300, 0.416] \\
 \midrule
 \emph{GLP, untrained (control)}       & \emph{0.791} [0.773, 0.810] & \emph{0.810} & & \\
+\emph{GLP, basis rotated (control)}   & \emph{0.887} [0.870, 0.904] &              & & \\
 \bottomrule
 \end{tabular}
 \end{table*}
@@ -406,7 +433,7 @@ is available here without the labelled concept centroids and known conceptual
 ordering that construction otherwise needs. We report each role against the
 cheapest baseline that could replace it, and they do not all pay equally.
 
-\subsection{As a selector: it ranks real quality}
+\subsection{As a selector}
 \label{sec:parity}
 
 Ranking finished generations by the prior's flow-matching loss selects real
@@ -429,7 +456,7 @@ also be sampled from and corrected toward, which the next two roles test. A
 comparison against a fitted Gaussian, the cheapest statistic that could replace
 the ranking, is in Appendix~\ref{app:mahalanobis}.
 
-\subsection{As a density corrector: the role that pays}
+\subsection{As a density corrector}
 \label{sec:steering-results}
 
 The naive arm (no correction) barely separates the up and down directions except
@@ -473,7 +500,7 @@ corrected activation only picks amino acids and re-embedding returns whatever ES
 computes, unconstrained by GLP. GLP's typicality is thus not a proxy for sample
 quality.
 
-\subsection{As an unsupervised density guide: the geodesic}
+\subsection{As an unsupervised density guide}
 \label{sec:geodesic}
 
 The previous role repairs a straight-line edit after the fact; this one replaces
@@ -505,16 +532,6 @@ at one round every generation of the uncorrected arm is identical to the chord's
 chain's own $\alpha{=}0$ control already differs between the two runs --- the
 up$-$down divergence agrees at $+1.72$ against the chord's $+1.70$. Curving the
 route to the same destination buys typicality that never reaches the output.
-
-\textbf{Changing the destination moves the sequence, but not for the reason we
-wanted.} The level-set arm does shift the decoded property more than the chord
-($1.7$--$3.6\times$), and it is the one arm the discrete readout resolves. Its
-energy, however, falls \emph{below} that of real activations on two of the three
-properties ($0.60$ and $0.59$ against $0.94$ and $0.97$). That is the signature
-of mode-seeking rather than typicality: minimising $E$ under a constraint returns
-the mode of the conditional, and in high dimension the mode lies off the typical
-set. An activation that scores better than real data is a symptom rather than a
-result, so we do not read this arm as the geometry working either.
 
 \textbf{Verdict for this role.} One bound scopes all of it: measured against the
 natural spread of the 40 starting proteins, every arm's effect on the
