@@ -18,10 +18,13 @@
 # own Python 3.12 venv; see that script's header for why the module block looks duplicated)
 # — the only difference is the loop and its budget guard.
 #
-# Budget: ~60s model load + ~2.3s/sequence per cell. A 240-row cell is ~10 min, so ~10
-# cells fit in 2h. The loop checks the remaining wall clock before each cell and stops
-# cleanly rather than being killed mid-write; fold_steering_outputs.py is resumable, so
-# rerunning with the same list picks up whatever did not finish.
+# Budget, from the measured jobs rather than the per-sequence rate: a 240-row cell takes
+# ~21 min wall, so about FOUR fit in a 2h allocation, not the ten the per-sequence
+# arithmetic suggests. The loop checks the remaining wall clock before each cell and
+# stops cleanly rather than being killed mid-write; fold_steering_outputs.py is
+# resumable, so nothing is lost either way. Whatever is left is queued as a follow-up job
+# just before this one exits (see the self-chain note at the bottom), so a long list is
+# submitted once and walks itself through acc_debug's one-job-at-a-time limit.
 #
 # Submit from the repo root:
 #   sbatch scripts/cluster/submit_fold_many.sh <run-dir> [<run-dir> ...]
@@ -37,9 +40,11 @@ if [[ $# -lt 1 ]]; then
 fi
 
 ESMFOLD2_VENV="${ESMFOLD2_VENV:-/gpfs/projects/bsc70/bsc070332/containers/esmfold2/venv312}"
-# Stop starting new cells with less than this left; a 240-row cell needs ~10 min and a
-# half-folded cell is not wrong (the sidecar resumes), just wasted queue time.
-RESERVE_SEC="${RESERVE_SEC:-780}"
+# Stop starting new cells with less than this left. Measured: a 240-row cell takes ~21
+# min wall (glp-fold jobs 47285701/47286810/47289375 all ran 21:1x), not the ~10 the
+# header first estimated; a half-folded cell is not wrong (the sidecar resumes), just
+# wasted queue time.
+RESERVE_SEC="${RESERVE_SEC:-1500}"
 
 module purge
 module use /apps/ACC/modulefiles/environment /apps/ACC/modulefiles/compilers \
@@ -83,7 +88,21 @@ for RUN_DIR in "$@"; do
 done
 
 echo "[fold-many] folded $done_n cell(s) in $(( $(date +%s) - START ))s"
+
+# Self-chain, for the same reason chain_step.sh does it: acc_debug caps jobs SUBMITTED,
+# not jobs running, so a --dependency=afterok chain is refused at submit time while the
+# first job is still queued. A running job does not hold the submit slot, so the
+# remainder is queued here, just before this one exits.
 if (( ${#skipped[@]} )); then
-  echo "[fold-many] NOT folded (resubmit these):"
+  if (( done_n == 0 )); then
+    # Nothing folded this pass: resubmitting would spin forever on the same list. Stop
+    # and say so -- either the reserve is larger than the whole allocation or the first
+    # cell is failing.
+    echo "[fold-many] 0 cells folded and ${#skipped[@]} left; NOT resubmitting." >&2
+    printf '  %s\n' "${skipped[@]}" >&2
+    exit 1
+  fi
+  echo "[fold-many] ${#skipped[@]} cell(s) left, queueing the next job:"
   printf '  %s\n' "${skipped[@]}"
+  sbatch "$0" "${skipped[@]}"
 fi
