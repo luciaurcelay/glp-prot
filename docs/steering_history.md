@@ -3111,7 +3111,7 @@ same reasoning is why this is a standalone figure and not a panel on
 every cell of the decoding grid and is a flat line by construction against that figure's
 axis. It was briefly added there (2d52009) and removed again for exactly this reason.
 
-## §36 Correction: the naive frontier is exhausted, not gated (2026-10-20)
+## §36 Correction: the naive frontier is exhausted, not gated (2026-10-20) — **SUPERSEDED by §37, the table below is computed over the folded subset only and its conclusion is wrong**
 
 `matched_efficacy.png`'s naive curve ends at $+1.330$, and the reason given for it in
 §35's commit, in the figure script and in the paper caption was wrong in a way that
@@ -3142,3 +3142,48 @@ stops, the other continues, and the script does exclude cells for composition) w
 checking which arm the exclusions actually fell on. Both are now stated from the cell
 table above. Fixed in the caption, the script's two comments, and here; the commit
 messages of 97f5371 and 69e5a14 carry the wrong version and cannot be amended.
+
+## §37 The matched-efficacy figure was silently dropping its highest-coverage cells (2026-10-20)
+
+§36 is wrong, and wrong the same way the claim it corrected was wrong: it explained the
+end of a curve from the cells that happened to be in front of it, without checking which
+cells were missing. `cell_stats` requires a fold sidecar and returns `None` without one,
+so a generated-but-unfolded cell vanishes from the frontier leaving no trace. Five cells
+are in that state, and they are **the highest-coverage ones in the grid** — i.e. exactly
+the end of the axis that both §36 and the caption before it were trying to explain.
+
+Measured effect at alpha=5 of the cells the figure cannot see:
+
+| cell | coverage | naive | corrected | composition (naive / corr) |
+|---|---|---|---|---|
+| **30x20%** | **100%** | **+2.120** | **+3.678** | 56.5 / 66.9 pp |
+| 7x20% | 79% | +1.224 | +2.339 | 42.7 / 45.8 pp |
+| 30x5% | 79% | +0.945 | +2.225 | 42.0 / 45.8 pp |
+| 7x5% | 30% | +0.158 | +0.798 | 42.7 / 41.2 pp |
+| 5x5% | 23% | +0.166 | +0.610 | 43.0 / 40.6 pp |
+
+So **the naive arm is not exhausted at +1.330**: at 30x20% it reaches +2.120. §36's "48
+of 48 naive cells pass the composition gate" counted only the folded 48.
+
+What this implies, stated as a prediction to be checked after folding and **not** as a
+result — the gate cut is `median(composition) + 6pp` over the loaded cells, so adding
+five cells moves the cut itself:
+
+- naive's +2.120 cell carries 56.5pp, above the current 49.2pp cut, so it would be
+  **gated out** — the naive frontier would still end near +1.330, but because it is
+  gate-limited at the top, which is the opposite of §36's conclusion.
+- corrected gains 7x20% (+2.339) and 30x5% (+2.225), both under the cut, extending its
+  frontier past the drawn +2.035.
+- If that holds, **both arms are gate-limited**, and the right comparison is at matched
+  composition damage rather than "one arm ran out".
+
+Fixed in the tooling, not just in prose: `load()` now records any AUTO_CELLS cell with no
+pLDDT and `main()` prints it as a `!!` block before anything else, with coverage, so a
+truncated frontier announces itself. Folding submitted for the three high-coverage cells
+(job 47643852) ahead of the `_norep` batch, since these feed the paper figure and those
+do not.
+
+**The lesson is the same both times and worth naming:** this figure's x axis is bounded
+by whichever cell reaches furthest, so any missing cell is most likely to be missing from
+the end — the one place a reader looks for a claim about reach. Do not explain the end of
+a frontier without first listing what is not on it.

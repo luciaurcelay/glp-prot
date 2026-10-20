@@ -61,7 +61,7 @@ TARGETS = [(0.25, "a small shift"), (0.50, "a moderate shift"),
 
 def load(alphas):
     data = defaultdict(lambda: defaultdict(lambda: defaultdict(dict)))
-    comp, cover = {}, {}
+    comp, cover, unfolded = {}, {}, []
     for (k, f), leaf in sorted(AUTO_CELLS.items()):
         d = STEER_ROOT / leaf
         if not d.is_dir():
@@ -71,6 +71,14 @@ def load(alphas):
             continue
         tag = f"{k}×{f*100:g}%"
         cover[tag] = 1.0 - (1.0 - f) ** k
+        # A generated cell with no pLDDT is INVISIBLE to this figure: cell_stats needs
+        # a fold sidecar and returns None without one, so the cell is dropped from the
+        # frontier with no trace. That silence has already produced two wrong readings
+        # of why the naive curve ends -- both times the missing cells were the
+        # highest-coverage ones, i.e. exactly the end of the axis being explained
+        # (SS36, SS37). It is recorded here and shouted about in main().
+        if not any(r["_plddt"] for r in rows):
+            unfolded.append((tag, 1.0 - (1.0 - f) ** k, leaf))
         base = {(r["init_sequence_id"], r["direction"], truthy(r["corrected"])):
                 float(r["delta_gravy"]) for r in rows if float(r["alpha"]) == 0.0}
         for r in rows:
@@ -100,7 +108,8 @@ def load(alphas):
             if r.get("composition_distance"):
                 comp.setdefault((tag, a, arm), []).append(
                     float(r["composition_distance"]))
-    return data, {k: statistics.mean(v) for k, v in comp.items()}, cover
+    return (data, {k: statistics.mean(v) for k, v in comp.items()}, cover,
+            sorted(unfolded, key=lambda u: -u[1]))
 
 
 def cell_stats(d, sample):
@@ -143,7 +152,17 @@ def main() -> None:
     random.seed(0)
 
     alphas = tuple(float(a) for a in args.alphas.split(","))
-    data, comp, cover = load(alphas)
+    data, comp, cover, unfolded = load(alphas)
+    if unfolded:
+        # Loud, and before anything else is printed. Both ends of this figure's x axis
+        # are set by the highest-coverage cells, so an unfolded one silently truncates
+        # the very thing the figure is read for.
+        print(f"!! {len(unfolded)} generated cell(s) have NO pLDDT and are therefore "
+              "absent from the frontier:")
+        for tag, cv, leaf in unfolded:
+            print(f"!!   {tag:<9} coverage {cv*100:3.0f}%   {leaf}")
+        print("!! Fold them (scripts/cluster/submit_fold_many.sh) before reading the "
+              "ends of this figure.")
     cut = statistics.median(comp.values()) + FLAG_MARGIN
     inits = sorted({i for t in data for a in data[t] for arm in data[t][a]
                     for i in data[t][a][arm]})
