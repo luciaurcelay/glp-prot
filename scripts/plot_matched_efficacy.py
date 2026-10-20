@@ -130,7 +130,11 @@ def main() -> None:
     # Two outputs from one set of numbers: the paper figure (a continuous frontier
     # over the whole gain axis) and the row chart kept for internal reading. They must
     # never disagree, which is why neither is recomputed from scratch.
-    fine = [0.20 + 0.025 * i for i in range(43)]          # 0.200 .. 1.250
+    # From 0, not from 0.2. The left end is not padding: at zero required change the
+    # frontier is simply the best-folding setting either arm has, so the curves start
+    # together at a real, measured origin and the reader sees the whole descent rather
+    # than being dropped into the middle of it.
+    fine = [0.025 * i for i in range(51)]                 # 0.000 .. 1.250
     levels = sorted(set(fine) | {t for t, _ in TARGETS})
 
     def frontier(sample):
@@ -166,24 +170,24 @@ def main() -> None:
     # the type stays at the size it was chosen at. No title: the caption carries the
     # claim, and a title duplicated into the caption is how the two drift apart.
     plt.rcParams.update({"font.size": 7.5})
-    figp, axp = plt.subplots(figsize=(3.4, 2.5), facecolor=SURFACE)
+    figp, axp = plt.subplots(figsize=(3.4, 2.6), facecolor=SURFACE)
     axp.set_facecolor(SURFACE)
-    axp.grid(True, color=GRID, lw=0.5, alpha=0.9)
+    # Horizontal rules only. The x axis is a continuum the eye reads along, not a set
+    # of categories to line up against, so vertical rules add ink without adding
+    # information.
+    axp.grid(True, axis="y", color=GRID, lw=0.5, alpha=0.8)
     axp.set_axisbelow(True)
-    for sp in ("top", "right"):
+    for sp in ("top", "right", "left"):
         axp.spines[sp].set_visible(False)
-    for sp in ("left", "bottom"):
-        axp.spines[sp].set_color(GRID)
-    axp.tick_params(colors=INK2, labelsize=6.5, length=2.5)
+    axp.spines["bottom"].set_color(GRID)
+    axp.tick_params(colors=INK2, labelsize=6.5, length=0, pad=2)
 
     sig = [L for L in levels if gap_lo[L] is not None and gap_lo[L] > 0]
-    if sig:
-        axp.axvspan(min(sig), max(sig), color=GOOD, alpha=0.08, lw=0, zorder=1)
 
     if nat_plddt:
-        axp.axhline(nat_plddt, color=INK2, lw=0.9, ls=(0, (4, 3)), zorder=2)
-        axp.text(levels[-1], nat_plddt + 0.7, "starting proteins", color=INK2,
-                 fontsize=6.2, ha="right", va="bottom")
+        axp.axhline(nat_plddt, color=INK2, lw=0.8, ls=(0, (4, 3)), zorder=2)
+        axp.text(0.0, nat_plddt + 0.8, "starting proteins", color=INK2,
+                 fontsize=6.3, ha="left", va="bottom")
 
     for arm, color, name in ((False, NAIVE, "no prior"),
                              (True, CORR, "GLP prior")):
@@ -192,27 +196,39 @@ def main() -> None:
         lo = [band[arm][L][0] for L in xs if band[arm][L]]
         hi = [band[arm][L][1] for L in xs if band[arm][L]]
         if len(lo) == len(xs):
-            axp.fill_between(xs, lo, hi, color=color, alpha=0.11, lw=0,
+            axp.fill_between(xs, lo, hi, color=color, alpha=0.10, lw=0,
                              step="post", zorder=2)
-        axp.step(xs, ys, where="post", color=color, lw=1.6, zorder=4, label=name)
+        axp.step(xs, ys, where="post", color=color, lw=1.7, zorder=4,
+                 solid_joinstyle="round", label=name)
 
-    # Direct labels instead of a legend box: at this size a box costs more area than
-    # the two words it holds.
-    for arm, color, name, dy in ((True, CORR, "GLP prior", 1.6),
-                                 (False, NAIVE, "no prior", -2.8)):
-        xs = [L for L in levels if obs[arm][L]]
-        if xs:
-            x0 = xs[len(xs) // 3]
-            axp.text(x0, obs[arm][x0][0] + dy, name, color=color, fontsize=7,
-                     fontweight="bold", ha="left")
+    # A legend, not labels sitting on the plot: the two curves converge at the left
+    # and cross their own bands, so any in-plot label lands either on a band or on the
+    # other curve.
+    leg = axp.legend(frameon=False, fontsize=7, labelcolor=INK2, loc="upper right",
+                     handlelength=1.6, handletextpad=0.6, borderpad=0.0,
+                     labelspacing=0.35)
+    for t in leg.get_texts():
+        t.set_color(INK)
 
+    # The significant stretch is marked on the axis itself rather than as a band
+    # across the whole panel, which previously read as a region of the DATA.
     if sig:
-        axp.text(max(sig), axp.get_ylim()[0] + 0.6, "95% CI excludes 0  ",
-                 color=GOOD, fontsize=6.2, ha="right", va="bottom")
+        y0 = axp.get_ylim()[0]
+        axp.plot([min(sig), max(sig)], [y0, y0], color=GOOD, lw=2.6,
+                 solid_capstyle="butt", zorder=5, clip_on=False)
+        # Says the direction as well as the test. "95% CI excludes 0" is precise and
+        # standard, and it made the first reader stop and ask what it meant -- which
+        # is a cost paid by every reader who does not stop to ask.
+        axp.text(max(sig) + 0.015, y0, "prior ahead (95% CI)", color=GOOD,
+                 fontsize=6.3, ha="left", va="center")
+
+    axp.set_xlim(0.0, levels[-1])
+    axp.set_xticks([0.0, 0.25, 0.5, 0.75, 1.0, 1.25])
     axp.set_xlabel("property change required  ($\\Delta$GRAVY, up $-$ down)",
-                   color=INK, fontsize=7.5)
-    axp.set_ylabel("fold confidence kept  (pLDDT)", color=INK, fontsize=7.5)
-    figp.tight_layout(pad=0.3)
+                   color=INK, fontsize=7.5, labelpad=3)
+    axp.set_ylabel("fold confidence kept  (pLDDT)", color=INK, fontsize=7.5,
+                   labelpad=3)
+    figp.tight_layout(pad=0.35)
     outp = Path(args.out)
     outp.parent.mkdir(parents=True, exist_ok=True)
     figp.savefig(outp, dpi=400, facecolor=SURFACE)
