@@ -183,28 +183,36 @@ def main() -> None:
     CORR_C = style.steering_arm_color(True)
     plt.rcParams.update({"font.size": 7.5})
 
-    # One panel again. The coverage dimension is carried by MARKER AREA on the curve
-    # itself rather than by a second panel: stacked, the two panels made the reader
-    # jump between them to pair a cost with its setting, and squeezed the lower one
-    # until its own shape was hard to read. On the curve, the comparison is immediate
-    # -- at any x the pink marker is visibly smaller than the orange one, which IS
-    # the claim.
-    figp, axp = plt.subplots(figsize=(3.4, 2.7), facecolor=style.SURFACE)
-    axp.set_facecolor(style.SURFACE)
-    axp.grid(True, axis="y", color=style.GRID, lw=0.6, alpha=1.0)
-    axp.set_axisbelow(True)
-    for sp in ("top", "right", "left"):
-        axp.spines[sp].set_visible(False)
-    axp.spines["bottom"].set_color(style.GRID)
-    axp.tick_params(colors=style.MUTED, labelsize=6.5, length=0, pad=3)
+    # Two panels side by side at full page width. Stacked, the reader had to jump
+    # between panels to pair a cost with its setting and the lower one was squeezed
+    # flat; as marker area on one curve it was unreadable. Side by side, both panels
+    # keep a full-height y axis and share one x meaning, so a vertical read at any
+    # effect level gives the cost on the left and the setting that paid it on the
+    # right.
+    plt.rcParams.update({"font.size": 8})
+    figp, (axL, axR) = plt.subplots(
+        1, 2, figsize=(6.9, 2.6), facecolor=style.SURFACE,
+        gridspec_kw={"wspace": 0.22})
+    for ax in (axL, axR):
+        ax.set_facecolor(style.SURFACE)
+        ax.grid(True, axis="y", color=style.GRID, lw=0.6, alpha=1.0)
+        ax.set_axisbelow(True)
+        for sp in ("top", "right", "left"):
+            ax.spines[sp].set_visible(False)
+        ax.spines["bottom"].set_color(style.GRID)
+        ax.tick_params(colors=style.MUTED, labelsize=7, length=0, pad=3)
+        ax.set_xlim(0.0, levels[-1])
+        ax.set_xticks([0.0, 0.25, 0.5, 0.75, 1.0, 1.25])
+        ax.set_xlabel("property change required  ($\\Delta$GRAVY, up $-$ down)",
+                      color=style.INK, fontsize=8, labelpad=3)
 
     sig = [L for L in levels if gap_lo[L] is not None and gap_lo[L] > 0]
 
     if nat_plddt:
-        axp.axhline(nat_plddt, color=style.BASELINE, lw=1.0, ls=(0, (3, 2.5)),
+        axL.axhline(nat_plddt, color=style.BASELINE, lw=1.0, ls=(0, (3, 2.5)),
                     zorder=2)
-        axp.text(0.0, nat_plddt + 0.7, "starting proteins", color=style.MUTED,
-                 fontsize=6.3, ha="left", va="bottom")
+        axL.text(0.0, nat_plddt + 0.7, "starting proteins", color=style.MUTED,
+                 fontsize=7, ha="left", va="bottom")
 
     for arm, col, name in ((False, NAIVE_C, "no prior"),
                            (True, CORR_C, "GLP prior")):
@@ -213,52 +221,33 @@ def main() -> None:
         lo = [band[arm][L][0] for L in xs if band[arm][L]]
         hi = [band[arm][L][1] for L in xs if band[arm][L]]
         if len(lo) == len(xs):
-            axp.fill_between(xs, lo, hi, color=col, alpha=0.12, lw=0, zorder=2)
-        axp.plot(xs, ys, color=col, lw=1.3, zorder=4,
+            axL.fill_between(xs, lo, hi, color=col, alpha=0.12, lw=0, zorder=2)
+        axL.plot(xs, ys, color=col, lw=1.4, zorder=4,
                  solid_joinstyle="round", solid_capstyle="round", label=name)
-        # One marker per DISTINCT setting, at the level where that setting takes over,
-        # sized by how much of the protein it rewrites. These are also the only points
-        # that were actually measured: everything between them is the frontier holding
-        # its value, not a reading.
-        mx, my, ms = [], [], []
-        seen = None
-        for L in xs:
-            cov_here = obs[arm][L][1]
-            if seen is None or abs(cov_here - seen) > 1e-9:
-                mx.append(L); my.append(obs[arm][L][0]); ms.append(6 + cov_here * 1.15)
-                seen = cov_here
-        axp.scatter(mx, my, s=ms, color=col, zorder=5, linewidths=0)
+        axR.plot(xs, [obs[arm][L][1] for L in xs], color=col, lw=1.4, zorder=4,
+                 solid_joinstyle="round", solid_capstyle="round")
 
-    leg = axp.legend(frameon=False, fontsize=7, loc="upper right",
-                     bbox_to_anchor=(1.0, 0.94), handlelength=1.5,
+    leg = axL.legend(frameon=False, fontsize=7.5, loc="upper right",
+                     bbox_to_anchor=(1.0, 0.95), handlelength=1.5,
                      handletextpad=0.6, borderpad=0.0, labelspacing=0.35)
     for t in leg.get_texts():
         t.set_color(style.INK)
 
-    # Size key, in the panel's own units so the reader never has to trust a caption
-    # for the encoding. Two reference dots are enough to set the scale.
-    kx, ky = 0.045, axp.get_ylim()[0] + 0.10 * (axp.get_ylim()[1] - axp.get_ylim()[0])
-    for i, cv in enumerate((10, 50)):
-        axp.scatter([kx + i * 0.135], [ky], s=6 + cv * 1.15, color=style.MUTED,
-                    zorder=5, linewidths=0)
-        axp.text(kx + i * 0.135, ky - 1.9, f"{cv}%", color=style.MUTED,
-                 fontsize=5.8, ha="center", va="top")
-    axp.text(kx - 0.03, ky + 2.6, "% of protein rewritten", color=style.MUTED,
-             fontsize=6.0, ha="left", va="bottom")
-
     if sig:
-        y0 = axp.get_ylim()[0]
-        axp.plot([min(sig), max(sig)], [y0, y0], color=style.SECONDARY, lw=2.2,
+        y0 = axL.get_ylim()[0]
+        axL.plot([min(sig), max(sig)], [y0, y0], color=style.SECONDARY, lw=2.4,
                  solid_capstyle="butt", zorder=6, clip_on=False)
-        axp.text(max(sig) + 0.02, y0, "prior ahead (95% CI)", color=style.SECONDARY,
-                 fontsize=6.3, ha="left", va="center")
+        axL.text(max(sig) + 0.02, y0, "prior ahead (95% CI)", color=style.SECONDARY,
+                 fontsize=7, ha="left", va="center")
 
-    axp.set_xlim(0.0, levels[-1])
-    axp.set_xticks([0.0, 0.25, 0.5, 0.75, 1.0, 1.25])
-    axp.set_xlabel("property change required  ($\\Delta$GRAVY, up $-$ down)",
-                   color=style.INK, fontsize=7.5, labelpad=3)
-    axp.set_ylabel("fold confidence kept  (pLDDT)", color=style.INK, fontsize=7.5,
+    axL.set_ylabel("fold confidence kept  (pLDDT)", color=style.INK, fontsize=8,
                    labelpad=3)
+    axR.set_ylim(0, 100)
+    axR.set_yticks([0, 25, 50, 75, 100])
+    axR.set_ylabel("protein rewritten to get there  (%)", color=style.INK,
+                   fontsize=8, labelpad=3)
+    axL.set_title("what it costs", color=style.INK, fontsize=8.5, loc="left", pad=4)
+    axR.set_title("what it took", color=style.INK, fontsize=8.5, loc="left", pad=4)
     figp.tight_layout(pad=0.35)
     outp = Path(args.out)
     outp.parent.mkdir(parents=True, exist_ok=True)
