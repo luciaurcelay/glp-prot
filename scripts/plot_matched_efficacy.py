@@ -164,7 +164,11 @@ def main() -> None:
     # frontier is simply the best-folding setting either arm has, so the curves start
     # together at a real, measured origin and the reader sees the whole descent rather
     # than being dropped into the middle of it.
-    fine = [0.025 * i for i in range(51)]                 # 0.000 .. 1.250
+    # Out to the largest gain any gated setting reaches (GLP +2.035 at 5x20%), not to
+    # a round number. The naive curve simply ENDS at +1.330: past that it cannot buy
+    # more change without wrecking composition, and a curve that stops is the honest
+    # way to show a method running out of range.
+    fine = [0.025 * i for i in range(83)]                 # 0.000 .. 2.050
     levels = sorted(set(fine) | {t for t, _ in TARGETS})
 
     def frontier(sample):
@@ -221,10 +225,10 @@ def main() -> None:
     # effect level gives the cost on the left and the setting that paid it on the
     # right.
     plt.rcParams.update({"font.size": 7})
-    figp, (axL, axR, axG) = plt.subplots(
-        3, 1, figsize=(3.4, 4.5), facecolor=style.SURFACE, sharex=True,
-        gridspec_kw={"hspace": 0.17, "height_ratios": [1.7, 1.0, 1.0]})
-    for ax in (axL, axR, axG):
+    figp, (axL, axR) = plt.subplots(
+        2, 1, figsize=(3.4, 3.4), facecolor=style.SURFACE, sharex=True,
+        gridspec_kw={"hspace": 0.16, "height_ratios": [1.6, 1.0]})
+    for ax in (axL, axR):
         ax.set_facecolor(style.SURFACE)
         # No gridlines. With three stacked panels the rules dominated the ink and the
         # curves read as a texture; the tick labels carry the scale on their own.
@@ -237,9 +241,16 @@ def main() -> None:
         ax.spines["bottom"].set_color(style.GRID)
         ax.tick_params(colors=style.MUTED, labelsize=6.2, length=0, pad=2)
         ax.set_xlim(0.0, levels[-1])
-        ax.set_xticks([0.0, 0.25, 0.5, 0.75, 1.0, 1.25])
+        ax.set_xticks([0.0, 0.5, 1.0, 1.5, 2.0])
 
-    sig = [L for L in levels if gap_lo[L] is not None and gap_lo[L] > 0]
+    # A level is eligible only where BOTH observed frontiers exist. Past the naive
+    # arm's reach (+1.330) the bootstrap still produces a gap, because a minority of
+    # resamples happen to let naive get that far -- and it came out "significant" at
+    # 1.95, on a stretch where the naive curve is not even drawn. That is an artifact
+    # of resampling, not a result.
+    sig = [L for L in levels
+           if gap_lo[L] is not None and gap_lo[L] > 0
+           and obs[False][L] is not None and obs[True][L] is not None]
 
     if nat_plddt:
         axL.axhline(nat_plddt, color=style.BASELINE, lw=1.0, ls=(0, (3, 2.5)),
@@ -267,11 +278,25 @@ def main() -> None:
         t.set_color(style.INK)
 
     if sig:
+        # CONTIGUOUS RUNS, not min-to-max. A single bar spanning the first and last
+        # significant level claims significance for everything between them, which
+        # became plainly false once the axis was extended: the significant levels are
+        # a block at the left plus strays further out.
         y0 = axL.get_ylim()[0]
-        axL.plot([min(sig), max(sig)], [y0, y0], color=style.SECONDARY, lw=1.8,
-                 solid_capstyle="butt", zorder=6, clip_on=False)
-        axL.text(max(sig) + 0.02, y0, "prior ahead (95% CI)", color=style.SECONDARY,
-                 fontsize=6, ha="left", va="center")
+        step = levels[1] - levels[0]
+        runs, cur = [], [sig[0], sig[0]]
+        for L in sig[1:]:
+            if L - cur[1] <= step * 1.5:
+                cur[1] = L
+            else:
+                runs.append(tuple(cur)); cur = [L, L]
+        runs.append(tuple(cur))
+        for lo_, hi_ in runs:
+            axL.plot([lo_, hi_ + step], [y0, y0], color=style.SECONDARY, lw=1.8,
+                     solid_capstyle="butt", zorder=6, clip_on=False)
+        axL.text(runs[0][1] + step + 0.03, y0, "prior ahead (95% CI)",
+                 color=style.SECONDARY, fontsize=6, ha="left", va="center")
+        print("  significant runs: " + ", ".join(f"{a:.2f}-{b:.2f}" for a, b in runs))
 
     axL.set_ylabel("fold confidence (pLDDT)", color=style.INK, fontsize=7,
                    labelpad=2)
@@ -280,33 +305,7 @@ def main() -> None:
     axR.set_ylabel("protein rewritten (%)", color=style.INK,
                    fontsize=7, labelpad=2)
 
-    # Third panel: does the correction do what it claims, at the settings its own
-    # frontier uses? Paired corrected-minus-naive GLP loss for the winning cell at
-    # each level. Below zero = the correction moved the final activations toward the
-    # prior's own notion of typical. Absolute loss is NOT plotted anywhere: SS19.3
-    # bans it, and here it would rank the arms backwards for an artifact (heavier
-    # rewriting lowers it).
-    gx, gy = [], []
-    for L in levels:
-        w = obs[True][L]
-        if not w:
-            continue
-        g = loss_gap(data[w[2]][w[3]], inits)
-        if g is not None:
-            # Sign flipped so that UP IS BETTER, like the two panels above it. Plotted
-            # as corrected-minus-naive it ran below zero for "the correction worked",
-            # and a panel whose good direction is the opposite of its neighbours' has
-            # to be explained before it can be read -- which it was.
-            gx.append(L); gy.append(-g)
-    axG.axhline(0, color=style.BASELINE, lw=1.0, zorder=2)
-    axG.plot(gx, gy, color=CORR_C, lw=1.1, zorder=4,
-             solid_joinstyle="round", solid_capstyle="round")
-    if gy:
-        lim = max(abs(min(gy)), abs(max(gy))) * 1.35
-        axG.set_ylim(-lim, lim)
-    axG.set_ylabel("activations made\nmore typical", color=style.INK,
-                   fontsize=7, labelpad=2)
-    axG.set_xlabel("property change required  ($\\Delta$GRAVY, up $-$ down)",
+    axR.set_xlabel("property change required  ($\\Delta$GRAVY, up $-$ down)",
                    color=style.INK, fontsize=7.5, labelpad=3)
     figp.tight_layout(pad=0.35)
     outp = Path(args.out)

@@ -526,16 +526,13 @@ horizontal axis. \textbf{Top:} the best fold confidence each arm can reach using
 setting in the decoding grid; bands are 95\% bootstrap over the 20 held-out starting
 proteins and the bar marks where their difference excludes zero. The dashed line is
 the starting proteins' own fold confidence, which neither arm reaches.
-\textbf{Middle:} the setting that achieves it --- at every level the corrected arm
-rewrites less of the protein, which is why it folds better. \textbf{Bottom:} the
-correction's own effect at those settings, as the paired naive-minus-corrected GLP
-loss; above zero it moved the final activations toward what the prior calls typical,
-which it does over most of the range and stops doing once coverage runs away.
-Only the paired difference is shown: the absolute loss is confounded by how much was
-rewritten (the heaviest-editing setting in the grid scores the best absolute loss),
-so it is not a quality metric. Steering strength is not free here --- $\alpha{=}5$
-wins at every level on the corrected frontier and all but the two leftmost on the
-naive one --- so what varies along these curves is the edit budget.}
+\textbf{Bottom:} the setting that achieves it --- at every level the corrected arm
+rewrites less of the protein, which is why it folds better. The naive curve
+\emph{ends} at $+1.33$: beyond that no setting reaches further without wrecking
+amino-acid composition, while the corrected arm continues to $+2.04$. Steering
+strength is not free here ($\alpha{=}5$ wins at every level on the corrected frontier
+and all but the two leftmost on the naive one), so what varies along these curves is
+the edit budget.}
 \label{fig:matched-eff}
 \end{figure}
 
