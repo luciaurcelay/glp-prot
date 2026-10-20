@@ -22,9 +22,8 @@
 # ~21 min wall, so about FOUR fit in a 2h allocation, not the ten the per-sequence
 # arithmetic suggests. The loop checks the remaining wall clock before each cell and
 # stops cleanly rather than being killed mid-write; fold_steering_outputs.py is
-# resumable, so nothing is lost either way. Whatever is left is queued as a follow-up job
-# just before this one exits (see the self-chain note at the bottom), so a long list is
-# submitted once and walks itself through acc_debug's one-job-at-a-time limit.
+# resumable, so nothing is lost either way. Whatever is left is written to a resume file
+# for the next submission; it cannot be self-queued (see the note at the bottom).
 #
 # Submit from the repo root:
 #   sbatch scripts/cluster/submit_fold_many.sh <run-dir> [<run-dir> ...]
@@ -89,20 +88,20 @@ done
 
 echo "[fold-many] folded $done_n cell(s) in $(( $(date +%s) - START ))s"
 
-# Self-chain, for the same reason chain_step.sh does it: acc_debug caps jobs SUBMITTED,
-# not jobs running, so a --dependency=afterok chain is refused at submit time while the
-# first job is still queued. A running job does not hold the submit slot, so the
-# remainder is queued here, just before this one exits.
+# Leftovers go to a resume file, NOT to a self-submitted follow-up job. Self-chaining
+# cannot work here and chain_step.sh's note that it can is wrong for this QOS as it
+# stands today: acc_debug is MaxSubmitJobsPU=1 AND MaxJobsPU=1, and that counts pending
+# plus running, so a job cannot queue its own successor. Measured 2026-10-20 -- sbatch
+# refused with QOSMaxSubmitJobPerUserLimit while the only other job was RUNNING, not
+# queued. Resubmitting is therefore a separate action, once the queue is free.
+RESUME_FILE="${RESUME_FILE:-.fold_resume.txt}"
 if (( ${#skipped[@]} )); then
-  if (( done_n == 0 )); then
-    # Nothing folded this pass: resubmitting would spin forever on the same list. Stop
-    # and say so -- either the reserve is larger than the whole allocation or the first
-    # cell is failing.
-    echo "[fold-many] 0 cells folded and ${#skipped[@]} left; NOT resubmitting." >&2
-    printf '  %s\n' "${skipped[@]}" >&2
-    exit 1
-  fi
-  echo "[fold-many] ${#skipped[@]} cell(s) left, queueing the next job:"
+  printf '%s\n' "${skipped[@]}" > "$RESUME_FILE"
+  echo "[fold-many] ${#skipped[@]} cell(s) left, written to $RESUME_FILE"
   printf '  %s\n' "${skipped[@]}"
-  sbatch "$0" "${skipped[@]}"
+  echo "[fold-many] resume with:"
+  echo "    sbatch $0 \$(cat $RESUME_FILE)"
+else
+  rm -f "$RESUME_FILE"
+  echo "[fold-many] list complete; no resume file."
 fi
