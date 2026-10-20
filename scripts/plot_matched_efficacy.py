@@ -59,10 +59,29 @@ TARGETS = [(0.25, "a small shift"), (0.50, "a moderate shift"),
            (0.75, "a large shift"), (1.00, "a very large shift")]
 
 
-def load(alphas):
+#: The without-replacement masking schedule (--mask-without-replacement), as its own
+#: grid. It is NOT a variant of AUTO_CELLS with a suffix: it covers a different set of
+#: (rounds, fraction) pairs, because under this schedule k rounds of f reach min(1, k*f)
+#: rather than 1-(1-f)^k, so the high-coverage corner is reached by different cells
+#: (5x20%, 10x10% and 20x5% all hit 100% here; with replacement only 30x20% does).
+NOREP_CELLS = {
+    **{(k, 0.025): f"steering_diffmean_hydro_mwin_random_gravy_r{k}_m025_n20_norep"
+       for k in (1, 2, 3, 5, 7, 10, 30)},
+    **{(k, 0.05): f"steering_diffmean_hydro_mwin_random_gravy_r{k}_m05_n20_norep"
+       for k in (1, 2, 3, 5, 7, 10, 20)},
+    **{(k, 0.10): f"steering_diffmean_hydro_mwin_random_gravy_r{k}_m10_n20_norep"
+       for k in (1, 2, 3, 5, 7, 10)},
+    **{(k, 0.20): f"steering_diffmean_hydro_mwin_random_gravy_r{k}_m20_n20_norep"
+       for k in (1, 2, 3, 5)},
+}
+
+SCHEDULES = {"replacement": AUTO_CELLS, "norep": NOREP_CELLS}
+
+
+def load(alphas, cells=None):
     data = defaultdict(lambda: defaultdict(lambda: defaultdict(dict)))
     comp, cover, unfolded = {}, {}, []
-    for (k, f), leaf in sorted(AUTO_CELLS.items()):
+    for (k, f), leaf in sorted((cells or AUTO_CELLS).items()):
         d = STEER_ROOT / leaf
         if not d.is_dir():
             continue
@@ -70,7 +89,14 @@ def load(alphas):
         if not rows or "delta_gravy" not in rows[0]:
             continue
         tag = f"{k}×{f*100:g}%"
-        cover[tag] = 1.0 - (1.0 - f) ** k
+        # MEASURED coverage (sites_coverage), not 1-(1-f)^k. The formula is the
+        # with-replacement expectation and is right only for that schedule: at
+        # norep 10x10% it says 65% where the run actually rewrote 99%, a 34pp error on
+        # the panel that carries this figure's mechanism. Measured, one column works
+        # for both schedules and asserts nothing. (Checked against the formula on
+        # replacement cells: 53% vs 54% measured at 30x2.5%, 20% vs 20% at 1x20%.)
+        meas = [float(r["sites_coverage"]) for r in rows if r.get("sites_coverage")]
+        cover[tag] = statistics.mean(meas) if meas else 1.0 - (1.0 - f) ** k
         # A generated cell with no pLDDT is INVISIBLE to this figure: cell_stats needs
         # a fold sidecar and returns None without one, so the cell is dropped from the
         # frontier with no trace. That silence has already produced two wrong readings
@@ -78,7 +104,7 @@ def load(alphas):
         # highest-coverage ones, i.e. exactly the end of the axis being explained
         # (SS36, SS37). It is recorded here and shouted about in main().
         if not any(r["_plddt"] for r in rows):
-            unfolded.append((tag, 1.0 - (1.0 - f) ** k, leaf))
+            unfolded.append((tag, cover[tag], leaf))
         base = {(r["init_sequence_id"], r["direction"], truthy(r["corrected"])):
                 float(r["delta_gravy"]) for r in rows if float(r["alpha"]) == 0.0}
         for r in rows:
@@ -148,11 +174,19 @@ def main() -> None:
     ap.add_argument("--n-boot", type=int, default=300)
     ap.add_argument("--natural", help="folded natural-starts dir (the pLDDT reference)")
     ap.add_argument("--out", default="docs/figures/matched_efficacy.png")
+    ap.add_argument("--schedule", default="replacement", choices=sorted(SCHEDULES),
+                    help="masking schedule; 'norep' is --mask-without-replacement, the "
+                         "schedule Huang et al. SS4.1.1 actually prescribe")
     args = ap.parse_args()
+    if args.schedule != "replacement" and args.out == ap.get_default("out"):
+        # Never silently overwrite the replacement figure with another schedule's.
+        args.out = f"docs/figures/matched_efficacy_{args.schedule}.png"
     random.seed(0)
 
     alphas = tuple(float(a) for a in args.alphas.split(","))
-    data, comp, cover, unfolded = load(alphas)
+    data, comp, cover, unfolded = load(alphas, SCHEDULES[args.schedule])
+    print(f"schedule: {args.schedule} "
+          f"({len(SCHEDULES[args.schedule])} cells in the grid)")
     if unfolded:
         # Loud, and before anything else is printed. Both ends of this figure's x axis
         # are set by the highest-coverage cells, so an unfolded one silently truncates
@@ -171,6 +205,14 @@ def main() -> None:
     excluded = [(t, a, arm) for t in data for a in alphas
                 for arm in data[t].get(a, {}) if comp.get((t, a, arm), 0) > cut]
     n_corr = sum(1 for *_, arm in excluded if arm)
+
+    # With nothing folded there is no frontier to draw, and the bootstrap below would
+    # spend minutes before dying in max() on an empty sequence. Say so and stop.
+    if not any(cell_stats(data[t][a][arm], inits)
+               for t in data for a in alphas for arm in data[t].get(a, {})):
+        raise SystemExit(
+            f"no cell in the '{args.schedule}' grid has pLDDT yet — nothing to plot. "
+            "Fold them first (see the !! list above).")
 
     nat_plddt = None
     if args.natural:
