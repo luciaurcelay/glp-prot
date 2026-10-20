@@ -81,12 +81,22 @@ def load(alphas):
             if (r["init_sequence_id"], r["direction"], arm) not in base:
                 continue
             slot = data[tag][a][arm].setdefault(
-                r["init_sequence_id"], {"up": [], "down": [], "pl": []})
+                r["init_sequence_id"], {"up": [], "down": [], "pl": [], "loss": []})
             slot[r["direction"]].append(
                 float(r["delta_gravy"])
                 - base[(r["init_sequence_id"], r["direction"], arm)])
             if r["_plddt"]:
                 slot["pl"].append(float(r["_plddt"]))
+            # GLP diffusion loss, kept per init so it can be PAIRED across arms later.
+            # Only the paired difference is ever reported: SS19.3 bans the absolute
+            # value as a quality metric, and on this figure's own settings it ranks
+            # the arms backwards in 4 of 5 levels, because heavier rewriting lowers it
+            # (naive at 89% coverage scores the best absolute loss in the whole grid).
+            if r.get("diffusion_loss"):
+                try:
+                    slot["loss"].append(float(r["diffusion_loss"]))
+                except ValueError:
+                    pass
             if r.get("composition_distance"):
                 comp.setdefault((tag, a, arm), []).append(
                     float(r["composition_distance"]))
@@ -102,6 +112,25 @@ def cell_stats(d, sample):
     if not up or not dn or not pl:
         return None
     return statistics.mean(up) - statistics.mean(dn), statistics.mean(pl)
+
+
+def loss_gap(cell_alpha, sample):
+    """Paired corrected-minus-naive GLP loss for one (cell, alpha).
+
+    Paired on the starting protein: both arms ran the same protein through the same
+    setting and differ only in whether the corrector executed, so everything the
+    absolute value is confounded by -- the protein, and how much of it was rewritten
+    -- cancels in the difference. Negative means the correction moved the final
+    activations toward what the prior calls typical, which is what it claims to do.
+    This is the only form SS19.3 permits.
+    """
+    naive, corr = cell_alpha[False], cell_alpha[True]
+    diffs = []
+    for i in sample:
+        a, b = naive.get(i), corr.get(i)
+        if a and b and a["loss"] and b["loss"]:
+            diffs.append(statistics.mean(b["loss"]) - statistics.mean(a["loss"]))
+    return statistics.mean(diffs) if diffs else None
 
 
 def main() -> None:
@@ -143,12 +172,14 @@ def main() -> None:
         st = {k: cell_stats(data[k[0]][k[1]][k[2]], sample) for k in keys}
         out = {}
         for arm in (False, True):
-            pts = [(s_[0], s_[1], cover[k[0]] * 100)
+            # Carry the winning cell and alpha, not just its numbers: the GLP-loss
+            # panel has to look up the paired gap for whichever setting won here.
+            pts = [(s_[0], s_[1], cover[k[0]] * 100, k[0], k[1])
                    for k, s_ in st.items() if k[2] == arm and s_]
             row = {}
             for L in levels:
-                cand = [(p_, c_) for g_, p_, c_ in pts if g_ >= L]
-                row[L] = max(cand) if cand else None
+                cand = [t[1:] for t in pts if t[0] >= L]
+                row[L] = max(cand, key=lambda t: t[0]) if cand else None
             out[arm] = row
         return out
 
@@ -190,12 +221,16 @@ def main() -> None:
     # effect level gives the cost on the left and the setting that paid it on the
     # right.
     plt.rcParams.update({"font.size": 8})
-    figp, (axL, axR) = plt.subplots(
-        1, 2, figsize=(6.9, 2.6), facecolor=style.SURFACE,
-        gridspec_kw={"wspace": 0.22})
-    for ax in (axL, axR):
+    figp, (axL, axR, axG) = plt.subplots(
+        3, 1, figsize=(3.4, 4.7), facecolor=style.SURFACE, sharex=True,
+        gridspec_kw={"hspace": 0.17})
+    for ax in (axL, axR, axG):
         ax.set_facecolor(style.SURFACE)
-        ax.grid(True, axis="y", color=style.GRID, lw=0.6, alpha=1.0)
+        # No gridlines. With three stacked panels the rules dominated the ink and the
+        # curves read as a texture; the tick labels carry the scale on their own.
+        # Explicitly off: style.apply_style() turns the grid ON in rcParams, so simply
+        # not calling ax.grid(True) leaves it drawn.
+        ax.grid(False)
         ax.set_axisbelow(True)
         for sp in ("top", "right", "left"):
             ax.spines[sp].set_visible(False)
@@ -203,8 +238,6 @@ def main() -> None:
         ax.tick_params(colors=style.MUTED, labelsize=7, length=0, pad=3)
         ax.set_xlim(0.0, levels[-1])
         ax.set_xticks([0.0, 0.25, 0.5, 0.75, 1.0, 1.25])
-        ax.set_xlabel("property change required  ($\\Delta$GRAVY, up $-$ down)",
-                      color=style.INK, fontsize=8, labelpad=3)
 
     sig = [L for L in levels if gap_lo[L] is not None and gap_lo[L] > 0]
 
@@ -240,18 +273,42 @@ def main() -> None:
         axL.text(max(sig) + 0.02, y0, "prior ahead (95% CI)", color=style.SECONDARY,
                  fontsize=7, ha="left", va="center")
 
-    axL.set_ylabel("fold confidence kept  (pLDDT)", color=style.INK, fontsize=8,
-                   labelpad=3)
+    axL.set_ylabel("fold confidence (pLDDT)", color=style.INK, fontsize=8,
+                   labelpad=2)
     axR.set_ylim(0, 100)
     axR.set_yticks([0, 25, 50, 75, 100])
-    axR.set_ylabel("protein rewritten to get there  (%)", color=style.INK,
-                   fontsize=8, labelpad=3)
-    axL.set_title("what it costs", color=style.INK, fontsize=8.5, loc="left", pad=4)
-    axR.set_title("what it took", color=style.INK, fontsize=8.5, loc="left", pad=4)
+    axR.set_ylabel("protein rewritten (%)", color=style.INK,
+                   fontsize=8, labelpad=2)
+
+    # Third panel: does the correction do what it claims, at the settings its own
+    # frontier uses? Paired corrected-minus-naive GLP loss for the winning cell at
+    # each level. Below zero = the correction moved the final activations toward the
+    # prior's own notion of typical. Absolute loss is NOT plotted anywhere: SS19.3
+    # bans it, and here it would rank the arms backwards for an artifact (heavier
+    # rewriting lowers it).
+    gx, gy = [], []
+    for L in levels:
+        w = obs[True][L]
+        if not w:
+            continue
+        g = loss_gap(data[w[2]][w[3]], inits)
+        if g is not None:
+            gx.append(L); gy.append(g)
+    axG.axhline(0, color=style.BASELINE, lw=1.0, zorder=2)
+    axG.plot(gx, gy, color=CORR_C, lw=1.4, zorder=4,
+             solid_joinstyle="round", solid_capstyle="round")
+    if gy:
+        lim = max(abs(min(gy)), abs(max(gy))) * 1.35
+        axG.set_ylim(-lim, lim)
+        axG.text(0.02, -lim * 0.9, "below 0: activations moved toward typical",
+                 color=style.MUTED, fontsize=6.2, ha="left", va="bottom")
+    axG.set_ylabel("GLP loss gap", color=style.INK, fontsize=8, labelpad=2)
+    axG.set_xlabel("property change required  ($\\Delta$GRAVY, up $-$ down)",
+                   color=style.INK, fontsize=8, labelpad=3)
     figp.tight_layout(pad=0.35)
     outp = Path(args.out)
     outp.parent.mkdir(parents=True, exist_ok=True)
-    figp.savefig(outp, dpi=400, facecolor=style.SURFACE)
+    figp.savefig(outp, dpi=400, facecolor=style.SURFACE, bbox_inches="tight")
     plt.close(figp)
     print(f"wrote {outp}  (paper, single column, {len(sig)} of {len(levels)} "
           f"levels significant)")
