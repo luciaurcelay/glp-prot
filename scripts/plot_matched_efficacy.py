@@ -47,6 +47,7 @@ import matplotlib.pyplot as plt
 
 import _bootstrap  # noqa: F401
 
+from glp_plm.experiments import style
 from analyze_rounds_mask_grid import AUTO_CELLS, STEER_ROOT, load_cell, summarise, truthy
 from glp_plm.eval.steering_properties import is_degenerate_sequence
 
@@ -169,69 +170,74 @@ def main() -> None:
     # Sized for a single ICML column at 1:1, so nothing is scaled down on import and
     # the type stays at the size it was chosen at. No title: the caption carries the
     # claim, and a title duplicated into the caption is how the two drift apart.
+    # Colours, surface and grid all come from glp_plm.experiments.style, which is
+    # what every other figure in the paper uses. Two things that matters for:
+    # identity and consistency. The arm colours are NOT a local choice --
+    # STEERING_ARM_COLORS already fixes naive=orange, corrected=pink, and picking
+    # them freshly here would have swapped the two arms' identity against every other
+    # steering figure. Significance is marked in a neutral, never a third hue: the
+    # palette is deliberately two hue families, and green would read as a third
+    # entity rather than as an annotation.
+    style.apply_style()
+    NAIVE_C = style.steering_arm_color(False)
+    CORR_C = style.steering_arm_color(True)
     plt.rcParams.update({"font.size": 7.5})
-    figp, axp = plt.subplots(figsize=(3.4, 2.6), facecolor=SURFACE)
-    axp.set_facecolor(SURFACE)
-    # Horizontal rules only. The x axis is a continuum the eye reads along, not a set
-    # of categories to line up against, so vertical rules add ink without adding
-    # information.
-    axp.grid(True, axis="y", color=GRID, lw=0.5, alpha=0.8)
+
+    figp, axp = plt.subplots(figsize=(3.4, 2.6), facecolor=style.SURFACE)
+    axp.set_facecolor(style.SURFACE)
+    axp.grid(True, axis="y", color=style.GRID, lw=0.6, alpha=1.0)
     axp.set_axisbelow(True)
     for sp in ("top", "right", "left"):
         axp.spines[sp].set_visible(False)
-    axp.spines["bottom"].set_color(GRID)
-    axp.tick_params(colors=INK2, labelsize=6.5, length=0, pad=2)
+    axp.spines["bottom"].set_color(style.GRID)
+    axp.tick_params(colors=style.MUTED, labelsize=6.5, length=0, pad=3)
 
     sig = [L for L in levels if gap_lo[L] is not None and gap_lo[L] > 0]
 
     if nat_plddt:
-        axp.axhline(nat_plddt, color=INK2, lw=0.8, ls=(0, (4, 3)), zorder=2)
-        axp.text(0.0, nat_plddt + 0.8, "starting proteins", color=INK2,
+        axp.axhline(nat_plddt, color=style.BASELINE, lw=1.0, ls=(0, (3, 2.5)),
+                    zorder=2)
+        # Left end: the legend owns the upper right, and this label landed on top of
+        # it there. The curves start high on the left, so the label sits just above
+        # the rule where there is clear space.
+        axp.text(0.0, nat_plddt + 0.7, "starting proteins", color=style.MUTED,
                  fontsize=6.3, ha="left", va="bottom")
 
-    for arm, color, name in ((False, NAIVE, "no prior"),
-                             (True, CORR, "GLP prior")):
+    for arm, col, name in ((False, NAIVE_C, "no prior"),
+                           (True, CORR_C, "GLP prior")):
         xs = [L for L in levels if obs[arm][L]]
         ys = [obs[arm][L][0] for L in xs]
         lo = [band[arm][L][0] for L in xs if band[arm][L]]
         hi = [band[arm][L][1] for L in xs if band[arm][L]]
         if len(lo) == len(xs):
-            axp.fill_between(xs, lo, hi, color=color, alpha=0.10, lw=0,
+            axp.fill_between(xs, lo, hi, color=col, alpha=0.13, lw=0,
                              step="post", zorder=2)
-        axp.step(xs, ys, where="post", color=color, lw=1.7, zorder=4,
+        axp.step(xs, ys, where="post", color=col, lw=1.8, zorder=4,
                  solid_joinstyle="round", label=name)
 
-    # A legend, not labels sitting on the plot: the two curves converge at the left
-    # and cross their own bands, so any in-plot label lands either on a band or on the
-    # other curve.
-    leg = axp.legend(frameon=False, fontsize=7, labelcolor=INK2, loc="upper right",
-                     handlelength=1.6, handletextpad=0.6, borderpad=0.0,
+    leg = axp.legend(frameon=False, fontsize=7, loc="upper right",
+                     handlelength=1.5, handletextpad=0.6, borderpad=0.0,
                      labelspacing=0.35)
     for t in leg.get_texts():
-        t.set_color(INK)
+        t.set_color(style.INK)
 
-    # The significant stretch is marked on the axis itself rather than as a band
-    # across the whole panel, which previously read as a region of the DATA.
     if sig:
         y0 = axp.get_ylim()[0]
-        axp.plot([min(sig), max(sig)], [y0, y0], color=GOOD, lw=2.6,
+        axp.plot([min(sig), max(sig)], [y0, y0], color=style.SECONDARY, lw=2.2,
                  solid_capstyle="butt", zorder=5, clip_on=False)
-        # Says the direction as well as the test. "95% CI excludes 0" is precise and
-        # standard, and it made the first reader stop and ask what it meant -- which
-        # is a cost paid by every reader who does not stop to ask.
-        axp.text(max(sig) + 0.015, y0, "prior ahead (95% CI)", color=GOOD,
+        axp.text(max(sig) + 0.02, y0, "prior ahead (95% CI)", color=style.SECONDARY,
                  fontsize=6.3, ha="left", va="center")
 
     axp.set_xlim(0.0, levels[-1])
     axp.set_xticks([0.0, 0.25, 0.5, 0.75, 1.0, 1.25])
     axp.set_xlabel("property change required  ($\\Delta$GRAVY, up $-$ down)",
-                   color=INK, fontsize=7.5, labelpad=3)
-    axp.set_ylabel("fold confidence kept  (pLDDT)", color=INK, fontsize=7.5,
+                   color=style.INK, fontsize=7.5, labelpad=3)
+    axp.set_ylabel("fold confidence kept  (pLDDT)", color=style.INK, fontsize=7.5,
                    labelpad=3)
     figp.tight_layout(pad=0.35)
     outp = Path(args.out)
     outp.parent.mkdir(parents=True, exist_ok=True)
-    figp.savefig(outp, dpi=400, facecolor=SURFACE)
+    figp.savefig(outp, dpi=400, facecolor=style.SURFACE)
     plt.close(figp)
     print(f"wrote {outp}  (paper, single column, {len(sig)} of {len(levels)} "
           f"levels significant)")
