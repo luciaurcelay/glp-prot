@@ -68,24 +68,62 @@ def collect(root: Path, prop_col: str, require_fold: bool = True) -> list[dict]:
 MASK_COLORS = {0.025: "#2a78d6", 0.05: "#eb6834", 0.10: "#1baf7a", 0.20: "#eda100"}
 
 
+def shade(hex_color: str, toward_black: float = 0.0, toward_white: float = 0.0) -> str:
+    """Darken or lighten a palette color without changing its hue.
+
+    The arm (naive vs corrected) is encoded as lightness WITHIN each mask fraction's
+    hue, so the eight lines in a panel read as four same-hue pairs instead of eight
+    unrelated series. Mixing in a different hue per arm would need eight slots and
+    break the rule that a fraction's color never changes.
+    """
+    r, g, b = (int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
+    if toward_white:
+        r, g, b = (int(c + (255 - c) * toward_white) for c in (r, g, b))
+    if toward_black:
+        r, g, b = (int(c * (1 - toward_black)) for c in (r, g, b))
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+#: Lightness per arm. Corrected is the darker of each pair, as the one a reader is
+#: meant to track; naive is the same hue washed out. The gap is kept wide enough to
+#: survive grayscale printing, and the arm ALSO carries a marker-fill cue (hollow =
+#: naive) so identity never rests on color alone.
+#: Both numbers are deliberately modest. Lightening past ~0.45 makes the yellow series
+#: vanish against the near-white surface (yellow is the lightest hue in the palette, so
+#: it loses contrast first), and darkening past ~0.18 turns that same yellow brown --
+#: far enough from its pale partner that the two stop reading as one pair, which is the
+#: whole point of encoding the arm as lightness. The hollow marker and the thinner line
+#: carry the rest of the distinction, so the lightness step does not have to be large.
+ARM_STYLE = {
+    False: dict(toward_white=0.42, filled=False, label="naive"),
+    True: dict(toward_black=0.16, filled=True, label="corrected"),
+}
+
+
 def figure_two(cells: list[dict], alphas: list[float], nat: Optional[dict],
                out: Path) -> None:
-    """What the corrector CHANGES: corrected minus naive, per mask fraction and alpha.
+    """Both arms, per mask fraction and alpha: what each one buys and what it costs.
 
-    Drawing both arms needed four colors times two linestyles -- eight lines a panel, and
-    the quantity anyone actually reads off it is the vertical distance between each pair.
-    So the difference is computed instead of left to the eye: the arm dimension collapses,
-    four clean lines remain, and the zero rule turns "is the corrector worth it here" into
-    a question about which side of a line a point sits on.
+    This panel used to plot only the difference (corrected minus naive). The reason was
+    that both arms meant four colors times two LINESTYLES -- eight lines that did not
+    group -- while the quantity a reader wants is the vertical distance within each
+    pair. The cost of that choice was stated in the same breath and is the reason it is
+    reversed here: the difference throws away the absolute level, and a +1 gain means
+    something very different at pLDDT 70 than at 53.
 
-    What is lost is the absolute level -- a +1 gain means something different at pLDDT 70
-    than at 53. Figure 1 carries the levels for the 10% series, and that is the division
-    of labour: levels there, differences here.
+    Encoding the arm as LIGHTNESS inside each fraction's own hue is what makes both arms
+    affordable. The eight lines read as four same-hue pairs, the corrected arm is the
+    darker and visually dominant one, and the vertical gap -- the old difference -- is
+    still right there to be read off, now on top of a visible baseline. Marker fill
+    doubles the cue (hollow = naive) so the arm is never color-alone.
 
-    Rows: what it buys (property divergence) and what it costs (clean pLDDT). Columns: one
-    per alpha, because the whole point is that the corrector's value is not a constant --
-    at alpha=0 there is no off-manifold push to undo, so no grid measured at alpha=0 alone
-    can find it.
+    The difference itself is not lost from the figure set: figure_three keeps it as the
+    two corrected-minus-naive heatmap panels, where a signed quantity with a meaningful
+    zero gets a diverging ramp and a printed number per cell.
+
+    Rows: what it buys (property divergence) and what it costs (clean pLDDT). Columns:
+    one per alpha, because the corrector's value is not a constant -- at alpha=0 there
+    is no off-manifold push to undo, so no grid measured at alpha=0 alone can find it.
     """
     alphas = [a for a in alphas if a > 0]
     fig, axes = plt.subplots(2, len(alphas), figsize=(5.2 * len(alphas), 6.0),
@@ -102,38 +140,57 @@ def figure_two(cells: list[dict], alphas: list[float], nat: Optional[dict],
             for side in ("left", "bottom"):
                 ax.spines[side].set_color(GRID)
             ax.tick_params(colors=INK2, labelsize=9)
-            ax.axhline(0, color=INK2, lw=1.1, zorder=2)
+            # Row 0's zero means "no divergence"; row 1 has no meaningful zero, so it
+            # gets the natural starting proteins as its reference instead of a 0 rule.
+            if row == "property":
+                ax.axhline(0, color=INK2, lw=1.1, zorder=2)
+            elif nat and nat.get("plddt"):
+                ax.axhline(nat["plddt"], color=INK2, lw=1.1, ls="--", zorder=2)
+                if j == 0:
+                    ax.text(0.2, nat["plddt"] + 0.6,
+                            f"natural starts ({nat['plddt']:.1f})",
+                            color=INK2, fontsize=8, va="bottom")
             for frac in sorted(MASK_COLORS):
                 sel = sorted((c for c in cells if abs(c["frac"] - frac) < 1e-9),
                              key=lambda c: c["k"])
-                pts = []
-                for c in sel:
-                    if row == "property":
-                        a_, b_ = c["eff"].get((alpha, True)), c["eff"].get((alpha, False))
+                for arm in (False, True):
+                    spec = ARM_STYLE[arm]
+                    pts = []
+                    for c in sel:
+                        if row == "property":
+                            v = c["eff"].get((alpha, arm))
+                        else:
+                            v = c["fold_arm"].get((arm, alpha), {}).get("plddt")
+                        if v is not None:
+                            pts.append((c["k"], v))
+                    if not pts:
+                        continue
+                    # 0 rounds: neither the loop nor the correction has run, so both arms
+                    # are the same protein. For divergence that is exactly 0; for pLDDT it
+                    # is the natural start. Construction, not a measurement, but it is the
+                    # honest left end of every line -- and it is what makes the whole drop
+                    # visible rather than starting the story at round 1.
+                    anchor = 0.0 if row == "property" else (nat or {}).get("plddt")
+                    xs = [k for k, _ in pts]
+                    ys = [v for _, v in pts]
+                    if anchor is not None:
+                        xs, ys = [0] + xs, [anchor] + ys
+                    color = shade(MASK_COLORS[frac],
+                                  toward_black=spec.get("toward_black", 0.0),
+                                  toward_white=spec.get("toward_white", 0.0))
+                    style = dict(color=color, marker="o", ms=5.6, zorder=3 + int(arm),
+                                 markerfacecolor=color if spec["filled"] else SURFACE,
+                                 mec=color, mew=1.4)
+                    if len(xs) == 1:
+                        ax.plot(xs, ys, ls="none", **style)
                     else:
-                        a_ = c["fold_arm"].get((True, alpha), {}).get("plddt")
-                        b_ = c["fold_arm"].get((False, alpha), {}).get("plddt")
-                    if a_ is not None and b_ is not None:
-                        pts.append((c["k"], a_ - b_))
-                if not pts:
-                    continue
-                # 0 rounds: neither the loop nor the correction has run, so the arms are
-                # the same protein and the difference is exactly 0 -- construction, not a
-                # measurement, but it is the honest left end of every line.
-                xs = [0] + [k for k, _ in pts]
-                ys = [0.0] + [v for _, v in pts]
-                style = dict(color=MASK_COLORS[frac], marker="o", ms=6, mec=SURFACE,
-                             mew=1.2, zorder=3, label=f"{100*frac:g}%")
-                if len(pts) == 1:
-                    ax.plot([pts[0][0]], [pts[0][1]], ls="none", **style)
-                else:
-                    ax.plot(xs, ys, lw=2.0, **style)
+                        ax.plot(xs, ys, lw=2.2 if arm else 1.6, **style)
             if i == 0:
                 ax.set_title(f"$\\alpha$={alpha:g}", color=INK, fontsize=10.5,
                              loc="left", pad=5)
             if j == 0:
                 ax.set_ylabel("property bought\n($\\Delta$gravy divergence)" if i == 0
-                              else "foldability changed\n(clean pLDDT)",
+                              else "foldability\n(clean pLDDT)",
                               color=INK, fontsize=10)
             if i == 1:
                 ax.set_xscale("symlog", linthresh=1)
@@ -141,11 +198,35 @@ def figure_two(cells: list[dict], alphas: list[float], nat: Optional[dict],
                 ax.set_xticks(rounds_seen)
                 ax.set_xticklabels([str(k) for k in rounds_seen])
                 ax.set_xlabel("rounds; 0 = the un-decoded start", color=INK, fontsize=10)
-    axes[0][-1].legend(frameon=False, fontsize=8.5, labelcolor=INK2, loc="upper left",
-                       title="masked per round", title_fontproperties={"size": 8.5})
-    fig.suptitle("What the corrector changes: corrected minus naive  "
-                 "(above 0 = corrector ahead)", color=INK, fontsize=10.5, x=0.012,
-                 ha="left", y=0.985)
+    # Two legends, because the panel encodes two things and one combined list of eight
+    # entries would hide that: hue = mask fraction, lightness/fill = arm. They are built
+    # by hand rather than collected from labels so each shows the encoding in isolation.
+    from matplotlib.lines import Line2D
+    hue_keys = [Line2D([], [], color=MASK_COLORS[f], lw=2.2, marker="o", ms=5.6,
+                       mec=MASK_COLORS[f], label=f"{100*f:g}%")
+                for f in sorted(MASK_COLORS)]
+    grey = "#7a7975"
+    arm_keys = [
+        Line2D([], [], color=shade(grey, toward_white=ARM_STYLE[False]["toward_white"]),
+               lw=1.6, marker="o", ms=5.6, mew=1.4,
+               mec=shade(grey, toward_white=ARM_STYLE[False]["toward_white"]),
+               markerfacecolor=SURFACE, label="naive (hollow, pale)"),
+        Line2D([], [], color=shade(grey, toward_black=ARM_STYLE[True]["toward_black"]),
+               lw=2.2, marker="o", ms=5.6, mew=1.4,
+               mec=shade(grey, toward_black=ARM_STYLE[True]["toward_black"]),
+               label="corrected (solid, dark)"),
+    ]
+    leg1 = axes[0][-1].legend(handles=hue_keys, frameon=False, fontsize=8.5,
+                              labelcolor=INK2, loc="upper left",
+                              title="masked per round",
+                              title_fontproperties={"size": 8.5})
+    axes[0][-1].add_artist(leg1)
+    axes[0][-1].legend(handles=arm_keys, frameon=False, fontsize=8.5, labelcolor=INK2,
+                       loc="upper left", bbox_to_anchor=(0.30, 1.0),
+                       title="arm", title_fontproperties={"size": 8.5})
+    fig.suptitle("Both arms, per mask fraction: what each buys (top) and what it costs "
+                 "(bottom)\nthe vertical gap within a color pair is what the corrector "
+                 "changes", color=INK, fontsize=10.5, x=0.012, ha="left", y=0.995)
     fig.tight_layout(rect=(0, 0, 1, 0.95))
     fig.savefig(out, dpi=200, facecolor=SURFACE)
     print(f"wrote {out}")
