@@ -165,9 +165,15 @@ def main() -> None:
     # together at a real, measured origin and the reader sees the whole descent rather
     # than being dropped into the middle of it.
     # Out to the largest gain any gated setting reaches (GLP +2.035 at 5x20%), not to
-    # a round number. The naive curve simply ENDS at +1.330: past that it cannot buy
-    # more change without wrecking composition, and a curve that stops is the honest
-    # way to show a method running out of range.
+    # a round number. The naive curve simply ENDS at +1.330, and the two arms end for
+    # OPPOSITE reasons -- measured, not assumed:
+    #   naive      48 of 48 cells pass the composition gate. It is not gated at all; it
+    #              has run out of EFFECT. Its best setting (30x10%, alpha=5) rewrites
+    #              96% of the residues and still only reaches +1.330. That is a ceiling.
+    #   corrected  46 of 48 pass. The two it loses are its strongest (+2.942 and +2.791),
+    #              so this arm IS gate-limited, and its +2.035 is a floor on what it
+    #              could do, not a ceiling.
+    # A curve that stops is the honest way to show the first of those.
     fine = [0.025 * i for i in range(83)]                 # 0.000 .. 2.050
     levels = sorted(set(fine) | {t for t, _ in TARGETS})
 
@@ -271,12 +277,12 @@ def main() -> None:
                  solid_joinstyle="round", solid_capstyle="round", label=name)
         axR.plot(xs, [obs[arm][L][1] for L in xs], color=col, lw=1.1, zorder=4,
                  solid_joinstyle="round", solid_capstyle="round")
-        # A curve that stops has to LOOK stopped. The naive arm ends at +1.33 -- past
-        # that no setting of it reaches further without wrecking composition, so there
-        # is no value to draw and continuing the line would invent one. Left bare, the
-        # gap reads as a rendering fault rather than as the result it is, so the end
-        # gets an explicit cap on both panels and, for the arm that stops short, one
-        # label saying why.
+        # A curve that stops has to LOOK stopped. The naive arm ends at +1.33 because
+        # no setting of it produces more change (see the levels comment above: it is
+        # not gated, it is maxed out), so there is no value to draw and continuing the
+        # line would invent one. Left bare, the gap reads as a rendering fault rather
+        # than as the result it is, so the end gets an explicit cap on both panels and,
+        # for the arm that stops short, one label.
         if not xs:
             continue
         axL.scatter([xs[-1]], [ys[-1]], s=9, color=col, lw=0, zorder=5)

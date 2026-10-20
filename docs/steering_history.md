@@ -3110,3 +3110,35 @@ same reasoning is why this is a standalone figure and not a panel on
 `matched_efficacy.png` — the diagnostic runs before any generation, so it is identical in
 every cell of the decoding grid and is a flat line by construction against that figure's
 axis. It was briefly added there (2d52009) and removed again for exactly this reason.
+
+## §36 Correction: the naive frontier is exhausted, not gated (2026-10-20)
+
+`matched_efficacy.png`'s naive curve ends at $+1.330$, and the reason given for it in
+§35's commit, in the figure script and in the paper caption was wrong in a way that
+reversed the finding. The claim was "past that no naive setting reaches further without
+wrecking composition". Checked against the cells:
+
+| arm | cells | pass the composition gate | best effect kept | best effect ungated |
+|---|---|---|---|---|
+| naive | 48 | **48** | +1.330 | +1.330 |
+| corrected | 48 | 46 | +2.035 | **+2.942** |
+
+**The naive arm is not gated at all** — every one of its 48 settings passes. It has run
+out of effect. Its strongest setting (30 rounds x 10%, alpha=5) rewrites 96% of the
+residues and still reaches only +1.330; that is a ceiling of the method, not a
+restriction imposed by the analysis.
+
+**The corrected arm is the gated one.** The two settings it loses are its two largest
+(+2.942 at 10x20% and +2.791 at 30x10%, both over the 49.2pp composition cut), so its
+drawn end at +2.035 is a *lower bound* on its reach, not a ceiling.
+
+This is a stronger result than the one it replaces and it points the opposite way: the
+gap at the right-hand end of the figure is not an artifact of where we drew the gate.
+The naive arm, given the entire protein to rewrite, cannot buy the change that the
+corrected arm buys at 67% coverage.
+
+What produced the error: the explanation was written from the figure's shape (one curve
+stops, the other continues, and the script does exclude cells for composition) without
+checking which arm the exclusions actually fell on. Both are now stated from the cell
+table above. Fixed in the caption, the script's two comments, and here; the commit
+messages of 97f5371 and 69e5a14 carry the wrong version and cannot be amended.

@@ -528,8 +528,12 @@ proteins and the bar marks where their difference excludes zero. The dashed line
 the starting proteins' own fold confidence, which neither arm reaches.
 \textbf{Bottom:} the setting that achieves it --- at every level the corrected arm
 rewrites less of the protein, which is why it folds better. The naive curve
-\emph{ends} at $+1.33$: beyond that no setting reaches further without wrecking
-amino-acid composition, while the corrected arm continues to $+2.04$. Steering
+\emph{ends} at $+1.33$, and the two arms end for opposite reasons. Every one of the
+naive arm's 48 settings passes the composition gate: it is not gated but exhausted,
+its strongest setting rewriting 96\% of the residues to reach only $+1.33$. The
+corrected arm is the gated one --- its two largest effects ($+2.94$, $+2.79$) are
+excluded for composition --- so its $+2.04$ is a lower bound on its reach, not a
+ceiling. Steering
 strength is not free here ($\alpha{=}5$ wins at every level on the corrected frontier
 and all but the two leftmost on the naive one), so what varies along these curves is
 the edit budget.}
