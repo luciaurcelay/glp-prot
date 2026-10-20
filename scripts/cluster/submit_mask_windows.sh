@@ -122,12 +122,27 @@ if [ "${SMOKE:-0}" = "1" ]; then
   echo "=== SMOKE MODE: $NSEQ starts/direction, cells $CELLS, alphas $ALPHAS"
 fi
 
+# The masking SCHEDULE has to reach the run name, or a without-replacement cell writes
+# over the with-replacement cell of the same (rounds, fraction) -- RunLogger keys on the
+# directory leaf alone, which is the clobbering failure the unique-name rule exists to
+# prevent. Detected from the passthrough args rather than a separate env var so the flag
+# cannot be given without the tag following it.
+SCHED_TAG=""
+for _arg in "$@"; do
+  if [ "$_arg" = "--mask-without-replacement" ]; then SCHED_TAG="_norep"; fi
+done
+if [ -n "$SCHED_TAG" ]; then
+  echo "=== masking WITHOUT replacement: cells tagged ${SCHED_TAG}"
+  echo "    coverage is min(1, rounds x fraction) here, not 1-(1-f)^k, so cells with"
+  echo "    rounds x fraction > 1 exhaust the pool early and duplicate a smaller cell."
+fi
+
 for CELL in $CELLS; do
   ROUNDS="${CELL%%:*}"
   FRACTION="${CELL##*:}"
   # m-tag: 0.025 -> m025, 0.05 -> m05, 0.20 -> m20 (strip the leading "0." only).
   MTAG="m$(echo "$FRACTION" | sed 's/^0\.//')"
-  if [ "${SMOKE:-0}" = "1" ]; then TAG="smoke"; else TAG="r${ROUNDS}_${MTAG}_n${NSEQ}"; fi
+  if [ "${SMOKE:-0}" = "1" ]; then TAG="smoke"; else TAG="r${ROUNDS}_${MTAG}_n${NSEQ}${SCHED_TAG}"; fi
   NAME="mwin_${SELECTION}_${PROPERTY}_${TAG}"
   echo
   echo "=== mask window: $PROPERTY, k=$ROUNDS rounds x $FRACTION of L -> steering_$NAME"
@@ -156,5 +171,5 @@ echo "=== done. Fold each cell:"
 for CELL in $CELLS; do
   ROUNDS="${CELL%%:*}"; FRACTION="${CELL##*:}"
   MTAG="m$(echo "$FRACTION" | sed 's/^0\.//')"
-  echo "    sbatch scripts/cluster/submit_fold.sh runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_mwin_${SELECTION}_${PROPERTY}_r${ROUNDS}_${MTAG}_n${NSEQ}"
+  echo "    sbatch scripts/cluster/submit_fold.sh runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_mwin_${SELECTION}_${PROPERTY}_r${ROUNDS}_${MTAG}_n${NSEQ}${SCHED_TAG}"
 done
