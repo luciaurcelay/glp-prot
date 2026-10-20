@@ -142,8 +142,15 @@ for CELL in $CELLS; do
   FRACTION="${CELL##*:}"
   # m-tag: 0.025 -> m025, 0.05 -> m05, 0.20 -> m20 (strip the leading "0." only).
   MTAG="m$(echo "$FRACTION" | sed 's/^0\.//')"
-  if [ "${SMOKE:-0}" = "1" ]; then TAG="smoke"; else TAG="r${ROUNDS}_${MTAG}_n${NSEQ}${SCHED_TAG}"; fi
+  # SCHED_TAG belongs in BOTH branches. Left out of the smoke tag it did two bad
+  # things: the smoke could not verify the very tag it was run to verify, and a smoke
+  # with the flag overwrote the smoke without it, in the same directory.
+  if [ "${SMOKE:-0}" = "1" ]; then TAG="smoke${SCHED_TAG}"; else TAG="r${ROUNDS}_${MTAG}_n${NSEQ}${SCHED_TAG}"; fi
   NAME="mwin_${SELECTION}_${PROPERTY}_${TAG}"
+  # Remember the directory this cell actually writes to, so the fold hints below are
+  # printed from it rather than rebuilt from the parts -- rebuilding is what made the
+  # smoke run print a path that did not exist.
+  RUN_DIRS="${RUN_DIRS:-} runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_${NAME}"
   echo
   echo "=== mask window: $PROPERTY, k=$ROUNDS rounds x $FRACTION of L -> steering_$NAME"
   python scripts/run_steering.py \
@@ -167,9 +174,8 @@ for CELL in $CELLS; do
 done
 
 echo
-echo "=== done. Fold each cell:"
-for CELL in $CELLS; do
-  ROUNDS="${CELL%%:*}"; FRACTION="${CELL##*:}"
-  MTAG="m$(echo "$FRACTION" | sed 's/^0\.//')"
-  echo "    sbatch scripts/cluster/submit_fold.sh runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_mwin_${SELECTION}_${PROPERTY}_r${ROUNDS}_${MTAG}_n${NSEQ}${SCHED_TAG}"
+echo "=== done. Fold these cells (paths as written, not rebuilt):"
+for RUN_DIR in ${RUN_DIRS:-}; do
+  echo "    $RUN_DIR"
 done
+echo "    sbatch scripts/cluster/submit_fold_many.sh \$(echo${RUN_DIRS:-})"
