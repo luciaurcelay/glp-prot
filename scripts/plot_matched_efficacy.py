@@ -220,9 +220,9 @@ def main() -> None:
     # keep a full-height y axis and share one x meaning, so a vertical read at any
     # effect level gives the cost on the left and the setting that paid it on the
     # right.
-    plt.rcParams.update({"font.size": 8})
+    plt.rcParams.update({"font.size": 7})
     figp, (axL, axR, axG) = plt.subplots(
-        3, 1, figsize=(3.4, 5.0), facecolor=style.SURFACE, sharex=True,
+        3, 1, figsize=(3.4, 4.5), facecolor=style.SURFACE, sharex=True,
         gridspec_kw={"hspace": 0.17, "height_ratios": [1.7, 1.0, 1.0]})
     for ax in (axL, axR, axG):
         ax.set_facecolor(style.SURFACE)
@@ -235,7 +235,7 @@ def main() -> None:
         for sp in ("top", "right", "left"):
             ax.spines[sp].set_visible(False)
         ax.spines["bottom"].set_color(style.GRID)
-        ax.tick_params(colors=style.MUTED, labelsize=7, length=0, pad=3)
+        ax.tick_params(colors=style.MUTED, labelsize=6.2, length=0, pad=2)
         ax.set_xlim(0.0, levels[-1])
         ax.set_xticks([0.0, 0.25, 0.5, 0.75, 1.0, 1.25])
 
@@ -244,8 +244,8 @@ def main() -> None:
     if nat_plddt:
         axL.axhline(nat_plddt, color=style.BASELINE, lw=1.0, ls=(0, (3, 2.5)),
                     zorder=2)
-        axL.text(0.0, nat_plddt + 0.7, "starting proteins", color=style.MUTED,
-                 fontsize=7, ha="left", va="bottom")
+        axL.text(0.0, nat_plddt + 0.6, "starting proteins", color=style.MUTED,
+                 fontsize=6, ha="left", va="bottom")
 
     for arm, col, name in ((False, NAIVE_C, "no prior"),
                            (True, CORR_C, "GLP prior")):
@@ -255,30 +255,30 @@ def main() -> None:
         hi = [band[arm][L][1] for L in xs if band[arm][L]]
         if len(lo) == len(xs):
             axL.fill_between(xs, lo, hi, color=col, alpha=0.12, lw=0, zorder=2)
-        axL.plot(xs, ys, color=col, lw=1.4, zorder=4,
+        axL.plot(xs, ys, color=col, lw=1.1, zorder=4,
                  solid_joinstyle="round", solid_capstyle="round", label=name)
-        axR.plot(xs, [obs[arm][L][1] for L in xs], color=col, lw=1.4, zorder=4,
+        axR.plot(xs, [obs[arm][L][1] for L in xs], color=col, lw=1.1, zorder=4,
                  solid_joinstyle="round", solid_capstyle="round")
 
-    leg = axL.legend(frameon=False, fontsize=7.5, loc="upper right",
-                     bbox_to_anchor=(1.0, 0.95), handlelength=1.5,
-                     handletextpad=0.6, borderpad=0.0, labelspacing=0.35)
+    leg = axL.legend(frameon=False, fontsize=6.5, loc="lower left",
+                     bbox_to_anchor=(0.0, 0.10), handlelength=1.3,
+                     handletextpad=0.5, borderpad=0.0, labelspacing=0.3)
     for t in leg.get_texts():
         t.set_color(style.INK)
 
     if sig:
         y0 = axL.get_ylim()[0]
-        axL.plot([min(sig), max(sig)], [y0, y0], color=style.SECONDARY, lw=2.4,
+        axL.plot([min(sig), max(sig)], [y0, y0], color=style.SECONDARY, lw=1.8,
                  solid_capstyle="butt", zorder=6, clip_on=False)
         axL.text(max(sig) + 0.02, y0, "prior ahead (95% CI)", color=style.SECONDARY,
-                 fontsize=7, ha="left", va="center")
+                 fontsize=6, ha="left", va="center")
 
-    axL.set_ylabel("fold confidence (pLDDT)", color=style.INK, fontsize=8,
+    axL.set_ylabel("fold confidence (pLDDT)", color=style.INK, fontsize=7,
                    labelpad=2)
     axR.set_ylim(0, 100)
     axR.set_yticks([0, 25, 50, 75, 100])
     axR.set_ylabel("protein rewritten (%)", color=style.INK,
-                   fontsize=8, labelpad=2)
+                   fontsize=7, labelpad=2)
 
     # Third panel: does the correction do what it claims, at the settings its own
     # frontier uses? Paired corrected-minus-naive GLP loss for the winning cell at
@@ -299,17 +299,15 @@ def main() -> None:
             # to be explained before it can be read -- which it was.
             gx.append(L); gy.append(-g)
     axG.axhline(0, color=style.BASELINE, lw=1.0, zorder=2)
-    axG.plot(gx, gy, color=CORR_C, lw=1.4, zorder=4,
+    axG.plot(gx, gy, color=CORR_C, lw=1.1, zorder=4,
              solid_joinstyle="round", solid_capstyle="round")
     if gy:
         lim = max(abs(min(gy)), abs(max(gy))) * 1.35
         axG.set_ylim(-lim, lim)
-        axG.text(0.02, lim * 0.88, "above 0: correction made activations\nmore typical",
-                 color=style.MUTED, fontsize=6.2, ha="left", va="top")
     axG.set_ylabel("activations made\nmore typical", color=style.INK,
-                   fontsize=8, labelpad=2)
+                   fontsize=7, labelpad=2)
     axG.set_xlabel("property change required  ($\\Delta$GRAVY, up $-$ down)",
-                   color=style.INK, fontsize=8, labelpad=3)
+                   color=style.INK, fontsize=7.5, labelpad=3)
     figp.tight_layout(pad=0.35)
     outp = Path(args.out)
     outp.parent.mkdir(parents=True, exist_ok=True)
