@@ -523,7 +523,11 @@ score \emph{higher} pLDDT while looking less like real protein.
 \includegraphics[width=\columnwidth]{figures/matched_efficacy.png}
 \caption{What each arm pays for the \emph{same} property change. At every level of
 steering on the horizontal axis, the curve is the best fold confidence that arm can
-reach using any setting in the decoding grid. The dashed line is the starting
+reach using any setting in the decoding grid (top), and the lower panel gives the
+setting that achieves it: the fraction of the protein that has to be rewritten. The
+steering strength is not a free parameter here --- $\alpha{=}5$ wins at every level on
+the corrected frontier and at all but the two leftmost on the naive one --- so what
+varies along these curves is the edit budget. The dashed line is the starting
 proteins' own fold confidence, which neither arm reaches. Uncertainty is quoted in
 the text rather than drawn, pending a run on more starting proteins.}
 \label{fig:matched-eff}

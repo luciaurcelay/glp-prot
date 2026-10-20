@@ -183,14 +183,24 @@ def main() -> None:
     CORR_C = style.steering_arm_color(True)
     plt.rcParams.update({"font.size": 7.5})
 
-    figp, axp = plt.subplots(figsize=(3.4, 2.6), facecolor=style.SURFACE)
-    axp.set_facecolor(style.SURFACE)
-    axp.grid(True, axis="y", color=style.GRID, lw=0.6, alpha=1.0)
-    axp.set_axisbelow(True)
-    for sp in ("top", "right", "left"):
-        axp.spines[sp].set_visible(False)
-    axp.spines["bottom"].set_color(style.GRID)
-    axp.tick_params(colors=style.MUTED, labelsize=6.5, length=0, pad=3)
+    # Two stacked panels on a shared x. The top one alone was asked what alpha and
+    # what coverage produced each point, and could not answer: every point on the
+    # frontier comes from a DIFFERENT setting, and the figure showed none of them.
+    # Alpha turns out not to need an axis -- it is 5 at 51/51 levels on the GLP
+    # frontier and 49/51 on the naive one (alpha=1 wins only at the two leftmost
+    # levels, where almost no change is asked for) -- so the caption states it and the
+    # panel shows the knob that does move.
+    figp, (axp, axc) = plt.subplots(
+        2, 1, figsize=(3.4, 3.1), facecolor=style.SURFACE, sharex=True,
+        gridspec_kw={"height_ratios": [2.0, 1.0], "hspace": 0.16})
+    for ax in (axp, axc):
+        ax.set_facecolor(style.SURFACE)
+        ax.grid(True, axis="y", color=style.GRID, lw=0.6, alpha=1.0)
+        ax.set_axisbelow(True)
+        for sp in ("top", "right", "left"):
+            ax.spines[sp].set_visible(False)
+        ax.spines["bottom"].set_color(style.GRID)
+        ax.tick_params(colors=style.MUTED, labelsize=6.5, length=0, pad=3)
 
     sig = [L for L in levels if gap_lo[L] is not None and gap_lo[L] > 0]
 
@@ -225,9 +235,24 @@ def main() -> None:
     for t in leg.get_texts():
         t.set_color(style.INK)
 
+    # Lower panel: the setting behind each point of the upper one. This is the
+    # mechanism rather than a second result -- foldability is governed by how much of
+    # the protein gets rewritten, so the gap above is the gap below, seen from the
+    # other side.
+    for arm, col in ((False, NAIVE_C), (True, CORR_C)):
+        xs = [L for L in levels if obs[arm][L]]
+        ys = [obs[arm][L][1] for L in xs]
+        axc.plot(xs, ys, color=col, lw=1.3, zorder=4,
+                 solid_joinstyle="round", solid_capstyle="round")
+    axc.set_ylim(0, 100)
+    axc.set_yticks([0, 50, 100])
+    # One line, not two: the two-line version was wider than the margin tight_layout
+    # reserved for it and the first line was clipped off the canvas.
+    axc.set_ylabel("% rewritten", color=style.INK, fontsize=7.5, labelpad=3)
+
     axp.set_xlim(0.0, levels[-1])
-    axp.set_xticks([0.0, 0.25, 0.5, 0.75, 1.0, 1.25])
-    axp.set_xlabel("property change required  ($\\Delta$GRAVY, up $-$ down)",
+    axc.set_xticks([0.0, 0.25, 0.5, 0.75, 1.0, 1.25])
+    axc.set_xlabel("property change required  ($\\Delta$GRAVY, up $-$ down)",
                    color=style.INK, fontsize=7.5, labelpad=3)
     axp.set_ylabel("fold confidence kept  (pLDDT)", color=style.INK, fontsize=7.5,
                    labelpad=3)
