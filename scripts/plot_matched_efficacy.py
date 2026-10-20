@@ -258,6 +258,7 @@ def main() -> None:
         axL.text(0.0, nat_plddt + 0.6, "starting proteins", color=style.MUTED,
                  fontsize=6, ha="left", va="bottom")
 
+    reach_max = max(L for arm in (False, True) for L in levels if obs[arm][L])
     for arm, col, name in ((False, NAIVE_C, "no prior"),
                            (True, CORR_C, "GLP prior")):
         xs = [L for L in levels if obs[arm][L]]
@@ -270,6 +271,25 @@ def main() -> None:
                  solid_joinstyle="round", solid_capstyle="round", label=name)
         axR.plot(xs, [obs[arm][L][1] for L in xs], color=col, lw=1.1, zorder=4,
                  solid_joinstyle="round", solid_capstyle="round")
+        # A curve that stops has to LOOK stopped. The naive arm ends at +1.33 -- past
+        # that no setting of it reaches further without wrecking composition, so there
+        # is no value to draw and continuing the line would invent one. Left bare, the
+        # gap reads as a rendering fault rather than as the result it is, so the end
+        # gets an explicit cap on both panels and, for the arm that stops short, one
+        # label saying why.
+        if not xs:
+            continue
+        axL.scatter([xs[-1]], [ys[-1]], s=9, color=col, lw=0, zorder=5)
+        axR.scatter([xs[-1]], [obs[arm][xs[-1]][1]], s=9, color=col, lw=0, zorder=5)
+        # Only the arm that actually runs out gets the label. The axis ends at the
+        # furthest-reaching arm, so that one's cap sits on the edge and needs no words;
+        # testing against the axis end instead would label it too, over a rounding
+        # difference of one grid step.
+        if xs[-1] < reach_max - 2 * (levels[1] - levels[0]):
+            axL.annotate(f"{name}: no setting\nreaches past {xs[-1]:+.2f}",
+                         (xs[-1], ys[-1]), textcoords="offset points",
+                         xytext=(5, 1), fontsize=6, color=col, ha="left",
+                         va="center", linespacing=1.25)
 
     leg = axL.legend(frameon=False, fontsize=6.5, loc="lower left",
                      bbox_to_anchor=(0.0, 0.10), handlelength=1.3,
