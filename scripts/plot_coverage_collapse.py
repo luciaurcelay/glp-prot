@@ -108,6 +108,20 @@ def label(c: dict) -> str:
     return f"{c['k']}x{c['frac']*100:g}%"
 
 
+def series(cells: list[dict], frac: float, xk: str, yk: str) -> list[dict]:
+    """One mask fraction's cells, ordered by rounds, with both quantities present.
+
+    Ordering by ROUNDS and not by x is what makes the connecting line a trajectory
+    ("hold the mask fraction, turn the rounds knob") rather than a shape traced
+    through a cloud. Coverage happens to be monotone in rounds, so the two orders
+    agree here -- but only the rounds order stays meaningful if that ever stops
+    being true.
+    """
+    sel = [c for c in cells if abs(c["frac"] - frac) < 1e-9
+           and c.get(xk) is not None and c.get(yk) is not None]
+    return sorted(sel, key=lambda c: c["k"])
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs-root", default=os.environ.get("GLP_RUNS_ROOT", "runs"))
@@ -127,31 +141,48 @@ def main() -> None:
         nat = summarise(Path(args.natural), f"delta_{args.property}")
         nat_plddt = nat["plddt"]
 
-    fig = plt.figure(figsize=(15.0, 6.4), facecolor=SURFACE)
-    gs = fig.add_gridspec(2, 2, width_ratios=[1.0, 1.05], hspace=0.12, wspace=0.22)
-    axA = fig.add_subplot(gs[0, 0])
-    axB = fig.add_subplot(gs[1, 0], sharex=axA)
-    axC = fig.add_subplot(gs[:, 1])
-    for ax in (axA, axB, axC):
+    # Two panels, not three. A trade-off panel in the (foldability, gain) plane was
+    # tried and cut: both of its axes are driven by coverage, so the four trajectories
+    # are near-collinear, cross each other, and read as spaghetti. The exchange rate is
+    # recovered from these two panels by reading them vertically at one coverage, which
+    # is the question a reader actually has ("if I rewrite 40% of the residues, what do
+    # I get and what do I pay"). A gain/cost RATIO is deliberately not offered as the
+    # third panel either -- same reason analyze_rounds_mask_grid.py refuses to print
+    # one: where the cost CI spans zero the denominator is noise and the ratio is an
+    # artifact of it.
+    fig, (axA, axB) = plt.subplots(2, 1, figsize=(10.5, 7.4), sharex=True,
+                                   facecolor=SURFACE,
+                                   gridspec_kw={"hspace": 0.16})
+    for ax in (axA, axB):
         style(ax)
 
     # --- A: efficacy collapses on coverage -----------------------------------
     pts = [c for c in cells if c["prop"] is not None]
     xs = [c["cover"] * 100 for c in pts]
     ys = [c["prop"] for c in pts]
-    b, a, r2 = fit(xs, ys)
-    grid_x = [min(xs), max(xs)]
-    axA.plot(grid_x, [a + b * x for x in grid_x], color=INK2, lw=1.2, ls="--", zorder=2)
+    _, _, r2 = fit(xs, ys)
+    # One line per mask fraction, each tracing the rounds knob. Four lines that lie on
+    # top of each other IS the collapse -- a scatter makes the reader group the colors
+    # mentally and then trust an R2 printed in the title; superimposed trajectories
+    # show it directly, and would show a failure just as directly by separating.
     for frac in sorted(MASK_COLORS):
-        sel = [c for c in pts if abs(c["frac"] - frac) < 1e-9]
-        axA.scatter([c["cover"] * 100 for c in sel], [c["prop"] for c in sel],
-                    s=58, color=MASK_COLORS[frac], edgecolor="white", lw=1.0,
-                    zorder=3, label=f"mask {frac*100:g}%")
+        sel = series(pts, frac, "cover", "prop")
+        axA.plot([c["cover"] * 100 for c in sel], [c["prop"] for c in sel],
+                 color=MASK_COLORS[frac], lw=1.8, marker="o", ms=5.0,
+                 mec="white", mew=0.9, zorder=3, label=f"mask {frac*100:g}%")
+    # A carries the legend, so no end-of-line labels here: the 2.5% and 5% series stop
+    # mid-plot and their tags landed on top of the other two lines, which is the exact
+    # confusion this panel exists to avoid. B has no legend and gets the end labels
+    # instead, where the four lines have separated and there is room for them.
     axA.set_ylabel(f"property gained\n(Δ{args.property}, α={args.alpha:g})",
                    color=INK, fontsize=10)
-    axA.set_title(f"A  Both knobs act only through coverage   (R²={r2:.3f}, "
-                  f"n={len(pts)} cells)", color=INK, fontsize=11, loc="left")
-    axA.legend(frameon=False, fontsize=9, labelcolor=INK2, ncols=4, loc="upper left")
+    axA.set_title(f"A  Both knobs act only through coverage — four lines, one curve"
+                  f"   (R²={r2:.3f}, n={len(pts)} cells)",
+                  color=INK, fontsize=11, loc="left")
+    axA.legend(frameon=False, fontsize=9, labelcolor=INK2, ncols=4, loc="upper left",
+               title="each line holds the mask fraction and turns the rounds knob",
+               title_fontsize=8.5, alignment="left")
+    axA.get_legend().get_title().set_color(INK2)
     axA.tick_params(labelbottom=False)
 
     # --- B: foldability does not, above ~40% ---------------------------------
@@ -164,9 +195,15 @@ def main() -> None:
         axB.text(99, nat_plddt + 0.5, f"natural starts ({nat_plddt:.1f})",
                  color=INK2, fontsize=8.5, ha="right", va="bottom")
     for frac in sorted(MASK_COLORS):
-        sel = [c for c in fol if abs(c["frac"] - frac) < 1e-9]
-        axB.scatter([c["cover"] * 100 for c in sel], [c["plddt"] for c in sel],
-                    s=58, color=MASK_COLORS[frac], edgecolor="white", lw=1.0, zorder=3)
+        sel = series(fol, frac, "cover", "plddt")
+        axB.plot([c["cover"] * 100 for c in sel], [c["plddt"] for c in sel],
+                 color=MASK_COLORS[frac], lw=1.8, marker="o", ms=5.0,
+                 mec="white", mew=0.9, zorder=3)
+        if sel:
+            end = sel[-1]
+            axB.annotate(f"{frac*100:g}%", (end["cover"] * 100, end["plddt"]),
+                         textcoords="offset points", xytext=(6, -1),
+                         color=MASK_COLORS[frac], fontsize=8.5, fontweight="bold")
     # Draw the open question instead of smoothing it: bracket the cells that share a
     # coverage but disagree on pLDDT. These are the pairs the paired test could not
     # resolve (p 0.05-0.14), so they are marked as a question, not a finding.
@@ -187,60 +224,15 @@ def main() -> None:
     axB.set_title(f"B  Foldability does not collapse as cleanly   (R²={r2b:.3f}, "
                   f"n={len(fol)})", color=INK, fontsize=11, loc="left")
 
-    # --- C: the exchange rate ------------------------------------------------
-    both = [c for c in cells if c["plddt"] is not None and c["prop"] is not None]
-    both.sort(key=lambda c: c["plddt"], reverse=True)
-    # Pareto front: a cell is undominated if no other cell gains more property while
-    # folding at least as well.
-    front = []
-    best = -1e9
-    for c in both:
-        if c["prop"] > best:
-            front.append(c)
-            best = c["prop"]
-    axC.plot([c["plddt"] for c in front], [c["prop"] for c in front],
-             color=INK2, lw=1.1, ls="--", zorder=2)
-    for frac in sorted(MASK_COLORS):
-        sel = [c for c in both if abs(c["frac"] - frac) < 1e-9]
-        axC.scatter([c["plddt"] for c in sel], [c["prop"] for c in sel],
-                    s=62, color=MASK_COLORS[frac], edgecolor="white", lw=1.0, zorder=3)
-    # Label the front, plus the dominated cells in the sparse upper region -- those are
-    # the ones a reader needs to be able to name ("why is 10x10% so far right?"). The
-    # low-gain cluster near the origin is left unlabeled on purpose: nine overlapping
-    # tags there say nothing that the color legend and panel A do not already say.
-    LABEL_FLOOR = 0.9
-    for c in both:
-        on_front = c in front
-        if not on_front and c["prop"] < LABEL_FLOOR:
-            continue
-        axC.annotate(label(c), (c["plddt"], c["prop"]),
-                     textcoords="offset points", xytext=(7, -3),
-                     fontsize=8.2 if on_front else 7.4,
-                     color=INK if on_front else INK2,
-                     fontweight="bold" if on_front else "normal")
-    axC.text(0.02, 0.02, f"cells below Δ{args.property} {LABEL_FLOOR:g} unlabeled "
-             "(the low-coverage cluster)", transform=axC.transAxes, color=INK2,
-             fontsize=8, ha="left", va="bottom")
-    if nat_plddt:
-        axC.axvline(nat_plddt, color=INK2, lw=1.1, ls="--", zorder=2)
-        axC.text(nat_plddt - 0.6, axC.get_ylim()[1] * 0.97, "natural starts",
-                 color=INK2, fontsize=8.5, ha="right", va="top", rotation=90)
-    axC.invert_xaxis()
-    axC.set_xlabel("foldability kept  (clean pLDDT, naive, α=0)  → worse",
-                   color=INK, fontsize=10)
-    axC.set_ylabel(f"property gained (Δ{args.property}, α={args.alpha:g})",
-                   color=INK, fontsize=10)
-    axC.set_title("C  What each setting buys and what it costs\n"
-                  "dashed = undominated settings; up-left is better",
-                  color=INK, fontsize=11, loc="left")
-
-    fig.suptitle("The decoding-loop grid in one variable: 29 (rounds × mask) cells, "
-                 "coverage as the common axis", color=INK, fontsize=12.5, x=0.012,
-                 ha="left")
+    fig.suptitle(f"The decoding-loop grid in one variable: {len(cells)} "
+                 "(rounds × mask) cells, coverage as the common axis\n"
+                 "read vertically at one coverage: what that edit budget buys (top) "
+                 "and what it costs (bottom)",
+                 color=INK, fontsize=12, x=0.012, ha="left", y=1.005)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, dpi=150, bbox_inches="tight", facecolor=SURFACE)
-    print(f"wrote {out}  ({len(pts)} cells on A, {len(fol)} folded on B/C)")
+    print(f"wrote {out}  ({len(pts)} cells on A, {len(fol)} folded on B)")
 
 
 if __name__ == "__main__":
