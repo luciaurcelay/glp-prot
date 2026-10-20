@@ -36,6 +36,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import csv
 import random
 import statistics
 from collections import defaultdict
@@ -133,6 +134,63 @@ def loss_gap(cell_alpha, sample):
     return statistics.mean(diffs) if diffs else None
 
 
+def load_diagnostic(path, alphas):
+    """{alpha: (pre, post, paired pre-post, its 95% half-width)} plus the baseline.
+
+    Rows are paired on sample_idx: the same activation, steered, then corrected.
+    """
+    by = defaultdict(dict)
+    with open(path) as f:
+        for r in csv.DictReader(f):
+            by[(r["alpha"], truthy(r["corrected"]))][int(r["sample_idx"])] = float(
+                r["diffusion_loss"])
+    out = {"baseline": statistics.mean(by[("baseline", False)].values())}
+    for a in alphas:
+        pre, post = by[(str(a), False)], by[(str(a), True)]
+        d = [pre[i] - post[i] for i in pre if i in post]
+        out[a] = (statistics.mean(pre.values()), statistics.mean(post.values()),
+                  statistics.mean(d), 1.96 * statistics.stdev(d) / len(d) ** 0.5)
+    return out
+
+
+def draw_diagnostic(ax, diag, pre_c, post_c):
+    """One row per alpha: steered (open) -> one correction pass (filled), on GLP loss."""
+    ax.set_facecolor(style.SURFACE)
+    ax.grid(False)
+    for sp in ("top", "right", "left"):
+        ax.spines[sp].set_visible(False)
+    ax.spines["bottom"].set_color(style.GRID)
+    ax.tick_params(colors=style.MUTED, labelsize=6.2, length=0, pad=2)
+    alphas = [a for a in diag if a != "baseline"]
+    base = diag["baseline"]
+    ax.axvline(base, color=style.BASELINE, lw=1.0, ls=(0, (3, 2.5)), zorder=1)
+    ax.text(base, len(alphas) - 0.35, "unsteered", color=style.MUTED, fontsize=6,
+            ha="center", va="bottom")
+    for y, a in enumerate(alphas):
+        pre, post, d, hw = diag[a]
+        ax.annotate("", xy=(post, y), xytext=(pre, y), zorder=3,
+                    arrowprops=dict(arrowstyle="-|>,head_length=0.35,head_width=0.18",
+                                    color=style.MUTED, lw=0.9, shrinkA=3, shrinkB=3))
+        ax.scatter([pre], [y], s=16, facecolors=style.SURFACE, edgecolors=pre_c,
+                   lw=1.0, zorder=4)
+        ax.scatter([post], [y], s=16, color=post_c, lw=0, zorder=4)
+        frac = d / (pre - base)
+        ax.text(max(pre, post) + 0.03, y,
+                f"$-${d:.2f}  ({frac:.0%} of the excess)",
+                color=style.INK, fontsize=6, ha="left", va="center")
+        print(f"  operator a={a:g}: pre {pre:.3f} -> post {post:.3f}  "
+              f"(baseline {base:.3f}; paired {d:+.3f} +/- {hw:.3f}; {frac:.0%} of excess)")
+    ax.set_yticks(range(len(alphas)))
+    ax.set_yticklabels([f"$\\alpha{{=}}{a:g}$" for a in alphas], color=style.INK,
+                       fontsize=6.5)
+    ax.set_ylim(-0.6, len(alphas) - 0.1)
+    lo = min(min(diag[a][1] for a in alphas), base)
+    hi = max(diag[a][0] for a in alphas)
+    ax.set_xlim(lo - 0.08, hi + 0.75)
+    ax.set_xlabel("GLP loss of the activation (steered $\\rightarrow$ one correction pass)",
+                  color=style.INK, fontsize=7, labelpad=3)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--alphas", default="1,5")
@@ -225,9 +283,20 @@ def main() -> None:
     # effect level gives the cost on the left and the setting that paid it on the
     # right.
     plt.rcParams.update({"font.size": 7})
-    figp, (axL, axR) = plt.subplots(
-        2, 1, figsize=(3.4, 3.4), facecolor=style.SURFACE, sharex=True,
-        gridspec_kw={"hspace": 0.16, "height_ratios": [1.6, 1.0]})
+    # The third panel is the operator measured on its own, and it gets its OWN axis on
+    # purpose: off_manifold_diagnostic.csv runs one correction pass on the same 2000
+    # steered activations before any generation, so it is identical in every cell and
+    # cannot vary along the effect axis above. It answers a different question -- what
+    # the prior does to an activation -- and the panels above report what survives the
+    # decoding loop. Neither is meant to explain the other.
+    diag = load_diagnostic(STEER_ROOT / AUTO_CELLS[(30, 0.10)]
+                           / "off_manifold_diagnostic.csv", alphas)
+    figp = plt.figure(figsize=(3.4, 4.35), facecolor=style.SURFACE)
+    gs = figp.add_gridspec(3, 1, height_ratios=[1.6, 1.0, 0.62], hspace=0.16)
+    axL = figp.add_subplot(gs[0])
+    axR = figp.add_subplot(gs[1], sharex=axL)
+    axD = figp.add_subplot(gs[2])
+    plt.setp(axL.get_xticklabels(), visible=False)
     for ax in (axL, axR):
         ax.set_facecolor(style.SURFACE)
         # No gridlines. With three stacked panels the rules dominated the ink and the
@@ -307,7 +376,12 @@ def main() -> None:
 
     axR.set_xlabel("property change required  ($\\Delta$GRAVY, up $-$ down)",
                    color=style.INK, fontsize=7.5, labelpad=3)
+    draw_diagnostic(axD, diag, NAIVE_C, CORR_C)
     figp.tight_layout(pad=0.35)
+    # tight_layout ignores the gridspec hspace; the operator panel has its own x axis
+    # and needs the gap for the label above it.
+    pos = axD.get_position()
+    axD.set_position([pos.x0, pos.y0 - 0.035, pos.width, pos.height])
     outp = Path(args.out)
     outp.parent.mkdir(parents=True, exist_ok=True)
     figp.savefig(outp, dpi=400, facecolor=style.SURFACE, bbox_inches="tight")
