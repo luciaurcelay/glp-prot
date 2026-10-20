@@ -490,15 +490,54 @@ instability index      & $+5.30$ & $0.19$ & $+25.0$ & $+1.59$ \\
 restoration.} Previous steering studies report concept efficacy but not folding
 (\cite{villegas2025plmsae,huang2025diffmean}); we fold every generation. The
 decoding loop drives every starting protein to a common, mediocre fold confidence
-regardless of where it started, and both arms (naive vs corrected) land together,
-so the correction neither helps nor hurts foldability. The cause is the
-masked-Gibbs decoder, not GLP. On-manifold restoration is no better through
+regardless of where it started, and \emph{at a matched decoding setting} both arms
+(naive vs corrected) land together, so the correction neither helps nor hurts
+foldability. The cause is the masked-Gibbs decoder, not GLP. On-manifold restoration is no better through
 decoding. On isolated steered activations, correction passes restore GLP's
 diffusion loss to near the unsteered level. However, re-embedding the finished
 sequences, the corrected arm is not more on-manifold, plausibly because the
 corrected activation only picks amino acids and re-embedding returns whatever ESM
 computes, unconstrained by GLP. GLP's typicality is thus not a proxy for sample
 quality.
+
+\textbf{At matched \emph{efficacy}, however, the prior is ahead, because it needs
+half the edits.} Matching the setting is the wrong comparison for a claim about the
+method: the naive arm has knobs too, and can buy more property change simply by
+rewriting more of the protein. We therefore ran the full $7\times4$ grid of rounds
+$R\in\{1,2,3,5,7,10,30\}$ against mask fraction $\rho\in\{2.5,5,10,20\}\%$ (29 cells,
+24 of them folded), pooled every (cell, $\alpha$) operating point per arm, and took
+each arm's Pareto frontier in (property gain, foldability). Both knobs act almost
+entirely through their \emph{coverage}, the expected fraction of residues rewritten
+at least once ($R^2{=}0.97$ for property gain against coverage, against $0.52$ for
+rounds alone), and coverage is also what costs foldability --- so the question
+becomes how much coverage each arm needs to buy a given effect.
+Figure~\ref{fig:matched-eff} reports it. The prior reaches each target at about half
+the edit budget ($10\%$ of residues against $20\%$ for a $+0.25$ GRAVY divergence,
+$20\%$ against $36\%$ for $+0.50$, $27\%$ against $49\%$ for $+0.75$), and lands
+$4$--$8$ pLDDT higher as a result. Bootstrapping the 20 held-out starting proteins,
+that gap is established only at the smallest target ($+6.5$, 95\% CI
+$[+2.0,+12.1]$); at the three larger ones the observed gap is as large or larger but
+the interval spans zero, which at $n{=}20$ is a statement about power rather than
+about the method. The frontier is a maximum over 24 noisy cell means and therefore
+biased upward, which is what resampling the starts is there to price in. Five
+operating points are excluded for composition wrecked beyond $\text{median}+6$\,pp
+from the natural amino-acid distribution, four of them from the corrected arm: at
+high coverage the prior also \emph{creates} that failure mode, and those sequences
+score \emph{higher} pLDDT while sitting further from real protein composition ---
+a direct instance of the naturalness-metric failure of
+Section~\ref{sec:limitations}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/matched_efficacy.png}
+\caption{The correction compared at matched efficacy rather than at matched
+settings. Each row fixes the property change and asks what it costs: the naive arm
+must rewrite roughly twice as many residues to reach the same effect, and folds
+correspondingly worse. Only the top row's gap survives a bootstrap over the 20
+held-out starting proteins. The dashed line is the starting proteins' own fold
+confidence, which no arm reaches.}
+\label{fig:matched-eff}
+\end{figure}
 
 \subsection{As an unsupervised density guide}
 \label{sec:geodesic}
@@ -583,6 +622,17 @@ undoing the SDEdit noise with the drift itself.
 intervention on masked positions only, one host for all steering experiments, one
 decoding family, and whole-sequence biochemical properties only. Structural
 concepts are out of scope here.
+
+\textbf{The masking schedule deviates from the one we cite.} Our decoder redraws
+the masked positions from \emph{all} $|x|$ residues every round, so a position can
+be rewritten several times --- about three times over 30 rounds at $\rho{=}0.10$ ---
+whereas \cite{huang2025diffmean} mask without replacement across rounds. This makes
+our loop a Gibbs chain that mixes away from the starting protein, which is a
+plausible cause of the start-independent fixed point we attribute to decoding above,
+and it is why coverage rather than the raw edit budget $R\rho$ is the variable that
+organises the grid. Every steering number in this paper uses our schedule; the
+paper's schedule is implemented but unrun, and re-running the grid under it is the
+first thing we would check.
 
 \textbf{Naturalness has no safe metric.} pLDDT and pseudo-perplexity score known
 non-proteins above our own clean output, and pTM's verdict changes with the
@@ -871,7 +921,8 @@ fraction $\rho$, rounds $R$, temperature $T$, SDEdit level $t_0$, Euler steps
 $K$, flag \textsc{correct}
 \State $k \gets \max(1, \operatorname{round}(\rho\,|x|))$
 \For{$r = 1 \dots R$}
-  \State $P \gets$ $k$ positions drawn uniformly without replacement from $1\dots|x|$
+  \State $P \gets$ $k$ positions drawn uniformly without replacement from all
+  $1\dots|x|$ \Comment{pool resets each round, so positions recur across rounds}
   \State $x[P] \gets \texttt{<mask>}$
   \State $h \gets h^{(4)}(M, x)$ \Comment{forward pass on the masked sequence}
   \State $\tilde h_P \gets \big(h_P + \alpha v\big)\cdot \lVert h_P \rVert / \lVert h_P + \alpha v \rVert$ \label{line:steer} \Comment{diff-of-means edit, norm preserved}
