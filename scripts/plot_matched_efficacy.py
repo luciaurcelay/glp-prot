@@ -127,39 +127,107 @@ def main() -> None:
     if args.natural:
         nat_plddt = summarise(Path(args.natural), "delta_gravy")["plddt"]
 
-    levels = [t for t, _ in TARGETS]
+    # Two outputs from one set of numbers: the paper figure (a continuous frontier
+    # over the whole gain axis) and the row chart kept for internal reading. They must
+    # never disagree, which is why neither is recomputed from scratch.
+    fine = [0.20 + 0.025 * i for i in range(43)]          # 0.200 .. 1.250
+    levels = sorted(set(fine) | {t for t, _ in TARGETS})
 
-    def best(sample, arm, level, want_cover=False):
-        out = None
-        for t, a, ar in keys:
-            if ar != arm:
-                continue
-            st = cell_stats(data[t][a][ar], sample)
-            if st and st[0] >= level:
-                val = (st[1], cover[t] * 100, t, a)
-                if out is None or val[0] > out[0]:
-                    out = val
+    def frontier(sample):
+        """{arm: {level: (plddt, coverage)}} for one (re)sample of the starts."""
+        st = {k: cell_stats(data[k[0]][k[1]][k[2]], sample) for k in keys}
+        out = {}
+        for arm in (False, True):
+            pts = [(s_[0], s_[1], cover[k[0]] * 100)
+                   for k, s_ in st.items() if k[2] == arm and s_]
+            row = {}
+            for L in levels:
+                cand = [(p_, c_) for g_, p_, c_ in pts if g_ >= L]
+                row[L] = max(cand) if cand else None
+            out[arm] = row
         return out
 
-    obs = {(arm, L): best(inits, arm, L) for arm in (False, True) for L in levels}
-    boots = {L: [] for L in levels}
-    for _ in range(args.n_boot):
-        smp = [random.choice(inits) for _ in inits]
-        stats = {k: cell_stats(data[k[0]][k[1]][k[2]], smp) for k in keys}
-        for L in levels:
-            pair = []
-            for arm in (False, True):
-                cand = [s[1] for k, s in stats.items() if k[2] == arm and s and s[0] >= L]
-                pair.append(max(cand) if cand else None)
-            if pair[0] is not None and pair[1] is not None:
-                boots[L].append(pair[1] - pair[0])
+    obs = frontier(inits)
+    boot = [frontier([random.choice(inits) for _ in inits])
+            for _ in range(args.n_boot)]
 
+    band, gap_lo = {False: {}, True: {}}, {}
+    for L in levels:
+        for arm in (False, True):
+            v = sorted(b[arm][L][0] for b in boot if b[arm][L])
+            band[arm][L] = (v[int(0.025 * (len(v) - 1))],
+                            v[int(0.975 * (len(v) - 1))]) if v else None
+        g = sorted(b[True][L][0] - b[False][L][0] for b in boot
+                   if b[True][L] and b[False][L])
+        gap_lo[L] = g[int(0.025 * (len(g) - 1))] if g else None
+
+    # ---------------- the paper figure -------------------------------------
+    # Sized for a single ICML column at 1:1, so nothing is scaled down on import and
+    # the type stays at the size it was chosen at. No title: the caption carries the
+    # claim, and a title duplicated into the caption is how the two drift apart.
+    plt.rcParams.update({"font.size": 7.5})
+    figp, axp = plt.subplots(figsize=(3.4, 2.5), facecolor=SURFACE)
+    axp.set_facecolor(SURFACE)
+    axp.grid(True, color=GRID, lw=0.5, alpha=0.9)
+    axp.set_axisbelow(True)
+    for sp in ("top", "right"):
+        axp.spines[sp].set_visible(False)
+    for sp in ("left", "bottom"):
+        axp.spines[sp].set_color(GRID)
+    axp.tick_params(colors=INK2, labelsize=6.5, length=2.5)
+
+    sig = [L for L in levels if gap_lo[L] is not None and gap_lo[L] > 0]
+    if sig:
+        axp.axvspan(min(sig), max(sig), color=GOOD, alpha=0.08, lw=0, zorder=1)
+
+    if nat_plddt:
+        axp.axhline(nat_plddt, color=INK2, lw=0.9, ls=(0, (4, 3)), zorder=2)
+        axp.text(levels[-1], nat_plddt + 0.7, "starting proteins", color=INK2,
+                 fontsize=6.2, ha="right", va="bottom")
+
+    for arm, color, name in ((False, NAIVE, "no prior"),
+                             (True, CORR, "GLP prior")):
+        xs = [L for L in levels if obs[arm][L]]
+        ys = [obs[arm][L][0] for L in xs]
+        lo = [band[arm][L][0] for L in xs if band[arm][L]]
+        hi = [band[arm][L][1] for L in xs if band[arm][L]]
+        if len(lo) == len(xs):
+            axp.fill_between(xs, lo, hi, color=color, alpha=0.11, lw=0,
+                             step="post", zorder=2)
+        axp.step(xs, ys, where="post", color=color, lw=1.6, zorder=4, label=name)
+
+    # Direct labels instead of a legend box: at this size a box costs more area than
+    # the two words it holds.
+    for arm, color, name, dy in ((True, CORR, "GLP prior", 1.6),
+                                 (False, NAIVE, "no prior", -2.8)):
+        xs = [L for L in levels if obs[arm][L]]
+        if xs:
+            x0 = xs[len(xs) // 3]
+            axp.text(x0, obs[arm][x0][0] + dy, name, color=color, fontsize=7,
+                     fontweight="bold", ha="left")
+
+    if sig:
+        axp.text(max(sig), axp.get_ylim()[0] + 0.6, "95% CI excludes 0  ",
+                 color=GOOD, fontsize=6.2, ha="right", va="bottom")
+    axp.set_xlabel("property change required  ($\\Delta$GRAVY, up $-$ down)",
+                   color=INK, fontsize=7.5)
+    axp.set_ylabel("fold confidence kept  (pLDDT)", color=INK, fontsize=7.5)
+    figp.tight_layout(pad=0.3)
+    outp = Path(args.out)
+    outp.parent.mkdir(parents=True, exist_ok=True)
+    figp.savefig(outp, dpi=400, facecolor=SURFACE)
+    plt.close(figp)
+    print(f"wrote {outp}  (paper, single column, {len(sig)} of {len(levels)} "
+          f"levels significant)")
+    plt.rcParams.update({"font.size": 10.0})
+
+    # ---------------- the row chart, for reading internally ----------------
     fig, ax = plt.subplots(figsize=(12.4, 6.2), facecolor=SURFACE)
     ax.set_facecolor(SURFACE)
     ax.grid(True, axis="x", color=GRID, lw=0.8, alpha=0.9)
     ax.set_axisbelow(True)
-    for s in ("top", "right", "left"):
-        ax.spines[s].set_visible(False)
+    for sp in ("top", "right", "left"):
+        ax.spines[sp].set_visible(False)
     ax.spines["bottom"].set_color(GRID)
     ax.tick_params(colors=INK2, labelsize=10)
 
@@ -171,7 +239,7 @@ def main() -> None:
 
     for i, (L, name) in enumerate(TARGETS):
         y = len(TARGETS) - 1 - i
-        n, c = obs[(False, L)], obs[(True, L)]
+        n, c = obs[False][L], obs[True][L]
         if n is None or c is None:
             continue
         ax.plot([n[0], c[0]], [y, y], color="#b9b8b4", lw=3.0, zorder=2,
@@ -179,7 +247,6 @@ def main() -> None:
         ax.scatter([n[0]], [y], s=150, facecolors=SURFACE, edgecolors=NAIVE,
                    lw=2.4, zorder=4)
         ax.scatter([c[0]], [y], s=150, color=CORR, zorder=4)
-        # The mechanism, on the dot that owns it: how much had to be rewritten.
         ax.annotate(f"rewrites {n[1]:.0f}%", (n[0], y), textcoords="offset points",
                     xytext=(0, -20), color=NAIVE, fontsize=9.5, ha="center")
         ax.annotate(f"rewrites {c[1]:.0f}%", (c[0], y), textcoords="offset points",
@@ -191,10 +258,11 @@ def main() -> None:
         ax.annotate(f"{c[0]:.0f}", (c[0], y), textcoords="offset points",
                     xytext=(0, 12), color=CORR, fontsize=10, ha="center",
                     fontweight="bold")
-        g = sorted(boots[L])
-        lo, hi = g[int(0.025 * (len(g) - 1))], g[int(0.975 * (len(g) - 1))]
-        ok = lo > 0
-        ax.annotate(f"+{c[0]-n[0]:.1f} pLDDT   [{lo:+.1f}, {hi:+.1f}]",
+        ok = gap_lo[L] is not None and gap_lo[L] > 0
+        g = sorted(b[True][L][0] - b[False][L][0] for b in boot
+                   if b[True][L] and b[False][L])
+        hi = g[int(0.975 * (len(g) - 1))]
+        ax.annotate(f"+{c[0]-n[0]:.1f} pLDDT   [{gap_lo[L]:+.1f}, {hi:+.1f}]",
                     (1.005, y), xycoords=("axes fraction", "data"),
                     color=INK if ok else INK2, fontsize=9.5, va="center",
                     fontweight="bold" if ok else "normal")
@@ -203,38 +271,31 @@ def main() -> None:
                     color=GOOD if ok else WARN, fontsize=8.8, va="center")
 
     ax.set_yticks(range(len(TARGETS)))
-    ax.set_yticklabels([f"{name}\n(Δgravy {t:.2f})"
-                        for t, name in reversed(TARGETS)],
-                       color=INK, fontsize=10)
+    ax.set_yticklabels([f"{name}\n($\\Delta$gravy {t:.2f})"
+                        for t, name in reversed(TARGETS)], color=INK, fontsize=10)
     ax.set_ylim(-0.6, len(TARGETS) - 0.3)
     ax.set_xlabel("how well the protein still folds afterwards  (clean pLDDT)",
                   color=INK, fontsize=11)
-
     ax.scatter([], [], s=150, facecolors=SURFACE, edgecolors=NAIVE, lw=2.4,
                label="without the prior (naive)")
     ax.scatter([], [], s=150, color=CORR, label="with the GLP prior")
     ax.legend(frameon=False, fontsize=10, labelcolor=INK2, loc="lower left",
               bbox_to_anchor=(0.0, -0.22), ncols=2)
-
     fig.suptitle("To move the property by the SAME amount, the prior rewrites about "
-                 "half as much — and so breaks the protein less",
-                 color=INK, fontsize=13, x=0.012, ha="left", y=1.02)
+                 "half as much", color=INK, fontsize=13, x=0.012, ha="left", y=1.02)
     fig.text(0.012, 0.965,
-             "each row fixes the effect and asks what it costs; intervals are 95% "
-             "bootstrap over the 20 held-out starting proteins.  "
+             "internal view; the paper figure is the continuous frontier.  "
              f"{len(excluded)} operating points excluded for wrecked composition "
              f"(>{cut:.0f}pp from natural), {n_corr} of them from the prior.",
              color=INK2, fontsize=9.5, ha="left", va="top")
-
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out, dpi=150, bbox_inches="tight", facecolor=SURFACE)
-    print(f"wrote {out}")
+    outr = outp.with_name(outp.stem + "_rows" + outp.suffix)
+    fig.savefig(outr, dpi=150, bbox_inches="tight", facecolor=SURFACE)
+    print(f"wrote {outr}  (internal)")
     for L, name in TARGETS:
-        n, c = obs[(False, L)], obs[(True, L)]
+        n, c = obs[False][L], obs[True][L]
         if n and c:
-            print(f"  {name:>18} ({L:.2f}): naive {n[0]:.1f} @ {n[1]:.0f}% ({n[2]} "
-                  f"a{n[3]:g})   corrected {c[0]:.1f} @ {c[1]:.0f}% ({c[2]} a{c[3]:g})")
+            print(f"  {name:>18} ({L:.2f}): naive {n[0]:.1f} @ {n[1]:.0f}%   "
+                  f"corrected {c[0]:.1f} @ {c[1]:.0f}%   gap {c[0]-n[0]:+.1f}")
 
 
 if __name__ == "__main__":

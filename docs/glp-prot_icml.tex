@@ -521,12 +521,12 @@ score \emph{higher} pLDDT while looking less like real protein.
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figures/matched_efficacy.png}
-\caption{What each arm pays for the \emph{same} property change. Every row fixes the
-effect; the dots show how well the protein still folds, and the labels how much of it
-had to be rewritten to get there. The naive arm needs roughly twice as many edits and
-folds worse for it. Only the top row's gap survives a bootstrap over the 20 held-out
-starting proteins. The dashed line is those proteins' own fold confidence, which
-neither arm reaches.}
+\caption{What each arm pays for the \emph{same} property change. At every level of
+steering on the horizontal axis, the curve is the best fold confidence that arm can
+reach using any setting in the decoding grid. Bands are 95\% bootstrap over the 20
+held-out starting proteins, and the shaded strip marks where the gap between the two
+curves excludes zero. The dashed line is the starting proteins' own fold confidence,
+which neither arm reaches.}
 \label{fig:matched-eff}
 \end{figure}
 
