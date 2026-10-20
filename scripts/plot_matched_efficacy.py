@@ -1,42 +1,37 @@
 #!/usr/bin/env python
-"""The prior's case, at MATCHED efficacy: the comparison a method claim needs.
+"""Does the GLP prior earn its place? One panel, read as four sentences.
 
 Every arm-vs-arm number in the grid figures compares the two arms at a matched
 SETTING (same rounds, same mask, same alpha). That is the wrong comparison for a claim
-about the method, because the naive arm has knobs too -- it can buy more property gain
-by spending more coverage. The question that decides whether the prior earns its place
-is: at the SAME property gain, which arm folds better?
+about the method, because the naive arm has knobs too: it can buy more property gain
+by spending more coverage. The question is what it costs to reach the SAME gain.
 
-Panel A answers it. Every (cell, alpha) operating point is a point in
-(property gain, foldability); each arm's Pareto frontier is the best foldability it
-can reach at or above a given gain; the two frontiers are plotted against each other
-with a bootstrap band.
+The first version of this figure answered that with two line panels -- each arm's
+Pareto frontier over a continuous gain axis, plus bootstrap bands. It was correct and
+unreadable: the frontier is a step function, the bands overlapped into mush, and the
+y-axis ("best foldability REACHABLE") asked the reader to hold an optimisation in
+their head before they could read a number.
 
-Panel B is the mechanism, and it is what makes the result explicable rather than
-lucky: the corrected arm reaches a given gain at roughly HALF the coverage. Since
-foldability is governed by the edit budget (the whole point of the coverage figure),
-spending half of it is what folding better is made of. The prior does not protect the
-protein; it lets you touch it less for the same effect.
+This version picks four concrete targets and makes each one a row, so the figure reads
+as four sentences of the form: "to move the property this much, naive rewrites X% of
+the residues and lands at pLDDT P; the prior rewrites Y% and lands at Q." Everything
+the line version carried is still here -- effect size, both arms, the mechanism, and
+the significance -- but as a value per row rather than a shape to decode.
 
-Two things this figure must not hide, both drawn rather than dropped:
+The mechanism is on the dots themselves (the % rewritten), because it is the reason
+the result exists: the prior reaches a given gain at roughly half the edit budget, and
+foldability is governed by that budget. The prior does not protect the protein, it
+lets you touch it less.
 
-  * The frontier is a MAX over ~24 noisy cell means, which is biased upward and not
-    necessarily equally for the two arms. The band comes from resampling the 20
-    held-out starting proteins (shared across every cell, so a resample perturbs both
-    arms coherently) and recomputing each arm's whole frontier inside the resample.
-    Where the band crosses zero the result is NOT established, and the panel says so
-    on the axis instead of in a caption someone will drop.
-  * Two operating points are excluded for wrecked composition (>median+6pp from the
-    natural amino-acid distribution) and BOTH are corrected-arm. The prior also
-    creates that failure mode at high coverage. They are annotated, not silently
-    filtered.
-
-With 20 inits the high-gain levels are underpowered; that is a statement about n, not
-about the method, and the figure shows it as a widening band.
+Significance is a per-row verdict in the right margin, from a bootstrap over the 20
+held-out starting proteins resampled coherently across every cell. The frontier is a
+MAX over ~24 noisy cell means and so is biased upward; resampling inits is what keeps
+that honest. Rows where the interval spans zero say so in plain words, because with
+20 inits that is a statement about n, not about the method.
 
 Usage:
     python scripts/plot_matched_efficacy.py \
-        --out docs/figures/matched_efficacy.png
+        --natural runs/uniref50_500m_4096_d24_steering/natural_starts_hydro
 """
 from __future__ import annotations
 
@@ -52,27 +47,18 @@ import matplotlib.pyplot as plt
 
 import _bootstrap  # noqa: F401
 
-from analyze_rounds_mask_grid import AUTO_CELLS, STEER_ROOT, load_cell, truthy
+from analyze_rounds_mask_grid import AUTO_CELLS, STEER_ROOT, load_cell, summarise, truthy
 from glp_plm.eval.steering_properties import is_degenerate_sequence
 
 NAIVE, CORR = "#2a78d6", "#c2521f"
 INK, INK2, GRID, SURFACE = "#0b0b0b", "#52514e", "#d9d8d4", "#fcfcfb"
+GOOD, WARN = "#13815a", "#9a6b00"
 FLAG_MARGIN = 6.0
-
-
-def style(ax):
-    ax.set_facecolor(SURFACE)
-    ax.grid(True, color=GRID, lw=0.8, alpha=0.9)
-    ax.set_axisbelow(True)
-    for s in ("top", "right"):
-        ax.spines[s].set_visible(False)
-    for s in ("left", "bottom"):
-        ax.spines[s].set_color(GRID)
-    ax.tick_params(colors=INK2, labelsize=9)
+TARGETS = [(0.25, "a small shift"), (0.50, "a moderate shift"),
+           (0.75, "a large shift"), (1.00, "a very large shift")]
 
 
 def load(alphas):
-    """cell -> alpha -> arm -> {init: {up/down deltas, plddts}}, plus per-point extras."""
     data = defaultdict(lambda: defaultdict(lambda: defaultdict(dict)))
     comp, cover = {}, {}
     for (k, f), leaf in sorted(AUTO_CELLS.items()):
@@ -82,7 +68,7 @@ def load(alphas):
         rows = load_cell(d)
         if not rows or "delta_gravy" not in rows[0]:
             continue
-        tag = f"{k}x{f*100:g}%"
+        tag = f"{k}×{f*100:g}%"
         cover[tag] = 1.0 - (1.0 - f) ** k
         base = {(r["init_sequence_id"], r["direction"], truthy(r["corrected"])):
                 float(r["delta_gravy"]) for r in rows if float(r["alpha"]) == 0.0}
@@ -121,6 +107,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--alphas", default="1,5")
     ap.add_argument("--n-boot", type=int, default=300)
+    ap.add_argument("--natural", help="folded natural-starts dir (the pLDDT reference)")
     ap.add_argument("--out", default="docs/figures/matched_efficacy.png")
     args = ap.parse_args()
     random.seed(0)
@@ -130,130 +117,124 @@ def main() -> None:
     cut = statistics.median(comp.values()) + FLAG_MARGIN
     inits = sorted({i for t in data for a in data[t] for arm in data[t][a]
                     for i in data[t][a][arm]})
-    # (tag, alpha, arm) for every point that survives the composition gate.
     keys = [(t, a, arm) for t in data for a in alphas
             for arm in data[t].get(a, {}) if comp.get((t, a, arm), 0) <= cut]
     excluded = [(t, a, arm) for t in data for a in alphas
                 for arm in data[t].get(a, {}) if comp.get((t, a, arm), 0) > cut]
-    print(f"{len(data)} cells, {len(inits)} inits, cut {cut:.1f}pp, "
-          f"{len(keys)} points, {len(excluded)} excluded: "
-          + ", ".join(f"{t} a{a:g} {'corr' if arm else 'naive'}"
-                      for t, a, arm in excluded))
+    n_corr = sum(1 for *_, arm in excluded if arm)
 
-    levels = [0.2 + 0.05 * i for i in range(22)]      # 0.20 .. 1.25
+    nat_plddt = None
+    if args.natural:
+        nat_plddt = summarise(Path(args.natural), "delta_gravy")["plddt"]
 
-    def frontiers(sample):
-        """{arm: [best pLDDT at each level]} for one (re)sample of inits."""
-        stats = {k: cell_stats(data[k[0]][k[1]][k[2]], sample) for k in keys}
-        out = {}
-        for arm in (False, True):
-            pts = [s for k, s in stats.items() if k[2] == arm and s]
-            out[arm] = [max((p for g, p in pts if g >= L), default=None)
-                        for L in levels]
+    levels = [t for t, _ in TARGETS]
+
+    def best(sample, arm, level, want_cover=False):
+        out = None
+        for t, a, ar in keys:
+            if ar != arm:
+                continue
+            st = cell_stats(data[t][a][ar], sample)
+            if st and st[0] >= level:
+                val = (st[1], cover[t] * 100, t, a)
+                if out is None or val[0] > out[0]:
+                    out = val
         return out
 
-    obs = frontiers(inits)
-    boot = [frontiers([random.choice(inits) for _ in inits])
-            for _ in range(args.n_boot)]
-
-    # Per level: the bootstrap distribution of the GAP, and of each arm's frontier.
-    band = {arm: ([], []) for arm in (False, True)}
-    gap_lo, gap_hi, established = [], [], []
-    for i, _ in enumerate(levels):
-        for arm in (False, True):
-            vals = sorted(b[arm][i] for b in boot if b[arm][i] is not None)
-            if vals:
-                band[arm][0].append(vals[int(0.025 * (len(vals) - 1))])
-                band[arm][1].append(vals[int(0.975 * (len(vals) - 1))])
-            else:
-                band[arm][0].append(None); band[arm][1].append(None)
-        gaps = sorted(b[True][i] - b[False][i] for b in boot
-                      if b[True][i] is not None and b[False][i] is not None)
-        if gaps:
-            lo, hi = gaps[int(0.025 * (len(gaps) - 1))], gaps[int(0.975 * (len(gaps) - 1))]
-        else:
-            lo = hi = None
-        gap_lo.append(lo); gap_hi.append(hi)
-        established.append(lo is not None and lo > 0)
-
-    fig, (axA, axB) = plt.subplots(2, 1, figsize=(10.0, 7.6), sharex=True,
-                                   facecolor=SURFACE,
-                                   gridspec_kw={"hspace": 0.14, "height_ratios": [1.5, 1]})
-    for ax in (axA, axB):
-        style(ax)
-
-    # --- A: the two frontiers ------------------------------------------------
-    for arm, color, name in ((False, NAIVE, "naive (no prior)"),
-                             (True, CORR, "corrected (GLP prior)")):
-        xs = [L for L, v in zip(levels, obs[arm]) if v is not None]
-        ys = [v for v in obs[arm] if v is not None]
-        lo = [v for v, o in zip(band[arm][0], obs[arm]) if o is not None]
-        hi = [v for v, o in zip(band[arm][1], obs[arm]) if o is not None]
-        if lo and all(v is not None for v in lo):
-            axA.fill_between(xs, lo, hi, color=color, alpha=0.13, lw=0, zorder=2)
-        axA.plot(xs, ys, color=color, lw=2.6 if arm else 1.9,
-                 marker="o", ms=5.0, mec=color, mew=1.4,
-                 markerfacecolor=color if arm else SURFACE, zorder=4, label=name)
-        if xs:
-            axA.annotate(name, (xs[-1], ys[-1]), textcoords="offset points",
-                         xytext=(8, 0), color=color, fontsize=9, fontweight="bold",
-                         va="center")
-    # Shade the stretch where the bootstrap gap stays above zero.
-    run = [L for L, ok in zip(levels, established) if ok]
-    if run:
-        axA.axvspan(min(run), max(run), color="#1baf7a", alpha=0.07, lw=0, zorder=1)
-        axA.text(statistics.mean([min(run), max(run)]), axA.get_ylim()[0],
-                 "gap CI excludes 0", color="#13815a", fontsize=8.5,
-                 ha="center", va="bottom")
-    axA.set_ylabel("foldability reachable\n(best clean pLDDT, %)",
-                   color=INK, fontsize=10)
-    axA.set_title("A  At the same property gain, the prior folds better — "
-                  "in the low-gain regime only",
-                  color=INK, fontsize=11.5, loc="left")
-
-    # --- B: the mechanism ----------------------------------------------------
-    for arm, color, name in ((False, NAIVE, "naive"), (True, CORR, "corrected")):
-        xs, ys = [], []
+    obs = {(arm, L): best(inits, arm, L) for arm in (False, True) for L in levels}
+    boots = {L: [] for L in levels}
+    for _ in range(args.n_boot):
+        smp = [random.choice(inits) for _ in inits]
+        stats = {k: cell_stats(data[k[0]][k[1]][k[2]], smp) for k in keys}
         for L in levels:
-            cands = [cover[t] * 100 for (t, a, ar) in keys if ar == arm
-                     and (cell_stats(data[t][a][ar], inits) or (0, 0))[0] >= L]
-            if cands:
-                xs.append(L); ys.append(min(cands))
-        axB.plot(xs, ys, color=color, lw=2.6 if arm else 1.9, marker="o", ms=5.0,
-                 mec=color, mew=1.4,
-                 markerfacecolor=color if arm else SURFACE, zorder=3)
-        if xs:
-            axB.annotate(name, (xs[-1], ys[-1]), textcoords="offset points",
-                         xytext=(8, 0), color=color, fontsize=9, fontweight="bold",
-                         va="center")
-    axB.set_ylabel("coverage NEEDED\n(min % of residues rewritten)",
-                   color=INK, fontsize=10)
-    axB.set_xlabel("property gain required (Δgravy divergence, up minus down)",
-                   color=INK, fontsize=10)
-    axB.set_title("B  Why: the prior reaches the same gain at about half the "
-                  "edit budget", color=INK, fontsize=11.5, loc="left")
+            pair = []
+            for arm in (False, True):
+                cand = [s[1] for k, s in stats.items() if k[2] == arm and s and s[0] >= L]
+                pair.append(max(cand) if cand else None)
+            if pair[0] is not None and pair[1] is not None:
+                boots[L].append(pair[1] - pair[0])
 
-    # Counted from the data, never written by hand: an earlier draft of this line said
-    # "both corrected-arm" and went stale the moment the point set changed.
-    n_corr = sum(1 for *_, arm in excluded if arm)
-    # The enumeration of which points were dropped goes to stdout, not into the title:
-    # inline it stretched the figure to 2890px and squashed both panels.
-    note = ("%d operating points excluded for wrecked composition (>%.0fpp from "
-            "natural), %d of them corrected-arm"
-            % (len(excluded), cut, n_corr))
-    fig.suptitle("Does the GLP prior earn its place? Compare at MATCHED efficacy, "
-                 "not at matched settings\n"
-                 "bands = 95% bootstrap over the 20 held-out starting proteins; "
-                 + note,
-                 color=INK, fontsize=10.5, x=0.012, ha="left", y=1.005)
+    fig, ax = plt.subplots(figsize=(12.4, 6.2), facecolor=SURFACE)
+    ax.set_facecolor(SURFACE)
+    ax.grid(True, axis="x", color=GRID, lw=0.8, alpha=0.9)
+    ax.set_axisbelow(True)
+    for s in ("top", "right", "left"):
+        ax.spines[s].set_visible(False)
+    ax.spines["bottom"].set_color(GRID)
+    ax.tick_params(colors=INK2, labelsize=10)
+
+    if nat_plddt:
+        ax.axvline(nat_plddt, color=INK2, lw=1.2, ls="--", zorder=2)
+        ax.text(nat_plddt + 0.4, len(TARGETS) - 0.35,
+                f"real proteins\n({nat_plddt:.0f})", color=INK2, fontsize=9,
+                va="top", ha="left")
+
+    for i, (L, name) in enumerate(TARGETS):
+        y = len(TARGETS) - 1 - i
+        n, c = obs[(False, L)], obs[(True, L)]
+        if n is None or c is None:
+            continue
+        ax.plot([n[0], c[0]], [y, y], color="#b9b8b4", lw=3.0, zorder=2,
+                solid_capstyle="round")
+        ax.scatter([n[0]], [y], s=150, facecolors=SURFACE, edgecolors=NAIVE,
+                   lw=2.4, zorder=4)
+        ax.scatter([c[0]], [y], s=150, color=CORR, zorder=4)
+        # The mechanism, on the dot that owns it: how much had to be rewritten.
+        ax.annotate(f"rewrites {n[1]:.0f}%", (n[0], y), textcoords="offset points",
+                    xytext=(0, -20), color=NAIVE, fontsize=9.5, ha="center")
+        ax.annotate(f"rewrites {c[1]:.0f}%", (c[0], y), textcoords="offset points",
+                    xytext=(0, -20), color=CORR, fontsize=9.5, ha="center",
+                    fontweight="bold")
+        ax.annotate(f"{n[0]:.0f}", (n[0], y), textcoords="offset points",
+                    xytext=(0, 12), color=NAIVE, fontsize=10, ha="center",
+                    fontweight="bold")
+        ax.annotate(f"{c[0]:.0f}", (c[0], y), textcoords="offset points",
+                    xytext=(0, 12), color=CORR, fontsize=10, ha="center",
+                    fontweight="bold")
+        g = sorted(boots[L])
+        lo, hi = g[int(0.025 * (len(g) - 1))], g[int(0.975 * (len(g) - 1))]
+        ok = lo > 0
+        ax.annotate(f"+{c[0]-n[0]:.1f} pLDDT   [{lo:+.1f}, {hi:+.1f}]",
+                    (1.005, y), xycoords=("axes fraction", "data"),
+                    color=INK if ok else INK2, fontsize=9.5, va="center",
+                    fontweight="bold" if ok else "normal")
+        ax.annotate("real effect" if ok else "not established (n=20)",
+                    (1.005, y - 0.26), xycoords=("axes fraction", "data"),
+                    color=GOOD if ok else WARN, fontsize=8.8, va="center")
+
+    ax.set_yticks(range(len(TARGETS)))
+    ax.set_yticklabels([f"{name}\n(Δgravy {t:.2f})"
+                        for t, name in reversed(TARGETS)],
+                       color=INK, fontsize=10)
+    ax.set_ylim(-0.6, len(TARGETS) - 0.3)
+    ax.set_xlabel("how well the protein still folds afterwards  (clean pLDDT)",
+                  color=INK, fontsize=11)
+
+    ax.scatter([], [], s=150, facecolors=SURFACE, edgecolors=NAIVE, lw=2.4,
+               label="without the prior (naive)")
+    ax.scatter([], [], s=150, color=CORR, label="with the GLP prior")
+    ax.legend(frameon=False, fontsize=10, labelcolor=INK2, loc="lower left",
+              bbox_to_anchor=(0.0, -0.22), ncols=2)
+
+    fig.suptitle("To move the property by the SAME amount, the prior rewrites about "
+                 "half as much — and so breaks the protein less",
+                 color=INK, fontsize=13, x=0.012, ha="left", y=1.02)
+    fig.text(0.012, 0.965,
+             "each row fixes the effect and asks what it costs; intervals are 95% "
+             "bootstrap over the 20 held-out starting proteins.  "
+             f"{len(excluded)} operating points excluded for wrecked composition "
+             f"(>{cut:.0f}pp from natural), {n_corr} of them from the prior.",
+             color=INK2, fontsize=9.5, ha="left", va="top")
+
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, dpi=150, bbox_inches="tight", facecolor=SURFACE)
     print(f"wrote {out}")
-    for L, o_n, o_c, lo, hi in zip(levels, obs[False], obs[True], gap_lo, gap_hi):
-        if o_n is not None and o_c is not None and abs(L * 100 % 25) < 1e-6:
-            print(f"  gain>={L:.2f}: naive {o_n:.1f}  corrected {o_c:.1f}  "
-                  f"gap {o_c-o_n:+.1f} [{lo:+.1f}, {hi:+.1f}]")
+    for L, name in TARGETS:
+        n, c = obs[(False, L)], obs[(True, L)]
+        if n and c:
+            print(f"  {name:>18} ({L:.2f}): naive {n[0]:.1f} @ {n[1]:.0f}% ({n[2]} "
+                  f"a{n[3]:g})   corrected {c[0]:.1f} @ {c[1]:.0f}% ({c[2]} a{c[3]:g})")
 
 
 if __name__ == "__main__":
