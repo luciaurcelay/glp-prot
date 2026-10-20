@@ -500,42 +500,33 @@ corrected activation only picks amino acids and re-embedding returns whatever ES
 computes, unconstrained by GLP. GLP's typicality is thus not a proxy for sample
 quality.
 
-\textbf{At matched \emph{efficacy}, however, the prior is ahead, because it needs
-half the edits.} Matching the setting is the wrong comparison for a claim about the
-method: the naive arm has knobs too, and can buy more property change simply by
-rewriting more of the protein. We therefore ran the full $7\times4$ grid of rounds
-$R\in\{1,2,3,5,7,10,30\}$ against mask fraction $\rho\in\{2.5,5,10,20\}\%$ (29 cells,
-24 of them folded), pooled every (cell, $\alpha$) operating point per arm, and took
-each arm's Pareto frontier in (property gain, foldability). Both knobs act almost
-entirely through their \emph{coverage}, the expected fraction of residues rewritten
-at least once ($R^2{=}0.97$ for property gain against coverage, against $0.52$ for
-rounds alone), and coverage is also what costs foldability --- so the question
-becomes how much coverage each arm needs to buy a given effect.
-Figure~\ref{fig:matched-eff} reports it. The prior reaches each target at about half
-the edit budget ($10\%$ of residues against $20\%$ for a $+0.25$ GRAVY divergence,
-$20\%$ against $36\%$ for $+0.50$, $27\%$ against $49\%$ for $+0.75$), and lands
-$4$--$8$ pLDDT higher as a result. Bootstrapping the 20 held-out starting proteins,
-that gap is established only at the smallest target ($+6.5$, 95\% CI
-$[+2.0,+12.1]$); at the three larger ones the observed gap is as large or larger but
-the interval spans zero, which at $n{=}20$ is a statement about power rather than
-about the method. The frontier is a maximum over 24 noisy cell means and therefore
-biased upward, which is what resampling the starts is there to price in. Five
-operating points are excluded for composition wrecked beyond $\text{median}+6$\,pp
-from the natural amino-acid distribution, four of them from the corrected arm: at
-high coverage the prior also \emph{creates} that failure mode, and those sequences
-score \emph{higher} pLDDT while sitting further from real protein composition ---
-a direct instance of the naturalness-metric failure of
-Section~\ref{sec:limitations}.
+\textbf{Compared fairly, the correction folds better, because it rewrites half as
+much.} Comparing the two arms at the same decoder setting is not a fair test of
+either: the same setting does not produce the same amount of steering, so ``both
+arms land at the same fold confidence'' hides the fact that one of them got
+further. The question worth asking is what each arm \emph{pays} for the same
+property change. We ran the full grid of rounds against mask fraction (29 settings,
+24 of them folded) and asked, for each target effect, how few residues an arm can
+rewrite and still reach it. The correction needs about half as many --- $10\%$ of
+the protein against $20\%$ for the smallest target --- and the result folds $4$--$8$
+pLDDT better (Figure~\ref{fig:matched-eff}). With 20 starting proteins the advantage
+is statistically established at the smallest target only ($+6.5$, 95\% CI
+$[+2.0,+12.1]$); the larger targets show gaps at least as big, with intervals that
+span zero. Two cautions travel with it: the comparison picks each arm's best setting
+out of 24 noisy ones, which flatters both and is why we resample the starting
+proteins; and five settings are dropped for wrecked amino-acid composition, four of
+them the correction's own, so at heavy editing the prior also produces sequences that
+score \emph{higher} pLDDT while looking less like real protein.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figures/matched_efficacy.png}
-\caption{The correction compared at matched efficacy rather than at matched
-settings. Each row fixes the property change and asks what it costs: the naive arm
-must rewrite roughly twice as many residues to reach the same effect, and folds
-correspondingly worse. Only the top row's gap survives a bootstrap over the 20
-held-out starting proteins. The dashed line is the starting proteins' own fold
-confidence, which no arm reaches.}
+\caption{What each arm pays for the \emph{same} property change. Every row fixes the
+effect; the dots show how well the protein still folds, and the labels how much of it
+had to be rewritten to get there. The naive arm needs roughly twice as many edits and
+folds worse for it. Only the top row's gap survives a bootstrap over the 20 held-out
+starting proteins. The dashed line is those proteins' own fold confidence, which
+neither arm reaches.}
 \label{fig:matched-eff}
 \end{figure}
 
