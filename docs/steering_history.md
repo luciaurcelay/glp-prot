@@ -3069,3 +3069,44 @@ If it is the probe, the deeper problem is that the fitted manifold lives in
 position-averaged activation space while the GLP's density lives in per-residue space.
 They are not the same manifold and there is no reason for them to agree; the fix is a
 manifold fitted on residues, or per-residue offsets.
+
+## §35 The corrector is a fixed-fraction operator over 5.6 decades (2026-10-20)
+
+Pooling every `off_manifold_diagnostic.csv` in `runs/` — 127 run dirs, 35 distinct
+conditions once byte-identical ones collapse, 154 (condition, alpha) points — gives the
+first picture of the correction operator that a single run cannot: what it does as a
+function of how far steering pushed the activation, across two model scales (500M and
+650M), two steering methods, and a perturbation range of +0.002 to +872 in excess GLP
+loss. Figure: `docs/figures/operator_diagnostic.png`, from
+`scripts/plot_operator_diagnostic.py`.
+
+**On the SAE-clamp arm the relation is a line on log-log with slope 1.030 (r=0.979,
+n=92) spanning 3.6 decades.** Slope one means the operator removes a fixed *fraction*
+(~77-80% median), not a fixed amount: it is scale-free over the entire range anyone has
+driven it, including clamps that push the activation 870 nats off-manifold. The
+difference-of-means arm sits higher (105% median removed) but across half a decade only
+(n=50 above the ratio floor), which is why the figure draws it as points with no fit —
+19 usable points over that range cannot support a law.
+
+Three things this pins down that were loose before:
+
+- **The >100% figures are not an artifact and not confined to alpha=1.** At small
+  perturbation the corrected activation lands ~0.04 *below* the unsteered baseline, in a
+  denser region than the protein started in, and that floor is flat across conditions and
+  both model scales. It is a property of the operator's fixed point, not of any one run.
+- **The ratio is only meaningful above ~0.018 excess** (2% of baseline loss, the same
+  guard `run_steering.py` already applies). Below it the arithmetic produces "960%
+  removed" from dividing by nearly zero; those points belong on the before/after panel
+  only. The plotting script enforces this rather than trusting the reader.
+- **Deduplication is load-bearing.** 79 of the 127 run dirs are decoding-grid cells that
+  share one steering vector and one activation set, so their diagnostics are identical;
+  plotted raw they outvote every other condition and the figure becomes a picture of
+  which experiment we ran most often.
+
+**What this does NOT say.** Nothing here survives into sequence space on its own
+evidence: §19.3 measures that separately and finds ~5% of the activation-space gap left
+after re-embedding. The two are reported side by side and neither explains the other. The
+same reasoning is why this is a standalone figure and not a panel on
+`matched_efficacy.png` — the diagnostic runs before any generation, so it is identical in
+every cell of the decoding grid and is a flat line by construction against that figure's
+axis. It was briefly added there (2d52009) and removed again for exactly this reason.
