@@ -203,30 +203,27 @@ def main() -> None:
         axp.text(0.0, nat_plddt + 0.7, "starting proteins", color=style.MUTED,
                  fontsize=6.3, ha="left", va="bottom")
 
+    # Continuous lines, and the bootstrap bands are NOT drawn here. They are still
+    # computed -- the row chart and the printed numbers use them -- but a 20-protein
+    # interval is about to be replaced by one from a larger run, and a band that is
+    # going to move is worse than no band while the figure is provisional.
+    # THIS MUST COME BACK BEFORE SUBMISSION: a frontier is a max over noisy cells, so
+    # without an interval the reader cannot tell the gap from the selection bias.
     for arm, col, name in ((False, NAIVE_C, "no prior"),
                            (True, CORR_C, "GLP prior")):
         xs = [L for L in levels if obs[arm][L]]
         ys = [obs[arm][L][0] for L in xs]
-        lo = [band[arm][L][0] for L in xs if band[arm][L]]
-        hi = [band[arm][L][1] for L in xs if band[arm][L]]
-        if len(lo) == len(xs):
-            axp.fill_between(xs, lo, hi, color=col, alpha=0.13, lw=0,
-                             step="post", zorder=2)
-        axp.step(xs, ys, where="post", color=col, lw=1.8, zorder=4,
-                 solid_joinstyle="round", label=name)
+        axp.plot(xs, ys, color=col, lw=1.3, zorder=4,
+                 solid_joinstyle="round", solid_capstyle="round", label=name)
 
+    # Dropped just below the top so the natural-starts rule does not run through the
+    # legend's first entry.
     leg = axp.legend(frameon=False, fontsize=7, loc="upper right",
+                     bbox_to_anchor=(1.0, 0.94),
                      handlelength=1.5, handletextpad=0.6, borderpad=0.0,
                      labelspacing=0.35)
     for t in leg.get_texts():
         t.set_color(style.INK)
-
-    if sig:
-        y0 = axp.get_ylim()[0]
-        axp.plot([min(sig), max(sig)], [y0, y0], color=style.SECONDARY, lw=2.2,
-                 solid_capstyle="butt", zorder=5, clip_on=False)
-        axp.text(max(sig) + 0.02, y0, "prior ahead (95% CI)", color=style.SECONDARY,
-                 fontsize=6.3, ha="left", va="center")
 
     axp.set_xlim(0.0, levels[-1])
     axp.set_xticks([0.0, 0.25, 0.5, 0.75, 1.0, 1.25])
