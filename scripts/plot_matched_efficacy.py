@@ -183,76 +183,79 @@ def main() -> None:
     CORR_C = style.steering_arm_color(True)
     plt.rcParams.update({"font.size": 7.5})
 
-    # Two stacked panels on a shared x. The top one alone was asked what alpha and
-    # what coverage produced each point, and could not answer: every point on the
-    # frontier comes from a DIFFERENT setting, and the figure showed none of them.
-    # Alpha turns out not to need an axis -- it is 5 at 51/51 levels on the GLP
-    # frontier and 49/51 on the naive one (alpha=1 wins only at the two leftmost
-    # levels, where almost no change is asked for) -- so the caption states it and the
-    # panel shows the knob that does move.
-    figp, (axp, axc) = plt.subplots(
-        2, 1, figsize=(3.4, 3.1), facecolor=style.SURFACE, sharex=True,
-        gridspec_kw={"height_ratios": [2.0, 1.0], "hspace": 0.16})
-    for ax in (axp, axc):
-        ax.set_facecolor(style.SURFACE)
-        ax.grid(True, axis="y", color=style.GRID, lw=0.6, alpha=1.0)
-        ax.set_axisbelow(True)
-        for sp in ("top", "right", "left"):
-            ax.spines[sp].set_visible(False)
-        ax.spines["bottom"].set_color(style.GRID)
-        ax.tick_params(colors=style.MUTED, labelsize=6.5, length=0, pad=3)
+    # One panel again. The coverage dimension is carried by MARKER AREA on the curve
+    # itself rather than by a second panel: stacked, the two panels made the reader
+    # jump between them to pair a cost with its setting, and squeezed the lower one
+    # until its own shape was hard to read. On the curve, the comparison is immediate
+    # -- at any x the pink marker is visibly smaller than the orange one, which IS
+    # the claim.
+    figp, axp = plt.subplots(figsize=(3.4, 2.7), facecolor=style.SURFACE)
+    axp.set_facecolor(style.SURFACE)
+    axp.grid(True, axis="y", color=style.GRID, lw=0.6, alpha=1.0)
+    axp.set_axisbelow(True)
+    for sp in ("top", "right", "left"):
+        axp.spines[sp].set_visible(False)
+    axp.spines["bottom"].set_color(style.GRID)
+    axp.tick_params(colors=style.MUTED, labelsize=6.5, length=0, pad=3)
 
     sig = [L for L in levels if gap_lo[L] is not None and gap_lo[L] > 0]
 
     if nat_plddt:
         axp.axhline(nat_plddt, color=style.BASELINE, lw=1.0, ls=(0, (3, 2.5)),
                     zorder=2)
-        # Left end: the legend owns the upper right, and this label landed on top of
-        # it there. The curves start high on the left, so the label sits just above
-        # the rule where there is clear space.
         axp.text(0.0, nat_plddt + 0.7, "starting proteins", color=style.MUTED,
                  fontsize=6.3, ha="left", va="bottom")
 
-    # Continuous lines, and the bootstrap bands are NOT drawn here. They are still
-    # computed -- the row chart and the printed numbers use them -- but a 20-protein
-    # interval is about to be replaced by one from a larger run, and a band that is
-    # going to move is worse than no band while the figure is provisional.
-    # THIS MUST COME BACK BEFORE SUBMISSION: a frontier is a max over noisy cells, so
-    # without an interval the reader cannot tell the gap from the selection bias.
     for arm, col, name in ((False, NAIVE_C, "no prior"),
                            (True, CORR_C, "GLP prior")):
         xs = [L for L in levels if obs[arm][L]]
         ys = [obs[arm][L][0] for L in xs]
+        lo = [band[arm][L][0] for L in xs if band[arm][L]]
+        hi = [band[arm][L][1] for L in xs if band[arm][L]]
+        if len(lo) == len(xs):
+            axp.fill_between(xs, lo, hi, color=col, alpha=0.12, lw=0, zorder=2)
         axp.plot(xs, ys, color=col, lw=1.3, zorder=4,
                  solid_joinstyle="round", solid_capstyle="round", label=name)
+        # One marker per DISTINCT setting, at the level where that setting takes over,
+        # sized by how much of the protein it rewrites. These are also the only points
+        # that were actually measured: everything between them is the frontier holding
+        # its value, not a reading.
+        mx, my, ms = [], [], []
+        seen = None
+        for L in xs:
+            cov_here = obs[arm][L][1]
+            if seen is None or abs(cov_here - seen) > 1e-9:
+                mx.append(L); my.append(obs[arm][L][0]); ms.append(6 + cov_here * 1.15)
+                seen = cov_here
+        axp.scatter(mx, my, s=ms, color=col, zorder=5, linewidths=0)
 
-    # Dropped just below the top so the natural-starts rule does not run through the
-    # legend's first entry.
     leg = axp.legend(frameon=False, fontsize=7, loc="upper right",
-                     bbox_to_anchor=(1.0, 0.94),
-                     handlelength=1.5, handletextpad=0.6, borderpad=0.0,
-                     labelspacing=0.35)
+                     bbox_to_anchor=(1.0, 0.94), handlelength=1.5,
+                     handletextpad=0.6, borderpad=0.0, labelspacing=0.35)
     for t in leg.get_texts():
         t.set_color(style.INK)
 
-    # Lower panel: the setting behind each point of the upper one. This is the
-    # mechanism rather than a second result -- foldability is governed by how much of
-    # the protein gets rewritten, so the gap above is the gap below, seen from the
-    # other side.
-    for arm, col in ((False, NAIVE_C), (True, CORR_C)):
-        xs = [L for L in levels if obs[arm][L]]
-        ys = [obs[arm][L][1] for L in xs]
-        axc.plot(xs, ys, color=col, lw=1.3, zorder=4,
-                 solid_joinstyle="round", solid_capstyle="round")
-    axc.set_ylim(0, 100)
-    axc.set_yticks([0, 50, 100])
-    # One line, not two: the two-line version was wider than the margin tight_layout
-    # reserved for it and the first line was clipped off the canvas.
-    axc.set_ylabel("% rewritten", color=style.INK, fontsize=7.5, labelpad=3)
+    # Size key, in the panel's own units so the reader never has to trust a caption
+    # for the encoding. Two reference dots are enough to set the scale.
+    kx, ky = 0.045, axp.get_ylim()[0] + 0.10 * (axp.get_ylim()[1] - axp.get_ylim()[0])
+    for i, cv in enumerate((10, 50)):
+        axp.scatter([kx + i * 0.135], [ky], s=6 + cv * 1.15, color=style.MUTED,
+                    zorder=5, linewidths=0)
+        axp.text(kx + i * 0.135, ky - 1.9, f"{cv}%", color=style.MUTED,
+                 fontsize=5.8, ha="center", va="top")
+    axp.text(kx - 0.03, ky + 2.6, "% of protein rewritten", color=style.MUTED,
+             fontsize=6.0, ha="left", va="bottom")
+
+    if sig:
+        y0 = axp.get_ylim()[0]
+        axp.plot([min(sig), max(sig)], [y0, y0], color=style.SECONDARY, lw=2.2,
+                 solid_capstyle="butt", zorder=6, clip_on=False)
+        axp.text(max(sig) + 0.02, y0, "prior ahead (95% CI)", color=style.SECONDARY,
+                 fontsize=6.3, ha="left", va="center")
 
     axp.set_xlim(0.0, levels[-1])
-    axc.set_xticks([0.0, 0.25, 0.5, 0.75, 1.0, 1.25])
-    axc.set_xlabel("property change required  ($\\Delta$GRAVY, up $-$ down)",
+    axp.set_xticks([0.0, 0.25, 0.5, 0.75, 1.0, 1.25])
+    axp.set_xlabel("property change required  ($\\Delta$GRAVY, up $-$ down)",
                    color=style.INK, fontsize=7.5, labelpad=3)
     axp.set_ylabel("fold confidence kept  (pLDDT)", color=style.INK, fontsize=7.5,
                    labelpad=3)
