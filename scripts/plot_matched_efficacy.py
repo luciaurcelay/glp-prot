@@ -222,8 +222,8 @@ def main() -> None:
     # right.
     plt.rcParams.update({"font.size": 8})
     figp, (axL, axR, axG) = plt.subplots(
-        3, 1, figsize=(3.4, 4.7), facecolor=style.SURFACE, sharex=True,
-        gridspec_kw={"hspace": 0.17})
+        3, 1, figsize=(3.4, 5.0), facecolor=style.SURFACE, sharex=True,
+        gridspec_kw={"hspace": 0.17, "height_ratios": [1.7, 1.0, 1.0]})
     for ax in (axL, axR, axG):
         ax.set_facecolor(style.SURFACE)
         # No gridlines. With three stacked panels the rules dominated the ink and the
@@ -293,16 +293,21 @@ def main() -> None:
             continue
         g = loss_gap(data[w[2]][w[3]], inits)
         if g is not None:
-            gx.append(L); gy.append(g)
+            # Sign flipped so that UP IS BETTER, like the two panels above it. Plotted
+            # as corrected-minus-naive it ran below zero for "the correction worked",
+            # and a panel whose good direction is the opposite of its neighbours' has
+            # to be explained before it can be read -- which it was.
+            gx.append(L); gy.append(-g)
     axG.axhline(0, color=style.BASELINE, lw=1.0, zorder=2)
     axG.plot(gx, gy, color=CORR_C, lw=1.4, zorder=4,
              solid_joinstyle="round", solid_capstyle="round")
     if gy:
         lim = max(abs(min(gy)), abs(max(gy))) * 1.35
         axG.set_ylim(-lim, lim)
-        axG.text(0.02, -lim * 0.9, "below 0: activations moved toward typical",
-                 color=style.MUTED, fontsize=6.2, ha="left", va="bottom")
-    axG.set_ylabel("GLP loss gap", color=style.INK, fontsize=8, labelpad=2)
+        axG.text(0.02, lim * 0.88, "above 0: correction made activations\nmore typical",
+                 color=style.MUTED, fontsize=6.2, ha="left", va="top")
+    axG.set_ylabel("activations made\nmore typical", color=style.INK,
+                   fontsize=8, labelpad=2)
     axG.set_xlabel("property change required  ($\\Delta$GRAVY, up $-$ down)",
                    color=style.INK, fontsize=8, labelpad=3)
     figp.tight_layout(pad=0.35)

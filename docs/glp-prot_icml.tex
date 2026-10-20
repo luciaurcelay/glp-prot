@@ -528,8 +528,9 @@ proteins and the bar marks where their difference excludes zero. The dashed line
 the starting proteins' own fold confidence, which neither arm reaches.
 \textbf{Middle:} the setting that achieves it --- at every level the corrected arm
 rewrites less of the protein, which is why it folds better. \textbf{Bottom:} the
-correction's own effect at those settings, as the paired corrected-minus-naive GLP
-loss; below zero it moved the final activations toward what the prior calls typical.
+correction's own effect at those settings, as the paired naive-minus-corrected GLP
+loss; above zero it moved the final activations toward what the prior calls typical,
+which it does over most of the range and stops doing once coverage runs away.
 Only the paired difference is shown: the absolute loss is confounded by how much was
 rewritten (the heaviest-editing setting in the grid scores the best absolute loss),
 so it is not a quality metric. Steering strength is not free here --- $\alpha{=}5$
