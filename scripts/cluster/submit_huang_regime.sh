@@ -97,6 +97,22 @@ if [ "${SMOKE:-0}" = "1" ]; then
   echo "=== SMOKE MODE: $NSEQ starts/direction, cells $CELLS, alphas $ALPHAS"
 fi
 
+# The composite's lambda MUST reach the run name. RunLogger keys on the directory leaf
+# alone, so without this a lambda sweep would write every point of the sweep over the
+# previous one -- the same clobbering failure the unique-name rule and the _norep tag
+# exist to prevent. Read off the passthrough args so the tag cannot go missing when the
+# flag is given. Lambda 1.0 is left untagged: it is the default and tagging it would
+# rename a cell that other runs already pair against.
+LAM_TAG=""
+_prev=""
+for _arg in "$@"; do
+  if [ "$_prev" = "--selection-lambda" ] && [ "$_arg" != "1.0" ] && [ "$_arg" != "1" ]; then
+    LAM_TAG="_lam$(echo "$_arg" | tr -d '.')"
+  fi
+  _prev="$_arg"
+done
+[ -n "$LAM_TAG" ] && echo "=== lambda sweep point: cells tagged ${LAM_TAG}"
+
 echo "=== Huang regime: selection=$SELECTION, property=$PROPERTY, $(echo "$CELLS" | wc -w) cells"
 date
 
@@ -104,7 +120,7 @@ for CELL in $CELLS; do
   ROUNDS="${CELL%%:*}"
   SITES="${CELL##*:}"
   if [ "${SMOKE:-0}" = "1" ]; then TAG="smoke"; else TAG="r${ROUNDS}_t${SITES}_n${NSEQ}"; fi
-  NAME="hre_${SELECTION}_${PROPERTY}_${TAG}"
+  NAME="hre_${SELECTION}_${PROPERTY}_${TAG}${LAM_TAG}"
   RUN_DIRS="${RUN_DIRS:-} runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_${NAME}"
   echo
   echo "=== cell: R=$ROUNDS rounds x T=$SITES sites -> steering_diffmean_hydro_$NAME"

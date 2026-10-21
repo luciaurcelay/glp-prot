@@ -626,7 +626,9 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
                           select_fn: Optional[Callable[[int, str], float]] = None,
                           log_fn: Optional[Callable[[int, str], None]] = None,
                           stop_fn: Optional[Callable[[int, torch.Tensor], bool]] = None,
-                          site_fn: Optional[Callable[[int, torch.Tensor], None]] = None
+                          site_fn: Optional[Callable[[int, torch.Tensor], None]] = None,
+                          sel_lambda: float = 1.0,
+                          rank_fn: Optional[Callable[[int, float, float], None]] = None
                           ) -> str:
     """Shared masked-Gibbs refinement loop (spec Part 2A/2B): starting from
     `init_tokens` (already containing cls/eos, shape (1, L+2)), run `n_rounds` of
@@ -778,6 +780,44 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
             # descending for off_manifold (highest loss first), ascending for typical
             keys = -dens if selection == "off_manifold" else dens
             order = torch.argsort(keys[cand])[:kk].cpu()
+        elif (selection == "composite" and score_vec is not None
+              and density_fn is not None):
+            # Edit where the property is wrong AND the prior finds the residue odd: a
+            # weighted sum of the two existing rules' NORMALISED RANKS within the
+            # candidate pool, so `sel_lambda=0` IS relatedness and `sel_lambda -> inf` IS
+            # off_manifold and the sweep has both existing arms as its endpoints rather
+            # than being a third unpaired arm.
+            #
+            # Ranks, not z-scores, for two reasons measured rather than assumed: the two
+            # scores live on incomparable scales (cosine in [-1,1] against a GLP energy
+            # around 0.84-1.03), and the energy has a long right tail, so with z-scores a
+            # single extreme residue eats the whole budget. Ranks are scale-free and make
+            # sel_lambda mean "how much the prior's opinion weighs against the property's".
+            #
+            # What to expect, recorded before any cell runs: on held-out residues the two
+            # rankings are ANTI-correlated (Spearman -0.446) and their top-4 sets overlap
+            # at chance (0.000 vs a 0.027 null), so their extremes barely intersect and a
+            # middling lambda picks residues that are mid-rank on BOTH axes rather than
+            # extreme on either. That may be the best trade or the worst of both; `rank_fn`
+            # records the selected residues' mean normalised rank per axis so a null result
+            # can be read as "it chose the bland middle" instead of being guessed at.
+            with torch.no_grad():
+                _, h_clean = steerer.forward(tokens, attn, override=None)
+            reps = h_clean[0, 1:L + 1, :].float()
+            sims = F.cosine_similarity(reps, score_vec.to(reps.device).float().expand_as(reps),
+                                       dim=-1)
+            dens = density_fn(reps).to(sims.device).float()
+            c = cand.to(sims.device)
+            denom = max(1, c.numel() - 1)
+            # 1.0 = highest priority: most opposed to the target (relatedness masks the
+            # LOWEST cosine) and least typical (off_manifold masks the HIGHEST loss).
+            prio_prop = 1.0 - torch.argsort(torch.argsort(sims[c])).float() / denom
+            prio_dens = 1.0 - torch.argsort(torch.argsort(-dens[c])).float() / denom
+            order = torch.argsort(-(prio_prop + sel_lambda * prio_dens))[:kk].cpu()
+            if rank_fn is not None:
+                sel = order.to(prio_prop.device)
+                rank_fn(round_idx, float(prio_prop[sel].mean()),
+                        float(prio_dens[sel].mean()))
         else:
             order = torch.randperm(cand.numel(), generator=generator)[:kk]
         perm = cand[order]
@@ -1163,7 +1203,8 @@ STOP_COLUMNS: List[str] = ["stop_criterion", "stop_round", "n_rounds_requested"]
 #: ranking selectors' concentration visible: `--mask-selection relatedness` re-scores every
 #: round, so nothing stops it from re-picking the same residues until the run ends, and
 #: `sites_coverage` is the only column that would show it.
-SITE_COLUMNS: List[str] = ["sites_edits", "sites_unique", "sites_coverage"]
+SITE_COLUMNS: List[str] = ["sites_edits", "sites_unique", "sites_coverage",
+                           "sel_rank_property", "sel_rank_density"]
 
 
 def stop_key(direction: str, corrected: bool, alpha: float, init_id: str) -> str:
@@ -1841,7 +1882,8 @@ def main():
                          "sampling at T=1.0 from an 8M model is the suspected drift source: "
                          "30 rounds at 10%% masking resample each position ~3x")
     ap.add_argument("--mask-selection",
-                    choices=["random", "relatedness", "confidence", "off_manifold", "typical"],
+                    choices=["random", "relatedness", "confidence", "off_manifold",
+                             "typical", "composite"],
                     default="random",
                     help="[B] how each round picks positions to mutate. 'random': a uniform "
                          "mask_fraction subset (what this repo has always done). "
@@ -1861,7 +1903,19 @@ def main():
                          "most ordinary, respectively — the prior choosing WHERE to edit, "
                          "which is a job the Mahalanobis baseline that ties it as a selector "
                          "(§24-§25) cannot do. Same k as random, so the comparison is at a "
-                         "matched edit budget.")
+                         "matched edit budget. "
+                         "'composite': a weighted sum of the normalised ranks of the first "
+                         "two — edit where the property is wrong AND the prior finds the "
+                         "residue odd. See --selection-lambda, whose endpoints ARE the two "
+                         "rules it combines.")
+    ap.add_argument("--selection-lambda", type=float, default=1.0,
+                    help="[--mask-selection composite] weight on the prior's rank against "
+                         "the property's: score = rank_property + lambda * rank_density, "
+                         "both normalised within the candidate pool. 0 reproduces "
+                         "'relatedness' exactly and a large value reproduces "
+                         "'off_manifold', so a lambda sweep has the two existing arms as "
+                         "its endpoints and every cell is paired with them. Inert for "
+                         "every other selection.")
     ap.add_argument("--mask-without-replacement", action="store_true",
                     help="[B] draw each round's masked positions from the ones NOT YET "
                          "resampled, so --n-rounds x --mask-fraction = 1.0 covers every "
@@ -2954,6 +3008,15 @@ def main():
                             def _record_sites(round_idx, positions, _s=_sites):
                                 _s.extend(int(p) for p in positions.tolist())
 
+                            # Where on each axis the composite's picks actually landed.
+                            # Only `composite` calls this, so the columns stay empty for
+                            # every other selection rather than being filled with a
+                            # quantity that has no meaning there.
+                            _ranks: List[Tuple[float, float]] = []
+
+                            def _record_ranks(round_idx, r_prop, r_dens, _r=_ranks):
+                                _r.append((r_prop, r_dens))
+
                             def generate_once(_sel=select_fn, _s=_sites):
                                 _s.clear()
                                 if args.decoder == "beam":
@@ -2993,7 +3056,9 @@ def main():
                                     # --stop-criterion is set, so the fixed-round arm runs
                                     # the identical loop with no extra forward.
                                     stop_fn=stop_fn,
-                                    site_fn=_record_sites)
+                                    site_fn=_record_sites,
+                                    sel_lambda=args.selection_lambda,
+                                    rank_fn=_record_ranks)
 
                             if args.n_candidates > 1:
                                 cand_scorer = make_sequence_scorer(
@@ -3043,6 +3108,15 @@ def main():
                                 "sites_unique": len(set(_sites)),
                                 "sites_coverage": (len(set(_sites)) / length) if length else "",
                             } if _sites else {}
+                            # The composite's self-diagnostic: 1.0 means it picked the most
+                            # opposed / least typical residues, 0.5 the middle of the pool.
+                            # Both near 0.5 is the failure mode anti-correlated scores make
+                            # likely -- a compromise that is extreme on neither axis.
+                            if _ranks:
+                                site_cols["sel_rank_property"] = sum(
+                                    r[0] for r in _ranks) / len(_ranks)
+                                site_cols["sel_rank_density"] = sum(
+                                    r[1] for r in _ranks) / len(_ranks)
 
                             stop_cols = {}
                             if args.stop_criterion != "none":
