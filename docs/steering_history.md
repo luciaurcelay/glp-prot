@@ -3187,3 +3187,180 @@ do not.
 by whichever cell reaches furthest, so any missing cell is most likely to be missing from
 the end — the one place a reader looks for a claim about reach. Do not explain the end of
 a frontier without first listing what is not on it.
+
+## §38 Site selection, priced in Huang et al.'s own regime (2026-10-21)
+
+Four things settled in one day, all on GRAVY at the 500M/8M host, 20 held-out starts per
+direction, alphas 0/1/5, the canonical contrast and starts. The through-line: every
+negative verdict this repo holds about Huang et al.'s site-selection rule was measured
+far outside the budget they published it at, and the comparison that decides whether our
+prior is an alternative to it had never been run at all.
+
+### 38.1 The without-replacement A/B (§19.4) landed, and refutes §19.1's mechanism
+
+The jobs finished on 2026-10-14 and the result was never written up; §19.4 still said "the
+A/B is running". Both schedules at 10 rounds x 10%, n40 bidirectional, all 480 folded per
+arm. Paired on clean-in-both rows:
+
+| cell | pLDDT (rep -> norep) | p | pTM | p |
+|---|---|---|---|---|
+| 10x10% (n40 A/B) | 55.1 -> 54.5 | 0.35 | -0.009 | 0.17 |
+| 10x10% (n20 grid) | 53.4 -> 55.2 | 0.026 | +0.010 | 0.068 |
+| 20x5% | 55.0 -> 55.6 | 0.46 | -0.008 | 0.61 |
+| 30x2.5% | 55.5 -> 54.9 | 0.61 | -0.017 | 0.026 |
+| 5x20% | 52.3 -> 53.2 | 0.20 | -0.003 | 0.82 |
+
+**Foldability does not move.** Signs are inconsistent and two of ten tests clear p<0.05 in
+opposite directions. The fixed point is identical under both schedules (pLDDT ~55, pTM
+~0.27, against 75.5 / 0.508 natural). §19.1 attributed the foldability collapse to Gibbs
+mixing under with-replacement masking; at matched rounds the one-pass schedule lands in
+the same place, so that mechanism is refuted.
+
+**Efficacy rises instead**, which is the opposite of §19.4's stated expectation: corrected
+divergence at alpha=5 goes +1.647 -> +2.610 (n40 A/B), +1.703 -> +2.687, +1.588 -> +2.134,
++1.308 -> +1.866, +2.037 -> +3.124 across matched cells. The cause is coverage, not the
+schedule: measured `sites_coverage` at norep 10x10% is **99.0%** against 65% for
+replacement at the same budget. At matched *coverage* the two agree (rep 30x20%, 99.9%,
+budget 6.0 -> +3.666; norep 5x20%, 99.7%, budget 1.0 -> +3.124), so the honest statement is
+that the paper's schedule reaches the same curve with ~6x less compute, and that **per
+unit of coverage it is break-even to slightly worse**, not better. Coverage is the wrong
+denominator for a quality claim; see §38.2.
+
+### 38.2 Relatedness in its own regime: wins on coverage, loses on foldability
+
+`--mask-selection relatedness` carries two negative verdicts (§13.7: +0.171 vs random's
++0.969; §17.3: 37.9% degenerate vs 8.5%) and the 2026-10 grid cells agree — at 10x10% and
+30x10% it costs 22-32pp more composition damage than random, enough that 7 of its 8
+(cell, alpha, arm) points fall outside the composition gate and it cannot be drawn on
+`matched_efficacy` at all (`--schedule relatedness`, written and deliberately near-empty).
+
+Every one of those measurements is 3-12x outside the budget Huang et al. publish: their
+Algorithm 1 runs **R=8 rounds x T=4 sites** for thermostability and R=4 x T=2 for
+solubility, i.e. 32 and 8 mutated positions in total. `submit_huang_regime.sh` walks
+R x T = {4,8,16} x {2,4,8} with `--n-mutations` (their absolute T) and the uniform control
+at the same T. With replacement, which is faithful: Algorithm 1 has no
+without-replacement clause — that sentence is §4.1.1's, about the random masking of the
+*generation* task — and it re-scores every token from scratch each round.
+
+**In their regime the published method is clean.** Junk sits at the 2.5% floor in all nine
+cells and composition is flat at 41-48pp, indistinguishable from random; the 63-88pp
+catastrophe appears only above ~40% coverage (R16xT8, 60.9pp). **And it beats random on
+efficacy per unit of coverage by 1.3-1.8x**, with the margin shrinking monotonically as
+coverage grows (1.8x at 16%, 1.33x at 22%, 1.29x at 27%) — exactly what a ranking rule
+should do: it can only pay while the budget is small enough that the choice still decides
+something.
+
+**But at matched efficacy it loses to random**, which is the comparison that matters:
+
+| efficacy | relatedness | random |
+|---|---|---|
+| ~0.27 | R4xT4 -> 68.2 pLDDT | 5x2.5% -> **70.5** |
+| ~0.50 | R8xT4 -> 61.1 | 1x20% -> **66.7** |
+| ~0.60 | R4xT8 -> 58.4 | 5x5% -> **64.8** |
+| ~0.80 | R16xT4 -> 56.7 | 7x5% -> **60.8** |
+
+4-6 pLDDT worse at the same property change. Both facts have one cause, visible in the
+smoke run: at R=4, T=4 the measured coverage is **4 unique positions out of 130**, i.e.
+relatedness re-selects the same handful every round. Moving the property a lot while
+touching little *is* hammering a few sites, and that is paid in structure. Cheap coverage
+is not cheap damage.
+
+### 38.3 The prior's rule beats theirs at matched budget — the first head-to-head
+
+§28/§29 measured `off_manifold` against uniform random only; it had never been compared to
+`relatedness`. At their published cell, paired over clean-in-both rows (n=234):
+
+| | relatedness | off_manifold | delta |
+|---|---|---|---|
+| clean pLDDT | 61.1 | **68.1** | **+4.27**, p=1.6e-08 |
+| pTM | 0.349 | 0.352 | +0.003, p=0.12 |
+| efficacy (alpha=5) | +0.500 | +0.449 | -0.051, p=0.96 (n=20) |
+| composition | 40.6pp | 42.2pp | +1.6 |
+| junk | 2.5% | 2.5% | — |
+
+It replicates across the T=4 column: **+1.90 pLDDT** (p=0.0029) at R=4 and **+4.61**
+(p=0.00014) at R=16, with no significant efficacy difference at any of the three
+(-0.020 / -0.051 / -0.085, p=0.57 / 0.96 / 0.76). Figure: `docs/figures/huang_regime.png`
+(`scripts/plot_huang_regime.py`).
+
+**Four qualifications, none optional.** (a) **pTM does not move** — the separation is
+pLDDT-only, and the two metrics have disagreed before here (§13 finding 3), so this rests
+on one of two. (b) The efficacy test has **n=20 inits** and is underpowered; "no
+significant loss" is not "no loss", and the point estimate is -10%. (c) At larger budget
+it does start to pay: R8xT8 gives -0.263 efficacy (p=0.097). (d) GRAVY only.
+
+### 38.4 Selection and correction do different jobs and do not add
+
+The 2x2 that no run had reported, although every cell has both arms. Clean rows, paired,
+30 rounds:
+
+| | pLDDT | pTM | composition | efficacy |
+|---|---|---|---|---|
+| naive + random | 53.4 | 0.251 | 42.1pp | +1.308 |
+| naive + off_manifold | **63.9** | 0.305 | 48.9pp | +1.328 |
+| corrected + random | 56.5 | 0.284 | 51.2pp | +2.818 |
+| corrected + off_manifold | 62.9 | **0.323** | **56.6pp** | **+3.113** |
+
+Selection buys foldability (+10.50 pLDDT, p=1.2e-08) at **identical** efficacy (+1.328 vs
++1.308). Correction buys efficacy (+1.51) and no foldability. They do not stack: selection
+alone reaches 63.9 and both together 62.9, so the selection effect survives the corrector
+(+6.43, p=9.6e-05) but the combination adds nothing on that axis. Composition is where the
+two costs *do* add: 42.1 -> 48.9 -> 51.2 -> 56.6pp. The best operating point is not 30
+rounds but **r10**, where corrected + off_manifold gives 59.3 pLDDT at +1.743 efficacy
+against corrected + random's 52.6 / +1.703 — +6.7 pLDDT at matched efficacy for 3.8pp of
+composition.
+
+**One number here does not fit and is not to be quoted**: the correction *improves* the
+random arm's foldability at r30 (+3.1 pLDDT, +0.033 pTM), where §19.2's pooled estimate
+over three properties and 235 comparisons is -0.012 pTM (p=0.43). One cell against that
+pooling; resolve before either is used.
+
+### 38.5 Which rules are actually different, settled without a GPU
+
+`scripts/adhoc_selector_rank_overlap.py` scores held-out residues four ways and compares
+the orderings. 8 sequences, 1176 residues, alpha=1, CPU, 3 minutes, nothing generated or
+folded. Mean top-4 overlap per sequence, against a 4/L = 0.027 chance null:
+
+| | relatedness | off_manifold | glp_dL | gauss_dL |
+|---|---|---|---|---|
+| relatedness | 1.000 | 0.000 | 0.031 | 0.000 |
+| off_manifold | 0.000 | 1.000 | 0.000 | 0.031 |
+| glp_dL | 0.031 | 0.000 | 1.000 | 0.000 |
+| gauss_dL | 0.000 | 0.031 | 0.000 | 1.000 |
+
+**Every pair masks disjoint residues.** Globally, relatedness and off_manifold are
+anti-correlated (Spearman -0.446), which is what justifies combining them — and warns that
+their extremes barely intersect, so a middling weight picks residues mid-rank on both axes.
+
+**It also killed a candidate before it cost a cell.** Ranking by the edit's predicted
+excess loss, `L(h+av) - L(h)`, is not a new axis: only **0.3%** of residues move toward
+the manifold under steering, and the increment shrinks with how atypical the residue
+already is (mean dL +0.323 / +0.244 / +0.157 by typicality quartile; Pearson -0.740 against
+L itself), because the energy flattens away from the mode — consistent with §35's
+fixed-fraction corrector. Its tails are the off_manifold axis reversed (top-4 vs bottom-4
+overlap 0.219 and 0.438, 8x and 16x the null), so attacking on it approximates `typical`,
+already a measured loser in §28. Not run.
+
+Related, and it bounds what the density term in any composite can do: pushing by alpha*v
+**compresses** the spread of typicality (sd/mean 0.079 -> 0.052 at alpha=1) and destroys the
+ordering (Spearman of L(h+av) against L(h) is 0.502 at alpha=0.5, **0.138** at alpha=1,
+0.026 at alpha=5). So a pre-edit density score is a statement about the current state only
+— legitimate as a *repair* criterion, which is how §28 justifies it, and not as a
+prediction of where the edit will hurt.
+
+### 38.6 `--mask-selection composite`, and what is still open
+
+Implemented as a weighted sum of the two rules' normalised ranks within the candidate
+pool, with `--selection-lambda 0` reproducing relatedness and a large value reproducing
+off_manifold, so a sweep has both existing arms as endpoints and every new cell is paired
+with two already on disk (`tests/test_composite_selection.py` pins that). Ranks rather
+than z-scores: the scores are not comparable (cosine in [-1,1] against an energy near
+0.84-1.03 with a long right tail, where one extreme residue would eat the budget).
+`sel_rank_property` / `sel_rank_density` record where the picks landed, so a null reads as
+"it chose the bland middle" rather than being guessed at.
+
+Open: the lambda=1 grid is generating (job 47713861); charge and instability are untouched,
+so §38.3 and §38.4 are one property; the efficacy comparisons are n=20 and need either
+more starts or a bootstrap over them; and `matched_efficacy --schedule relatedness` stays
+near-empty until someone decides whether its large-budget cells are worth folding, which
+on this evidence they are not.
