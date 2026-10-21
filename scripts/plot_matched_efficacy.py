@@ -75,7 +75,33 @@ NOREP_CELLS = {
        for k in (1, 2, 3, 5)},
 }
 
-SCHEDULES = {"replacement": AUTO_CELLS, "norep": NOREP_CELLS}
+#: Relatedness site selection (--mask-selection relatedness) = Huang et al. Algorithm 1
+#: lines 4-6: re-score every token each round by cosine similarity to the steering vector
+#: (their Eq. 4) and mutate the T lowest. It belongs here as a third "schedule" because it
+#: changes WHICH positions are rewritten at a matched edit budget, which is exactly the
+#: axis this figure prices. Two things to keep straight when reading it against the other
+#: two grids:
+#:   - It is WITH replacement by construction, and that is faithful: Algorithm 1 has no
+#:     without-replacement clause (that sentence is SS4.1.1's, about the RANDOM masking of
+#:     the generation task). Scores are recomputed from scratch each round, so a position
+#:     still opposed to the property is selected again.
+#:   - Their own regime is R=8 x T=4 sites (~3% of a 130-mer per round), so the cells that
+#:     actually replicate it are the low-rounds, small-mask corner -- not r10/r30, which is
+#:     where the negative verdict of SS13.7/SS17.3 was measured.
+RELATEDNESS_CELLS = {
+    **{(k, 0.10): f"steering_diffmean_hydro_3a_relatedness_gravy_r{k}_n20"
+       for k in (1, 10, 30)},
+    **{(k, 0.10): f"steering_diffmean_hydro_kabl_relatedness_gravy_r{k}_n20"
+       for k in (2, 3, 5, 7)},
+    (10, 0.025): "steering_diffmean_hydro_mwin_relatedness_gravy_r10_m025_n20",
+    (10, 0.05): "steering_diffmean_hydro_mwin_relatedness_gravy_r10_m05_n20",
+    (10, 0.20): "steering_diffmean_hydro_mwin_relatedness_gravy_r10_m20_n20",
+    (20, 0.05): "steering_diffmean_hydro_mwin_relatedness_gravy_r20_m05_n20",
+    (5, 0.20): "steering_diffmean_hydro_mwin_relatedness_gravy_r5_m20_n20",
+}
+
+SCHEDULES = {"replacement": AUTO_CELLS, "norep": NOREP_CELLS,
+             "relatedness": RELATEDNESS_CELLS}
 
 
 def load(alphas, cells=None):
@@ -387,7 +413,10 @@ def main() -> None:
 
     axL.set_ylabel("fold confidence (pLDDT)", color=style.INK, fontsize=7,
                    labelpad=2)
-    axR.set_ylim(0, 100)
+    # Pad past 0/100 by half a line width's worth: under `norep` the naive curve sits
+    # AT 100% (5x20%, 10x10% and 20x5% all exhaust the protein), and an exact ylim clips
+    # that line down its middle, which reads as the curve stopping early.
+    axR.set_ylim(-4, 104)
     axR.set_yticks([0, 25, 50, 75, 100])
     axR.set_ylabel("protein rewritten (%)", color=style.INK,
                    fontsize=7, labelpad=2)

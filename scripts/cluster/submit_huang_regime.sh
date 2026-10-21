@@ -1,0 +1,137 @@
+#!/bin/bash
+#SBATCH --job-name=glp-huangreg
+#SBATCH --account=bsc70
+#SBATCH --qos=acc_debug
+#SBATCH --partition=acc
+#SBATCH --gres=gpu:1
+#SBATCH --cpus-per-task=40
+#SBATCH --time=02:00:00
+#SBATCH --output=%x-%j.out
+#SBATCH --error=%x-%j.err
+#
+# Huang et al.'s OWN operating regime for relatedness site selection, which this repo has
+# never run.
+#
+# Why this grid exists. `--mask-selection relatedness` (their Algorithm 1 lines 4-6) has a
+# negative verdict here twice -- §13.7 (+0.171 vs random's +0.969) and §17.3 (37.9%
+# degenerate vs random's 8.5%) -- and the 2026-10 grid cells agree: at 10x10% and 30x10%
+# relatedness costs 22-32pp MORE composition damage than random at a matched budget, enough
+# that 7 of its 8 (cell, alpha, arm) points fall outside the composition gate and it cannot
+# be drawn on matched_efficacy at all.
+#
+# But every one of those measurements is far outside the regime the method was published
+# in. Huang et al. §4.2.1 use R=8 rounds x T=4 sites for thermostability and R=4 x T=2 for
+# solubility/GFP -- that is 32 and 8 mutated positions IN TOTAL. On a ~130-residue protein
+# T=4 is ~3% per round, so our cheapest relatedness cell (10 rounds x 2.5%) is already
+# ~3x their largest budget, and 30x10% is ~12x it. Their claim is about surgical
+# mutagenesis; we tested it as a rewrite. A rule that ranks positions can only be expected
+# to pay off while the budget is small enough that WHICH positions you pick still matters:
+# at 96% coverage every rule picks everything.
+#
+# So this grid walks R x T around their setting, with the uniform-random control at the
+# SAME absolute T (--n-mutations applies to every selection, by design), which is the
+# comparison their paper does not report:
+#
+#        T sites:    2     4     8
+#   R=4             .     .     .        <- R=4,T=2  IS their solubility/GFP setting
+#   R=8             .     .     .        <- R=8,T=4  IS their thermostability setting
+#   R=16            .     .     .
+#
+# Note what the diagonal gives for free: (R=8,T=4) and (R=16,T=2) and (R=4,T=8) are all 32
+# total edits, so the grid contains a constant-budget diagonal that separates "how many
+# residues move" from "how many passes move them" at THEIR budget, the same question
+# submit_mask_windows.sh asks at ours.
+#
+# Everything else is held at the anchor cells' settings so each cell is paired with the
+# existing grid: same contrast and held-out starts, alphas 0,1,5, T=1.0, t_start 0.7, 20
+# starts per direction, masking WITH replacement. With replacement is the faithful choice
+# here and not an oversight: Algorithm 1 has no without-replacement clause (that sentence
+# is §4.1.1's, about the random masking of the GENERATION task), and it re-scores every
+# token from scratch each round, so a position still opposed to the property is selected
+# again. Passing --mask-without-replacement would be a deviation from the method, not a
+# correction to it.
+#
+# Provenance caveat: run_steering records mask_fraction 0.10 (the B default) for these
+# cells even though the budget comes from --n-mutations; k = n_mutations when it is set
+# (run_steering.py:708), so the recorded fraction is inert. Read n_mutations, not
+# mask_fraction, for anything in this grid.
+#
+# Cost: ~0.4 min per round per cell plus ~2 min model load. One selection's 9 cells is
+# (4+8+16)x3 = 84 round-units ~= 35 min + 18 min load ~= 55 min, inside the 2h cap. The two
+# selections do NOT fit together -- submit one job per selection:
+#   sbatch scripts/cluster/submit_huang_regime.sh                          # relatedness
+#   GLP_SELECTION=random sbatch scripts/cluster/submit_huang_regime.sh     # the control
+#   SMOKE=1 sbatch scripts/cluster/submit_huang_regime.sh
+#   GLP_CELLS="8:4" sbatch scripts/cluster/submit_huang_regime.sh          # their cell only
+#
+# Afterwards every cell needs the fold stage before it enters any pLDDT panel:
+#   scripts/cluster/drain_fold_queue.sh <the dirs printed at the end>
+
+set -euo pipefail
+cd "${SLURM_SUBMIT_DIR:-.}"
+source scripts/cluster/env_mn5.sh
+
+CONFIG="${GLP_STEER_CONFIG:-configs/configs_lucia/esm8m_500m_4096_d24.yaml}"
+TRAINED="${GLP_TRAINED_RUN:-$GLP_RUNS_ROOT/uniref50_500m_4096_d24}"
+EVAL_DIR="${GLP_EVAL_DIR_STEER:-$GLP_DATA_ROOT/uniref50_100m/swissprot/processed}"
+
+PROPERTY="${GLP_PROPERTY:-gravy}"
+case "$PROPERTY" in
+  gravy)       DEFAULT_CONTRAST="$GLP_RUNS_ROOT/steering_crg/steering_diffmean_hydro_bidir_n40/gravy_contrast.json" ;;
+  charge)      DEFAULT_CONTRAST="$GLP_RUNS_ROOT/steering_crg/steering_diffmean_charge/charge_contrast.json" ;;
+  instability) DEFAULT_CONTRAST="$GLP_RUNS_ROOT/steering_crg/steering_diffmean_instability/instability_contrast.json" ;;
+  *) echo "unknown GLP_PROPERTY '$PROPERTY' (gravy|charge|instability)" >&2; exit 2 ;;
+esac
+CONTRAST="${GLP_CONTRAST:-$DEFAULT_CONTRAST}"
+
+SELECTION="${GLP_SELECTION:-relatedness}"
+ALPHAS="${GLP_ALPHAS:-0,1,5}"
+NSEQ="${GLP_NSEQ:-20}"
+
+# "rounds:sites" pairs -- T is an absolute count of positions, not a fraction.
+DEFAULT_CELLS="4:2 4:4 4:8 8:2 8:4 8:8 16:2 16:4 16:8"
+CELLS="${GLP_CELLS:-$DEFAULT_CELLS}"
+
+if [ "${SMOKE:-0}" = "1" ]; then
+  NSEQ=2; CELLS="4:4"; ALPHAS="0,5"
+  echo "=== SMOKE MODE: $NSEQ starts/direction, cells $CELLS, alphas $ALPHAS"
+fi
+
+echo "=== Huang regime: selection=$SELECTION, property=$PROPERTY, $(echo "$CELLS" | wc -w) cells"
+date
+
+for CELL in $CELLS; do
+  ROUNDS="${CELL%%:*}"
+  SITES="${CELL##*:}"
+  if [ "${SMOKE:-0}" = "1" ]; then TAG="smoke"; else TAG="r${ROUNDS}_t${SITES}_n${NSEQ}"; fi
+  NAME="hre_${SELECTION}_${PROPERTY}_${TAG}"
+  RUN_DIRS="${RUN_DIRS:-} runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_${NAME}"
+  echo
+  echo "=== cell: R=$ROUNDS rounds x T=$SITES sites -> steering_diffmean_hydro_$NAME"
+  python scripts/run_steering.py \
+    --config "$CONFIG" \
+    --experiment B \
+    --exp-name "$NAME" \
+    --alphas "$ALPHAS" \
+    --max-heldout "$NSEQ" \
+    --property "$PROPERTY" \
+    --directions up,down \
+    --mask-selection "$SELECTION" \
+    --n-mutations "$SITES" \
+    --n-rounds "$ROUNDS" \
+    --temperature 1.0 \
+    --t-start 0.7 \
+    --contrast "$CONTRAST" \
+    --eval-dir "$EVAL_DIR" \
+    --ckpt "$TRAINED/checkpoints/glp_final.pt" \
+    --scaler "$TRAINED/checkpoints/rep_statistics.pt" \
+    "$@"
+done
+
+date
+echo
+echo "=== done. Fold these cells (paths as written, not rebuilt):"
+for RUN_DIR in ${RUN_DIRS:-}; do
+  echo "    $RUN_DIR"
+done
+echo "    scripts/cluster/drain_fold_queue.sh \$(echo${RUN_DIRS:-})"
