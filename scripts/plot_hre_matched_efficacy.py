@@ -56,12 +56,22 @@ from glp_plm.eval.steering_properties import is_degenerate_row
 
 STEER_ROOT = Path("runs/uniref50_500m_4096_d24_steering")
 CELLS = [(4, 2), (4, 4), (4, 8), (8, 2), (8, 4), (8, 8), (16, 2), (16, 4), (16, 8)]
+#: `random` must stay first: it is the regression's reference level, so every
+#: coefficient is a rule-minus-random margin. The rest are ordered along the lambda
+#: axis of `--mask-selection composite` (lambda=0 IS relatedness, lambda->inf IS
+#: off_manifold), which is what §39 sweeps.
 RULES = [
     ("random", "uniform random", style.MUTED, "D"),
-    ("relatedness", "relatedness (Huang)", style.ORANGE_MID, "o"),
-    ("off_manifold", "off-manifold (prior)", style.PURPLE_DARK, "s"),
-    ("composite", "composite", style.PURPLE_LIGHT, "^"),
+    ("relatedness", "relatedness ($\\lambda$=0)", style.ORANGE_MID, "o"),
+    ("composite", "composite $\\lambda$=1", style.PURPLE_LIGHT, "^"),
+    ("composite_lam3", "composite $\\lambda$=3", style.PURPLE_MID, "v"),
+    ("composite_lam10", "composite $\\lambda$=10", style.ORANGE_DARK, "<"),
+    ("off_manifold", "off-manifold ($\\lambda\\to\\infty$)", style.PURPLE_DARK, "s"),
 ]
+#: Where each rule sits on that axis, for the lambda-axis figure. inf is drawn at the
+#: right edge as a boundary, never interpolated to.
+RULE_LAMBDA = {"relatedness": 0.0, "composite": 1.0, "composite_lam3": 3.0,
+               "composite_lam10": 10.0, "off_manifold": float("inf")}
 #: Preregistered before the intervals were computed: the same four levels
 #: plot_matched_efficacy.py already uses, so this figure cannot be accused of having
 #: picked the targets where the answer looked best.
@@ -74,7 +84,11 @@ def truthy(v) -> bool:
 
 
 def hre_dir(rule: str, k: int, t: int) -> Path:
-    return STEER_ROOT / f"steering_diffmean_hydro_hre_{rule}_gravy_r{k}_t{t}_n20"
+    """Cell directory for a rule. A `_lamN` suffix on the rule name is a composite
+    lambda cell, whose leaf carries the same tag `submit_huang_regime.sh` derives."""
+    base, _, lam = rule.partition("_lam")
+    suffix = f"_lam{lam}" if lam else ""
+    return STEER_ROOT / f"steering_diffmean_hydro_hre_{base}_gravy_r{k}_t{t}_n20{suffix}"
 
 
 def load_cell(run_dir: Path, metric: str) -> List[dict]:
@@ -143,14 +157,16 @@ def cell_point(d: dict, sample: List[str]) -> Optional[Tuple[float, float]]:
     return statistics.mean(up) - statistics.mean(dn), statistics.mean(y)
 
 
-def frontier_at(points: List[Tuple[float, float]], target: float) -> Optional[float]:
+def frontier_at(points: List[Tuple[float, float, Optional[float]]],
+                target: float) -> Optional[float]:
     """Best fold metric among cells reaching AT LEAST `target` property change."""
-    ok = [y for e, y in points if e >= target]
+    ok = [p[1] for p in points if p[0] >= target]
     return max(ok) if ok else None
 
 
-def regression(per_rule: Dict[str, List[Tuple[float, float]]],
-               rules: List[str]) -> Optional[Dict[str, float]]:
+def regression(per_rule: Dict[str, List[Tuple[float, float, Optional[float]]]],
+               rules: List[str],
+               with_comp: bool = False) -> Optional[Dict[str, float]]:
     """Rule offsets at matched efficacy, from OLS of y on efficacy + rule dummies.
 
     The frontier estimator throws away every cell but the best one and is a MAX, so it
@@ -165,21 +181,95 @@ def regression(per_rule: Dict[str, List[Tuple[float, float]]],
     cells span the same efficacy range for every rule; it would not be if one rule's
     cells sat entirely at one end. Checked by eye on the curves: they overlap over
     roughly 0.1-1.2 dGRAVY.
+
+    `with_comp` adds the cell's mean composition distance as a second covariate, which
+    is what §39's decision rule requires: pLDDT rewards compositionally skewed output
+    (CLAUDE.md finding 3), and ~30% of off-manifold's margin was composition. Cells with
+    no composition mean are dropped from that fit only, so the two fits can differ in n.
     """
     import numpy as np
+    base = 2 if with_comp else 1  # columns before the rule dummies
     xs, ys = [], []
     for ri, rule in enumerate(rules):
-        for e, y in per_rule.get(rule, []):
-            row = [1.0, e] + [1.0 if j == ri else 0.0 for j in range(1, len(rules))]
+        for p in per_rule.get(rule, []):
+            e, y, c = p[0], p[1], (p[2] if len(p) > 2 else None)
+            if with_comp and c is None:
+                continue
+            row = ([1.0, e] + ([float(c)] if with_comp else [])
+                   + [1.0 if j == ri else 0.0 for j in range(1, len(rules))])
             xs.append(row); ys.append(y)
-    if len(xs) < len(rules) + 2:
+    if len(xs) < len(rules) + base + 1:
         return None
     X = np.asarray(xs); Y = np.asarray(ys)
     try:
         beta, *_ = np.linalg.lstsq(X, Y, rcond=None)
     except np.linalg.LinAlgError:
         return None
-    return {rule: float(beta[1 + j]) for j, rule in enumerate(rules[1:], start=1)}
+    return {rule: float(beta[base + j]) for j, rule in enumerate(rules[1:], start=1)}
+
+
+def ci(xs: List[float]) -> Tuple[float, float, float]:
+    """Bootstrap median and 95% percentile interval."""
+    xs = sorted(xs)
+    n = len(xs)
+    return (statistics.median(xs), xs[int(0.025 * n)], xs[int(0.975 * n) - 1])
+
+
+def bootstrap(data: dict, comp: dict, inits: List[str],
+              n_boot: int, seed: int) -> dict:
+    """Coherent bootstrap over the starting proteins -> frontier and regression draws.
+
+    One resample of the init ids is applied to every rule, cell and arm at once, which
+    is what makes a rule-minus-rule difference PAIRED on the proteins. `reg_s`/`reg_cs`
+    keep each resample's offsets whole (a dict per draw) so such a contrast can be
+    differenced within the draw instead of across two marginal intervals.
+
+    Lives here, not in each figure script, because the lambda-axis figure asks the same
+    question as the forest plot and must not re-derive the estimator.
+    """
+    rng = random.Random(seed)
+    samples = [[rng.choice(inits) for _ in inits] for _ in range(n_boot)]
+
+    # boot[arm][rule][target] = list of frontier values; diff[...] = minus random's
+    boot: dict = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+    diff: dict = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+    reg: dict = defaultdict(lambda: defaultdict(list))
+    reg_c: dict = defaultdict(lambda: defaultdict(list))
+    reg_s: dict = defaultdict(list)
+    reg_cs: dict = defaultdict(list)
+    rule_names = [r for r, _, _, _ in RULES]
+    for sample in samples:
+        for arm_name, flag in ARMS.items():
+            per_rule = {}
+            for rule, _, _, _ in RULES:
+                pts = []
+                for (k, t, _a), d in data[rule].items():
+                    if flag not in d:
+                        continue
+                    p = cell_point(d[flag], sample)
+                    if p:
+                        pts.append((p[0], p[1], comp.get((rule, (k, t), flag))))
+                per_rule[rule] = pts
+            co = regression(per_rule, rule_names)
+            co_c = regression(per_rule, rule_names, with_comp=True)
+            if co_c:
+                reg_cs[arm_name].append(co_c)
+                for rule, v in co_c.items():
+                    reg_c[arm_name][rule].append(v)
+            if co:
+                reg_s[arm_name].append(co)
+                for rule, v in co.items():
+                    reg[arm_name][rule].append(v)
+            for target in TARGETS:
+                base = frontier_at(per_rule["random"], target)
+                for rule, _, _, _ in RULES:
+                    v = frontier_at(per_rule[rule], target)
+                    if v is not None:
+                        boot[arm_name][rule][target].append(v)
+                        if base is not None and rule != "random":
+                            diff[arm_name][rule][target].append(v - base)
+    return {"boot": boot, "diff": diff, "reg": reg, "reg_c": reg_c,
+            "reg_s": reg_s, "reg_cs": reg_cs}
 
 
 def main() -> None:
@@ -219,40 +309,9 @@ def main() -> None:
         for d in dropped:
             print(f"   {d[0]:>13} {d[1]:>7} {d[2]:>9}  comp={d[3]:.1f}pp")
 
-    rng = random.Random(args.seed)
-    # One resample of the inits is reused across every rule, cell and arm, which is what
-    # makes rule-minus-random a PAIRED difference on the starting proteins.
-    samples = [[rng.choice(inits) for _ in inits] for _ in range(args.n_boot)]
-
-    # boot[arm][rule][target] = list of frontier values; diff[...] = minus random's
-    boot: dict = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
-    diff: dict = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
-    reg: dict = defaultdict(lambda: defaultdict(list))
-    rule_names = [r for r, _, _, _ in RULES]
-    for sample in samples:
-        for arm_name, flag in ARMS.items():
-            per_rule = {}
-            for rule, _, _, _ in RULES:
-                pts = [p for ca, d in data[rule].items()
-                       if flag in d and (p := cell_point(d[flag], sample))]
-                per_rule[rule] = pts
-            co = regression(per_rule, rule_names)
-            if co:
-                for rule, v in co.items():
-                    reg[arm_name][rule].append(v)
-            for target in TARGETS:
-                base = frontier_at(per_rule["random"], target)
-                for rule, _, _, _ in RULES:
-                    v = frontier_at(per_rule[rule], target)
-                    if v is not None:
-                        boot[arm_name][rule][target].append(v)
-                        if base is not None and rule != "random":
-                            diff[arm_name][rule][target].append(v - base)
-
-    def ci(xs: List[float]) -> Tuple[float, float, float]:
-        xs = sorted(xs)
-        n = len(xs)
-        return (statistics.median(xs), xs[int(0.025 * n)], xs[int(0.975 * n) - 1])
+    b = bootstrap(data, comp, inits, args.n_boot, args.seed)
+    boot, diff = b["boot"], b["diff"]
+    reg, reg_c, reg_s, reg_cs = b["reg"], b["reg_c"], b["reg_s"], b["reg_cs"]
 
     for arm_name in ARMS:
         print(f"\n===== {arm_name} arm =====")
@@ -275,13 +334,43 @@ def main() -> None:
                 print(f"{target:>7.2f} {label:>20} {reach:6.0f}% {med:8.2f} {tail}")
         print(f"\n  regression (all cells, random = reference): "
               f"{ylab} offset at matched efficacy")
+        print(f"  {'rule':>28} {'raw':>8} {'95% CI':>18}   "
+              f"{'+comp':>8} {'95% CI':>18}")
         for rule, label, _, _ in RULES[1:]:
             vals = reg[arm_name][rule]
             if not vals:
                 continue
             dm, lo, hi = ci(vals)
             sig = "*" if (lo > 0 or hi < 0) else ""
-            print(f"  {label:>20} {dm:+8.2f} {f'[{lo:+.2f}, {hi:+.2f}]':>18} {sig:>3}")
+            tail = ""
+            if reg_c[arm_name][rule]:
+                cm, clo, chi = ci(reg_c[arm_name][rule])
+                csig = "*" if (clo > 0 or chi < 0) else ""
+                tail = (f"   {cm:+8.2f} {f'[{clo:+.2f}, {chi:+.2f}]':>18} {csig:>3}")
+            print(f"  {label:>28} {dm:+8.2f} {f'[{lo:+.2f}, {hi:+.2f}]':>18} {sig:>3}"
+                  f"{tail}")
+
+        # §39's decision rule is against PURE OFF-MANIFOLD, not random, with the
+        # bootstrap CI on the paired difference excluding zero after composition
+        # enters as a covariate, AND the sign replicating in the naive arm. Each
+        # resample's offsets are differenced within that resample, so the init-to-init
+        # variance cancels instead of being counted twice.
+        print(f"\n  §39 contrast: rule minus pure off-manifold "
+              f"(paired per resample; '+comp' is the preregistered test)")
+        for rule, label, _, _ in RULES[1:]:
+            if rule == "off_manifold":
+                continue
+            cols = []
+            for tag, per_sample in (("raw", reg_s[arm_name]), ("+comp", reg_cs[arm_name])):
+                d = [s[rule] - s["off_manifold"] for s in per_sample
+                     if rule in s and "off_manifold" in s]
+                if not d:
+                    cols.append(f"{tag:>6} {'n/a':>8}")
+                    continue
+                dm, lo, hi = ci(d)
+                sig = "*" if (lo > 0 or hi < 0) else ""
+                cols.append(f"{tag:>6} {dm:+8.2f} {f'[{lo:+.2f}, {hi:+.2f}]':>18} {sig:>3}")
+            print(f"  {label:>28}  " + "   ".join(cols))
 
     # ---- figure: one row per target, rules as points with CI bars, random at zero
     style.apply_style()

@@ -3417,3 +3417,47 @@ stays null is NOT a foldability result and must not be written as one.
 where pTM discriminates (junk is poly-acidic and reads as disordered) instead of being
 blind as it is on hydrophobicity. That is where a foldability claim can actually be
 falsified, and it costs the same as these two λ.
+
+### 39.1 RESULT — the gap is filled and empty: composite is discarded (2026-10-22)
+
+All 18 cells generated and folded the same day (`chain_logs/sweep_lambda_20261022_122011.log`).
+Analysis: `scripts/plot_hre_matched_efficacy.py` (now λ-aware) and the λ-axis figure
+`scripts/plot_lambda_sweep.py` → `docs/figures/lambda_sweep_plddt.png`.
+
+pLDDT offset vs uniform random at matched efficacy, **corrected** arm, regression over all
+cells, with composition distance as a covariate (the preregistered estimator):
+
+| λ | rule | vs random | 95% CI | vs **off-manifold** | 95% CI |
+|---|---|---|---|---|---|
+| 0 | relatedness | −0.44 | [−2.40, +1.42] | −2.31 | [−4.28, −0.52] * |
+| 1 | composite | +0.42 | [−1.64, +2.77] | −1.39 | [−3.29, +0.72] |
+| 3 | composite | +0.53 | [−1.39, +2.65] | −1.30 | [−2.87, +0.31] |
+| 10 | composite | +0.74 | [−0.81, +2.76] | −1.05 | [−2.19, +0.01] |
+| ∞ | off-manifold | **+1.78** | [+0.18, +3.89] * | — | — |
+
+**Verdict: composite is discarded.** The decision rule required a λ beating **pure
+off-manifold** with the paired CI excluding zero after the composition covariate, sign
+replicating in naive. Every composite λ's point estimate against off-manifold is
+**negative**, and no interval excludes zero on the winning side. The one starred cell goes
+the wrong way (naive λ=10, −1.26 [−2.57, −0.04]). **No third λ is tried** — that was fixed
+in advance.
+
+So the λ axis has no interior maximum. It is monotone increasing across all five points,
+exactly as the three-point version predicted, and the optimum stays at the boundary: the
+density axis alone. Any weight on the property axis imports relatedness's measured harm —
+which is still the only rule sitting below random, in both arms.
+
+Two checks worth keeping:
+- **The pipeline reproduces §39's frozen table exactly** on the new code path: raw
+  corrected offsets −0.18 / +0.67 / +2.36 for λ=0/1/∞, against the preregistered
+  −0.18 / +0.67 / +2.35. The λ arms were added without moving the existing ones.
+- **pTM is null everywhere**, as stated in advance — every rule within ±0.01 of random at
+  both arms, off-manifold +0.01 [−0.00, +0.03]. The whole selection effect remains
+  pLDDT-only, so none of this is a foldability result (§13 finding 3).
+
+Composition was ~25% of the margin, not the whole of it: off-manifold's +2.36 raw becomes
++1.78 adjusted, and the adjustment moves every rule by about the same amount, so it does
+not reorder them.
+
+The deferred experiment in §39 is now the obvious next one: off-manifold on **charge**,
+where pTM discriminates instead of being blind.
