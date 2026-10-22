@@ -3364,3 +3364,56 @@ so §38.3 and §38.4 are one property; the efficacy comparisons are n=20 and nee
 more starts or a bootstrap over them; and `matched_efficacy --schedule relatedness` stays
 near-empty until someone decides whether its large-budget cells are worth folding, which
 on this evidence they are not.
+
+## §39 PREREGISTRATION — composite lambda sweep, λ ∈ {3, 10} (2026-10-22, written before the runs)
+
+**Status when this was written:** nothing has run. The numbers below are frozen so the
+verdict cannot be moved afterwards.
+
+**The question.** `--mask-selection composite` scores sites by
+`rank_property + λ·rank_density`, so λ=0 IS relatedness and λ→∞ IS off_manifold
+(`run_steering.py:783`). Three points of that axis are measured, against uniform random
+at matched efficacy (regression over all cells, corrected arm, §38 data + the same-T
+random control folded 2026-10-22):
+
+| λ | rule | pLDDT vs random | 95% CI |
+|---|---|---|---|
+| 0 | relatedness | −0.18 | [−1.99, +1.62] |
+| 1 | composite (default) | +0.67 | [−1.39, +3.07] |
+| ∞ | off-manifold | **+2.35** | [+0.73, +4.34] |
+
+Monotone increasing, so the best measured point is the boundary. Two things argue the
+optimum really is at λ=∞ rather than inside: relatedness sits BELOW random, i.e. the
+property axis is actively worse than chance for foldability, so any λ retaining property
+weight imports a measured harm; and the rules that weight it most are the ones whose top
+cell breaks composition (relatedness 58.5pp, composite 54.4pp, against off-manifold's
+clean 45.0pp at a 48.5pp cut). But the gap between λ=1 and λ=∞ is large and **unmeasured**,
+and three points cannot exclude an interior maximum in it. That gap is what this tests.
+
+**Design.** λ ∈ {3, 10} — two points bracketing the gap, not a sweep. Everything else
+identical to the §38 cells: the same 9 (R,T) cells, same contrast, same 20 held-out
+starts, alphas 0/1/5, both arms, t_start 0.7, with-replacement masking.
+
+**Decision rule, fixed now.** Composite is retained only if, at some tested λ, it beats
+**pure off-manifold** (not random) at matched efficacy, with the bootstrap CI on the
+paired difference excluding zero **after composition distance enters as a covariate**,
+AND the sign replicates in the naive arm. Anything else — including "better than random
+but not than off-manifold", or significant before the composition control but not after —
+discards the composite rule. **No third λ is tried under any outcome.** Testing λ=3,
+seeing a null, and then trying λ=5 is what turns a null into a false positive, and this
+project has already discarded 3A and 3B under preregistered rules rather than do that.
+
+**Known weakness of the primary metric, stated in advance.** The whole selection effect
+is pLDDT-only: pTM is null for all three rules in both arms (off-manifold +0.01
+[−0.01, +0.03]), and on GRAVY pLDDT is the gamed metric (finding 3). Controlling for
+composition already cuts off-manifold's margin from +2.35 to **+1.66 [+0.06, +3.62]**,
+i.e. ~30% of it was composition and what remains barely clears zero at n=20. So this
+sweep optimises a small, fragile, single-metric effect. It is run because the λ gap is a
+clean unmeasured question, not because a win here would settle foldability. pTM is
+reported as a secondary outcome and is expected null; a λ that wins on pLDDT while pTM
+stays null is NOT a foldability result and must not be written as one.
+
+**The better experiment, deferred not forgotten.** Testing off-manifold on **charge**,
+where pTM discriminates (junk is poly-acidic and reads as disordered) instead of being
+blind as it is on hydrophobicity. That is where a foldability claim can actually be
+falsified, and it costs the same as these two λ.
