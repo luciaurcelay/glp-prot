@@ -1,0 +1,339 @@
+#!/usr/bin/env python
+"""Which site-selection rule folds best at the SAME property change, with intervals.
+
+`plot_huang_regime.py` draws the four rules as curves over the 9-cell budget grid and
+leaves the matched-efficacy reading to the eye. That reading is a comparison ACROSS
+cells -- rule A at R8xT4 against rule B at R4xT8 -- so it has no paired test in it, and
+eyeballing it already produced one wrong headline in this project: off-manifold's margin
+looked like +4 to +7 pLDDT when measured against relatedness and composite, and is ~+1
+against uniform random, because those two sit BELOW random rather than off-manifold
+sitting far above it.
+
+What this script adds is the interval. For each (rule, arm) it builds the Pareto frontier
+over the grid -- the best clean-row foldability reachable at or above a given property
+change -- and evaluates it at four preregistered targets. Uncertainty comes from a
+bootstrap over the held-out starting proteins, resampled COHERENTLY: one resample of the
+init ids is applied to every rule, every cell and both arms at once, so a rule-minus-random
+difference is paired on the proteins and the protein-to-protein variance cancels out of it
+instead of being counted twice.
+
+Three things the frontier does that the reader must know:
+  - It is a MAX over ~18 noisy cell means, so every absolute level is biased UPWARD.
+    Differences between rules are the defensible output; absolute pLDDT is not.
+  - A target above a rule's reach yields nothing, and the row says so rather than
+    silently comparing a shorter frontier.
+  - Cells whose composition distance clears the gate's cut still enter. pLDDT rewards
+    compositionally skewed output, so the highest-efficacy cells can score HIGH while
+    being junk (CLAUDE.md finding 3). `--max-comp` drops them and the figure reports
+    both, because dropping them is a selection on an outcome.
+
+Efficacy is per-arm steering-attributable (each row differenced against its own arm's
+alpha=0 on the same init, CLAUDE.md finding 1), never a raw corrected-minus-naive gap.
+Degenerate rows are excluded by the shared gate, never a local copy.
+
+Usage:
+    python scripts/plot_hre_matched_efficacy.py
+    python scripts/plot_hre_matched_efficacy.py --metric ptm --out docs/figures/x.png
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import random
+import statistics
+from collections import defaultdict
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+import _bootstrap  # noqa: F401
+
+from glp_plm.experiments import style
+from glp_plm.eval.steering_properties import is_degenerate_row
+
+STEER_ROOT = Path("runs/uniref50_500m_4096_d24_steering")
+CELLS = [(4, 2), (4, 4), (4, 8), (8, 2), (8, 4), (8, 8), (16, 2), (16, 4), (16, 8)]
+RULES = [
+    ("random", "uniform random", style.MUTED, "D"),
+    ("relatedness", "relatedness (Huang)", style.ORANGE_MID, "o"),
+    ("off_manifold", "off-manifold (prior)", style.PURPLE_DARK, "s"),
+    ("composite", "composite", style.PURPLE_LIGHT, "^"),
+]
+#: Preregistered before the intervals were computed: the same four levels
+#: plot_matched_efficacy.py already uses, so this figure cannot be accused of having
+#: picked the targets where the answer looked best.
+TARGETS = [0.25, 0.50, 0.75, 1.00]
+ARMS = {"naive": False, "corrected": True}
+
+
+def truthy(v) -> bool:
+    return str(v).strip().lower() in ("1", "true", "yes")
+
+
+def hre_dir(rule: str, k: int, t: int) -> Path:
+    return STEER_ROOT / f"steering_diffmean_hydro_hre_{rule}_gravy_r{k}_t{t}_n20"
+
+
+def load_cell(run_dir: Path, metric: str) -> List[dict]:
+    """Generation rows joined to the fold sidecar, with `_y` the chosen fold metric."""
+    gen = run_dir / "expB_diffmean_gravy.csv"
+    if not gen.exists():
+        return []
+    rows = list(csv.DictReader(gen.open()))
+    fold = run_dir / "fold_confidence.csv"
+    conf: Dict[str, dict] = {}
+    if fold.exists():
+        conf = {r["sample_id"]: r for r in csv.DictReader(fold.open())}
+    for r in rows:
+        c = conf.get(r["sample_id"], {})
+        r["_y"] = c.get(metric, "")
+    return rows
+
+
+def load(metric: str, alphas: Tuple[float, ...]
+         ) -> Tuple[dict, dict, set]:
+    """{rule: {cell: {arm: {init: {up, down, y}}}}}, mean composition, and the init ids."""
+    data: dict = defaultdict(lambda: defaultdict(lambda: defaultdict(dict)))
+    comp: Dict[Tuple[str, Tuple[int, int], bool], List[float]] = defaultdict(list)
+    inits: set = set()
+    for rule, _, _, _ in RULES:
+        for (k, t) in CELLS:
+            rows = load_cell(hre_dir(rule, k, t), metric)
+            if not rows:
+                continue
+            base = {(r["init_sequence_id"], r["direction"], truthy(r["corrected"])):
+                    float(r["delta_gravy"])
+                    for r in rows if float(r["alpha"]) == 0.0}
+            for r in rows:
+                a = float(r["alpha"])
+                if a not in alphas:
+                    continue
+                arm = truthy(r["corrected"])
+                key = (r["init_sequence_id"], r["direction"], arm)
+                if key not in base:
+                    continue
+                i = r["init_sequence_id"]
+                inits.add(i)
+                slot = data[rule][(k, t, a)][arm].setdefault(
+                    i, {"up": [], "down": [], "y": []})
+                slot[r["direction"]].append(float(r["delta_gravy"]) - base[key])
+                # The gate applies to the FOLD metric only. Efficacy is a property
+                # measurement and is defined on every row; dropping degenerate rows
+                # from it would make the x-axis a function of the gate too, and the
+                # gate's rejection rate differs by rule.
+                if r["_y"] and not is_degenerate_row(r):
+                    slot["y"].append(float(r["_y"]))
+                if r.get("composition_distance") and not is_degenerate_row(r):
+                    comp[(rule, (k, t), arm)].append(float(r["composition_distance"]))
+    return (data, {k: statistics.mean(v) for k, v in comp.items() if v}, inits)
+
+
+def cell_point(d: dict, sample: List[str]) -> Optional[Tuple[float, float]]:
+    """(efficacy, fold metric) for one cell+arm over a bootstrap sample of inits."""
+    up, dn, y = [], [], []
+    for i in sample:
+        s = d.get(i)
+        if s:
+            up += s["up"]; dn += s["down"]; y += s["y"]
+    if not up or not dn or not y:
+        return None
+    return statistics.mean(up) - statistics.mean(dn), statistics.mean(y)
+
+
+def frontier_at(points: List[Tuple[float, float]], target: float) -> Optional[float]:
+    """Best fold metric among cells reaching AT LEAST `target` property change."""
+    ok = [y for e, y in points if e >= target]
+    return max(ok) if ok else None
+
+
+def regression(per_rule: Dict[str, List[Tuple[float, float]]],
+               rules: List[str]) -> Optional[Dict[str, float]]:
+    """Rule offsets at matched efficacy, from OLS of y on efficacy + rule dummies.
+
+    The frontier estimator throws away every cell but the best one and is a MAX, so it
+    is both low-power and biased toward whichever rule owns the most extreme cell --
+    which on this grid is the compositionally-broken one, where pLDDT is inflated
+    (CLAUDE.md finding 3). This uses all ~18 cells per rule and asks the matched-efficacy
+    question directly: holding the property change fixed, how much does the rule shift
+    foldability? `random` is the reference level, so each coefficient IS the
+    rule-minus-random margin.
+
+    The common-slope assumption is the price. It is defensible here only because the
+    cells span the same efficacy range for every rule; it would not be if one rule's
+    cells sat entirely at one end. Checked by eye on the curves: they overlap over
+    roughly 0.1-1.2 dGRAVY.
+    """
+    import numpy as np
+    xs, ys = [], []
+    for ri, rule in enumerate(rules):
+        for e, y in per_rule.get(rule, []):
+            row = [1.0, e] + [1.0 if j == ri else 0.0 for j in range(1, len(rules))]
+            xs.append(row); ys.append(y)
+    if len(xs) < len(rules) + 2:
+        return None
+    X = np.asarray(xs); Y = np.asarray(ys)
+    try:
+        beta, *_ = np.linalg.lstsq(X, Y, rcond=None)
+    except np.linalg.LinAlgError:
+        return None
+    return {rule: float(beta[1 + j]) for j, rule in enumerate(rules[1:], start=1)}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--metric", default="plddt", choices=["plddt", "ptm"])
+    ap.add_argument("--alphas", default="1,5")
+    ap.add_argument("--n-boot", type=int, default=1000)
+    ap.add_argument("--max-comp", type=float, default=None,
+                    help="drop cells whose mean composition distance exceeds this "
+                         "(pp). Dropping is a selection on an outcome, so the default "
+                         "keeps everything and the caption must say which was used.")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--out", default=None)
+    args = ap.parse_args()
+
+    alphas = tuple(float(a) for a in args.alphas.split(","))
+    data, comp, inits = load(args.metric, alphas)
+    inits = sorted(inits)
+    if not inits:
+        raise SystemExit("no rows loaded")
+
+    dropped = []
+    if args.max_comp is not None:
+        for rule, _, _, _ in RULES:
+            for (k, t, a) in list(data[rule]):
+                for arm in (False, True):
+                    c = comp.get((rule, (k, t), arm))
+                    if c is not None and c > args.max_comp:
+                        data[rule][(k, t, a)].pop(arm, None)
+                        dropped.append((rule, f"R{k}xT{t}", "corrected" if arm else "naive", c))
+
+    ylab = {"plddt": "pLDDT", "ptm": "pTM"}[args.metric]
+    print(f"{len(inits)} starting proteins; alphas {alphas}; metric {ylab}; "
+          f"{args.n_boot} bootstrap resamples")
+    if dropped:
+        print(f"dropped {len(dropped)} (rule, cell, arm) over --max-comp={args.max_comp}:")
+        for d in dropped:
+            print(f"   {d[0]:>13} {d[1]:>7} {d[2]:>9}  comp={d[3]:.1f}pp")
+
+    rng = random.Random(args.seed)
+    # One resample of the inits is reused across every rule, cell and arm, which is what
+    # makes rule-minus-random a PAIRED difference on the starting proteins.
+    samples = [[rng.choice(inits) for _ in inits] for _ in range(args.n_boot)]
+
+    # boot[arm][rule][target] = list of frontier values; diff[...] = minus random's
+    boot: dict = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+    diff: dict = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+    reg: dict = defaultdict(lambda: defaultdict(list))
+    rule_names = [r for r, _, _, _ in RULES]
+    for sample in samples:
+        for arm_name, flag in ARMS.items():
+            per_rule = {}
+            for rule, _, _, _ in RULES:
+                pts = [p for ca, d in data[rule].items()
+                       if flag in d and (p := cell_point(d[flag], sample))]
+                per_rule[rule] = pts
+            co = regression(per_rule, rule_names)
+            if co:
+                for rule, v in co.items():
+                    reg[arm_name][rule].append(v)
+            for target in TARGETS:
+                base = frontier_at(per_rule["random"], target)
+                for rule, _, _, _ in RULES:
+                    v = frontier_at(per_rule[rule], target)
+                    if v is not None:
+                        boot[arm_name][rule][target].append(v)
+                        if base is not None and rule != "random":
+                            diff[arm_name][rule][target].append(v - base)
+
+    def ci(xs: List[float]) -> Tuple[float, float, float]:
+        xs = sorted(xs)
+        n = len(xs)
+        return (statistics.median(xs), xs[int(0.025 * n)], xs[int(0.975 * n) - 1])
+
+    for arm_name in ARMS:
+        print(f"\n===== {arm_name} arm =====")
+        print(f"{'target':>7} {'rule':>20} {'reach%':>7} {ylab:>8} "
+              f"{'vs random':>10} {'95% CI':>18} {'':>6}")
+        for target in TARGETS:
+            for rule, label, _, _ in RULES:
+                vals = boot[arm_name][rule][target]
+                reach = 100.0 * len(vals) / args.n_boot
+                if not vals:
+                    print(f"{target:>7.2f} {label:>20} {reach:6.0f}% "
+                          f"{'out of reach':>8}")
+                    continue
+                med, lo, hi = ci(vals)
+                tail = ""
+                if rule != "random" and diff[arm_name][rule][target]:
+                    dm, dlo, dhi = ci(diff[arm_name][rule][target])
+                    sig = "*" if (dlo > 0 or dhi < 0) else ""
+                    tail = (f"{dm:+10.2f} {f'[{dlo:+.2f}, {dhi:+.2f}]':>18} {sig:>6}")
+                print(f"{target:>7.2f} {label:>20} {reach:6.0f}% {med:8.2f} {tail}")
+        print(f"\n  regression (all cells, random = reference): "
+              f"{ylab} offset at matched efficacy")
+        for rule, label, _, _ in RULES[1:]:
+            vals = reg[arm_name][rule]
+            if not vals:
+                continue
+            dm, lo, hi = ci(vals)
+            sig = "*" if (lo > 0 or hi < 0) else ""
+            print(f"  {label:>20} {dm:+8.2f} {f'[{lo:+.2f}, {hi:+.2f}]':>18} {sig:>3}")
+
+    # ---- figure: one row per target, rules as points with CI bars, random at zero
+    style.apply_style()
+    plt.rcParams.update({"font.size": 7.5})
+    arms_order = ["naive", "corrected"]
+    fig, axes = plt.subplots(1, 2, figsize=(6.4, 2.2), facecolor=style.SURFACE,
+                             sharey=True, sharex=True)
+    rules_plot = [r for r in RULES if r[0] != "random"]
+    # The REGRESSION offset is what the figure plots, not the per-target frontier. The
+    # frontier is a max over ~18 noisy cell means: it has little power at n=20 inits and
+    # it is drawn to whichever rule owns the most extreme cell, which on this grid is the
+    # compositionally-broken one where pLDDT is inflated. The regression uses every cell,
+    # survives dropping those cells, and is the only estimator here whose interval
+    # excludes zero. The per-target frontier stays in the printed table as a diagnostic.
+    for ax, arm_name in zip(axes, arms_order):
+        ax.set_facecolor(style.SURFACE)
+        for sp in ("top", "right"):
+            ax.spines[sp].set_visible(False)
+        for sp in ("left", "bottom"):
+            ax.spines[sp].set_color(style.GRID)
+        ax.axvline(0.0, color=style.BASELINE, lw=1.0, ls="--", zorder=1)
+        yticks, ylabels = [], []
+        for ri, (rule, label, col, marker) in enumerate(rules_plot):
+            vals = reg[arm_name][rule]
+            if not vals:
+                continue
+            dm, lo, hi = ci(vals)
+            ax.plot([lo, hi], [ri, ri], color=col, lw=2.0, solid_capstyle="round",
+                    zorder=3, alpha=0.9)
+            ax.scatter([dm], [ri], s=40, color=col, marker=marker, zorder=4,
+                       edgecolors=style.SURFACE, linewidths=0.9)
+            # The value beside the point, so the figure does not need its table.
+            ax.annotate(f"{dm:+.2f}", (dm, ri), textcoords="offset points",
+                        xytext=(0, 7), ha="center", color=col, fontsize=6.5,
+                        fontweight="bold")
+            yticks.append(ri); ylabels.append(label)
+        ax.set_yticks(yticks); ax.set_yticklabels(ylabels)
+        ax.tick_params(colors=style.MUTED, labelsize=7)
+        ax.set_title(arm_name, color=style.SECONDARY, fontsize=8)
+    axes[0].invert_yaxis()
+    axes[0].margins(y=0.35)
+    # No legend: the y-tick labels already name every row, so a legend would repeat
+    # them and (at this figure size) land on the intervals it is explaining.
+    fig.supxlabel(f"{ylab} vs uniform random at matched efficacy"
+                  "   ($\\leftarrow$ worse $\\cdot$ better $\\rightarrow$)",
+                  color=style.SECONDARY, fontsize=7.5)
+    out = Path(args.out or f"docs/figures/hre_matched_efficacy_{args.metric}.png")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.tight_layout()
+    fig.savefig(out, dpi=200, facecolor=style.SURFACE)
+    print(f"\nwrote {out}")
+
+
+if __name__ == "__main__":
+    main()
