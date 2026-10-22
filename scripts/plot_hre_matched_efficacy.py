@@ -92,11 +92,24 @@ def hre_dir(rule: str, k: int, t: int) -> Path:
 
 
 def load_cell(run_dir: Path, metric: str) -> List[dict]:
-    """Generation rows joined to the fold sidecar, with `_y` the chosen fold metric."""
+    """Generation rows joined to the fold sidecar, with `_y` the chosen outcome.
+
+    `metric="coverage"` reads the generation row's own `sites_coverage` (the fraction of
+    DISTINCT residues the loop ended up editing) instead of a fold column, so the same
+    matched-efficacy machinery answers "how many residues did it have to touch" as well
+    as "how well did it fold". That is a legitimate outcome at FIXED (R, T): the budget
+    is held constant and coverage is what the rule spends it on. It is only when cells
+    are MATCHED on coverage that it becomes a post-treatment matching variable, which is
+    the mistake `plot_huang_regime`'s docstring refuses.
+    """
     gen = run_dir / "expB_diffmean_gravy.csv"
     if not gen.exists():
         return []
     rows = list(csv.DictReader(gen.open()))
+    if metric == "coverage":
+        for r in rows:
+            r["_y"] = r.get("sites_coverage", "")
+        return rows
     fold = run_dir / "fold_confidence.csv"
     conf: Dict[str, dict] = {}
     if fold.exists():
@@ -274,7 +287,8 @@ def bootstrap(data: dict, comp: dict, inits: List[str],
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--metric", default="plddt", choices=["plddt", "ptm"])
+    ap.add_argument("--metric", default="plddt",
+                    choices=["plddt", "ptm", "coverage"])
     ap.add_argument("--alphas", default="1,5")
     ap.add_argument("--n-boot", type=int, default=1000)
     ap.add_argument("--max-comp", type=float, default=None,
@@ -301,7 +315,8 @@ def main() -> None:
                         data[rule][(k, t, a)].pop(arm, None)
                         dropped.append((rule, f"R{k}xT{t}", "corrected" if arm else "naive", c))
 
-    ylab = {"plddt": "pLDDT", "ptm": "pTM"}[args.metric]
+    ylab = {"plddt": "pLDDT", "ptm": "pTM",
+            "coverage": "site coverage"}[args.metric]
     print(f"{len(inits)} starting proteins; alphas {alphas}; metric {ylab}; "
           f"{args.n_boot} bootstrap resamples")
     if dropped:
