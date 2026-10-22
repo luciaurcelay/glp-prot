@@ -15,7 +15,14 @@ arm's alpha=0 run, per CLAUDE.md finding 1 -- never the raw corrected-vs-naive g
 clean-row pLDDT, and degenerate rows are excluded by the shared gate, never by a local
 copy of it.
 
-`--arms both` (the default) draws one panel per arm, naive beside corrected. Both panels
+`--arms both` (the default) draws one panel per arm, naive beside corrected, on SHARED x
+and y, with the other arm's curves ghosted in grey behind each so the arm displacement
+stays inside one frame. `--overlay` restores the pre-2026-10-22 single axis where dash
+carried the arm; it is kept because it is what the committed captions describe, but at
+four rules x two arms it is eight braided curves and was unreadable. `--line frontier`
+joins only each rule's non-dominated cells (and only those at or under the composition
+cut) instead of walking all nine in efficacy order; every cell stays a marker in both
+modes, so the modes differ in what the LINE claims, never in what is shown. Both panels
 are differenced within their own arm, so the naive panel is a selection-rule comparison
 with the corrector switched off -- it is NOT the alpha=0 drift of SS14.5, and the two
 panels must never be read as a corrected-minus-naive gap (CLAUDE.md finding 1). What the
@@ -48,6 +55,7 @@ known failure mode, not a result.
 
 Usage:
     python scripts/plot_huang_regime.py
+    python scripts/plot_huang_regime.py --line frontier --out docs/figures/huang_regime_frontier.png
     python scripts/plot_huang_regime.py --arms corrected --out docs/figures/huang_regime.png
 """
 from __future__ import annotations
@@ -189,11 +197,50 @@ def matched_random(rnd: Dict[str, Dict[str, float]], eff: float
     return min(rnd.items(), key=lambda kv: abs(kv[1]["eff"] - eff))
 
 
-def curve(ax, pts, col, marker, ls, cut, annotate: bool, lw: float = 1.6) -> None:
-    """One (rule, arm) trajectory across the cells, ordered by efficacy."""
+def pareto(pts):
+    """The non-dominated cells: best pLDDT at or above each efficacy, left to right.
+
+    Same estimator the control's `frontier` already uses, applied to a rule's own cells.
+    Joining 9 cells of a 2-D (R, T) grid in efficacy order draws a path that crosses
+    itself -- the module docstring says so about the random grid and then drew the rules
+    that way anyway. The frontier is monotone by construction, so the lines cannot braid.
+    It is a MAX over noisy cells and therefore biased upward, which is why the dominated
+    cells stay on the figure as markers rather than being dropped.
+    """
+    out, best = [], float("-inf")
+    for key, s in sorted(pts, key=lambda kv: -kv[1]["eff"]):
+        if s["plddt"] > best:
+            best = s["plddt"]
+            out.append((key, s))
+    return list(reversed(out))
+
+
+def curve(ax, pts, col, marker, ls, cut, annotate: bool, lw: float = 1.6,
+          line: str = "path", ghost: bool = False) -> None:
+    """One (rule, arm) trajectory across the cells, ordered by efficacy.
+
+    `line="frontier"` joins only the non-dominated cells (see `pareto`); every cell is
+    still drawn as a marker either way, so the two modes differ in what the LINE claims,
+    never in which data is shown. `ghost` is the non-focus arm in a split panel: the
+    displacement between arms, with no marker or label of its own to compete for the eye.
+    """
     xs = [s["eff"] for _, s in pts]
     ys = [s["plddt"] for _, s in pts]
-    ax.plot(xs, ys, color=col, lw=lw, ls=ls, zorder=3, alpha=0.85)
+    if ghost:
+        # Grey, not the rule's hue: the ghost is there for the DISPLACEMENT between
+        # arms, and four more coloured lines would be read as four more rules.
+        ax.plot(xs, ys, color=style.BASELINE, lw=0.9, ls=ls, zorder=2, alpha=0.75)
+        return
+    # In frontier mode the line is a reachability claim ("the best foldability this rule
+    # gets at or above that property change"), so cells over the composition cut are
+    # kept out of it: pLDDT rewards compositionally skewed output, and letting one
+    # anchor the line draws a long flat segment asserting a rule holds up where in fact
+    # it broke composition. They stay on the figure as hollow markers. The path mode
+    # makes no such claim and walks every cell.
+    lp = pareto([p for p in pts if p[1]["comp"] <= cut]) or pts \
+        if line == "frontier" else pts
+    ax.plot([s["eff"] for _, s in lp], [s["plddt"] for _, s in lp],
+            color=col, lw=lw, ls=ls, zorder=3, alpha=0.85)
     # A cell over the composition cut is drawn hollow. Without it the right-hand
     # upturn reads as a rule recovering its foldability, when it is the known
     # failure mode: pLDDT rewards compositionally skewed output, so the cells that
@@ -212,25 +259,65 @@ def curve(ax, pts, col, marker, ls, cut, annotate: bool, lw: float = 1.6) -> Non
         if key == PUBLISHED and annotate:
             ax.scatter([s["eff"]], [s["plddt"]], s=95, facecolors="none",
                        edgecolors=col, linewidths=1.4, zorder=5)
-            # Above-right for the upper curve, below-LEFT for the lower one: the
-            # lower curve descends to the right, so a below-right label lands on
-            # its own next cell (it did, on the corrected panel).
-            xy = (7, 9) if s["plddt"] > 64 else (-34, -14)
-            ax.annotate(f"R{key[0]}$\\times$T{key[1]}", (s["eff"], s["plddt"]),
-                        textcoords="offset points", xytext=xy,
-                        color=col, fontsize=6.5, fontweight="bold")
 
 
-def draw(ax, data, rnd, arms, cut, nat) -> None:
-    """All (rule, arm) curves on ONE axis: hue is the rule, dash is the arm.
+def place_labels(ax, labels, obstacles) -> None:
+    """Annotate points with leader lines, each label put where it collides least.
 
-    Two panels could not answer the question they were drawn for. The arms differ in
-    BOTH coordinates -- the correction buys efficacy (SS38.4), so its curve runs further
-    right as well as up -- and that displacement is what "what does the corrector cost
-    here" means. Across two panels it is a comparison between two separately-scaled eyes;
-    overlaid it is the gap between two lines of the same colour. The control is a line
-    for the same reason: as a scatter of crosses it read as a background texture rather
-    than as the thing the rules have to beat.
+    The published cell is ringed once per rule, so four labels land in one cluster and
+    the hand-tuned "above-right if pLDDT > 64" rule put two of them on top of curves
+    (it did, on the overlaid figure). Candidate offsets are scored in DISPLAY space
+    against every plotted point and every label already placed, and the best is kept --
+    deterministic, and it stays correct when the cells move.
+    """
+    # Half the label's width in display points, used both to centre the collision
+    # estimate and to keep the box inside the panel. Approximate on purpose: measuring
+    # the rendered text would need a draw pass, and being a few points out only moves a
+    # label, it cannot put one off the panel the way the old 14 did.
+    HALFW = 24.0
+    cands = [(9, 10), (9, -14), (-42, 10), (-42, -14), (9, 24), (-42, 24), (0, -22),
+             (9, 38), (-42, 38), (24, 0), (-56, 0)]
+    obs = [ax.transData.transform(o) for o in obstacles]
+    bbox = ax.get_window_extent()
+    taken: List = []
+    for (x, y, text, col) in labels:
+        anchor = ax.transData.transform((x, y))
+        best, best_score = cands[0], -1.0
+        for dx, dy in cands:
+            px, py = anchor[0] + dx + HALFW, anchor[1] + dy + 4   # label's centre
+            score = min([((px - ox) ** 2 + (py - oy) ** 2) ** 0.5
+                         for ox, oy in obs + taken] or [1e9])
+            # A label that leaves the panel is clipped by the axes and unreadable
+            # (it was, at the left edge). Penalise rather than forbid, so a cramped
+            # corner still gets its least-bad placement instead of none.
+            if not (bbox.x0 + HALFW < px < bbox.x1 - HALFW
+                    and bbox.y0 + 6 < py < bbox.y1 - 6):
+                score -= 1e4
+            if score > best_score:
+                best, best_score = (dx, dy), score
+        taken.append((anchor[0] + best[0] + 14, anchor[1] + best[1] + 4))
+        ax.annotate(text, (x, y), textcoords="offset points", xytext=best,
+                    color=col, fontsize=6.5, fontweight="bold", zorder=6,
+                    arrowprops=dict(arrowstyle="-", color=col, lw=0.6,
+                                    shrinkA=0.0, shrinkB=5.0, alpha=0.7))
+
+
+def draw(ax, data, rnd, arms, cut, nat, focus: Optional[str] = None,
+         line: str = "path") -> List[Tuple[float, float, str, str]]:
+    """The (rule, arm) curves on one axis; returns the published cells to label.
+
+    Hue is the rule. With `focus` set, this axis belongs to ONE arm and the others are
+    drawn as faint ghosts of the same colour; without it, all arms share the axis and
+    dash carries the arm.
+
+    Why the ghost rather than the overlay the figure used to be: the arms differ in BOTH
+    coordinates -- the correction buys efficacy (SS38.4), so its curve runs further right
+    as well as up -- and that displacement is what "what does the corrector cost here"
+    means, so it has to stay visible inside one panel. Eight curves in one frame made it
+    unreadable instead. Panels that SHARE both axes answer the original objection (two
+    separately-scaled eyes) while the ghost keeps the displacement in the same frame as
+    the thing it displaces. The control stays a line: as a scatter of crosses it read as
+    background texture rather than as the thing the rules have to beat.
     """
     ax.set_facecolor(style.SURFACE)
     for sp in ("top", "right"):
@@ -242,26 +329,43 @@ def draw(ax, data, rnd, arms, cut, nat) -> None:
         ax.text(0.01, nat - 1.2, f"natural starts ({nat:.0f})",
                 color=style.SECONDARY, fontsize=6.5, va="top", ha="left",
                 transform=ax.get_yaxis_transform())
-    for arm in arms:
-        ls = ARM_STYLE[arm] if len(arms) > 1 else "-"
+    # Ghosts first, so the focused arm's markers are never drawn under them.
+    order = ([a for a in arms if a != focus] + [focus]) if focus else list(arms)
+    labels: List[Tuple[float, float, str, str]] = []
+    for arm in order:
+        ghost = focus is not None and arm != focus
+        ls = "-" if focus else (ARM_STYLE[arm] if len(arms) > 1 else "-")
         if rnd.get(arm):
             # cut=inf: the composition gate's hollow convention is for the rules, whose
             # markers are judged against a cut computed from them. A hollow grey dot on
             # the control would read as the same statement about a cell that never
             # entered that median.
             curve(ax, frontier(rnd[arm]), RANDOM_COLOR, ".", ls, float("inf"),
-                  annotate=False, lw=1.1)
+                  annotate=False, lw=1.1, line=line, ghost=ghost)
         for rule, _, col, marker in RULES:
             pts = sorted(data[arm].get(rule, {}).items(), key=lambda kv: kv[1]["eff"])
-            if pts:
-                # The published cell is ringed once per rule, on the corrected arm, so
-                # the two rings of one hue cannot be mistaken for two cells.
-                curve(ax, pts, col, marker, ls, cut,
-                      annotate=(arm == arms[-1]))
+            if not pts:
+                continue
+            # The published cell is ringed once per rule per panel, so the two rings of
+            # one hue cannot be mistaken for two cells.
+            ann = (arm == focus) if focus else (arm == arms[-1])
+            curve(ax, pts, col, marker, ls, cut, annotate=ann, line=line, ghost=ghost)
+            if ann:
+                s = data[arm][rule].get(PUBLISHED)
+                if s:
+                    labels.append((s["eff"], s["plddt"],
+                                   f"R{PUBLISHED[0]}$\\times$T{PUBLISHED[1]}", col))
     ax.tick_params(colors=style.MUTED, labelsize=7)
 
-    # Two legends, because the figure encodes two things: hue = rule, dash = arm. One
-    # merged legend would need a row per (rule, arm) pair and read as six methods.
+    if focus:
+        # The panel title carries the arm, so the dash legend is gone and the hue
+        # legend moves out of the data area in main(). Nothing is drawn here.
+        ax.set_title(focus, color=style.SECONDARY, fontsize=8)
+        return labels
+
+    # Two legends, because the overlaid figure encodes two things: hue = rule, dash =
+    # arm. One merged legend would need a row per (rule, arm) pair and read as six
+    # methods.
     hue = [plt.Line2D([], [], color=col, lw=1.6, marker=marker, ms=3.6, label=label)
            for rule, label, col, marker in RULES if any(data[a].get(rule) for a in arms)]
     if any(rnd.get(a) for a in arms):
@@ -275,6 +379,7 @@ def draw(ax, data, rnd, arms, cut, nat) -> None:
                                       ls=ARM_STYLE[a], label=a) for a in arms],
                   frameon=False, fontsize=6.5, labelcolor=style.SECONDARY,
                   loc="lower left")
+    return labels
 
 
 def main() -> None:
@@ -291,6 +396,15 @@ def main() -> None:
                          "half-folded cell would otherwise enter as a point computed "
                          "from whatever rows had landed, with nothing on the figure "
                          "saying so.")
+    ap.add_argument("--line", default="path", choices=["path", "frontier"],
+                    help="what the LINE joins: 'path' walks every cell in efficacy "
+                         "order (the original, which crosses itself), 'frontier' joins "
+                         "only the non-dominated cells so the lines cannot braid. "
+                         "Every cell is a marker either way.")
+    ap.add_argument("--overlay", action="store_true",
+                    help="put both arms on ONE axis with dash carrying the arm (the "
+                         "pre-2026-10-22 figure). The default splits them into shared-"
+                         "axis panels with the other arm ghosted.")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
@@ -361,13 +475,46 @@ def main() -> None:
 
     style.apply_style()
     plt.rcParams.update({"font.size": 7.5})
-    w = 3.4 if len(arms) == 1 else 4.6
-    fig, ax = plt.subplots(figsize=(w, 2.9), facecolor=style.SURFACE)
     nat = natural_plddt()
-    draw(ax, data, rnd, arms, cut, nat)
-    ax.set_xlabel("property change  ($\\Delta$GRAVY, up $-$ down, $\\alpha{=}5$)",
-                  color=style.INK, fontsize=7.5, labelpad=3)
-    ax.set_ylabel("fold confidence (pLDDT)", color=style.INK, fontsize=7.5, labelpad=2)
+    split = len(arms) > 1 and not args.overlay
+    if split:
+        # Shared x AND y: the objection to panels was that they compare two
+        # separately-scaled eyes, and sharing both axes is what removes it.
+        fig, axes = plt.subplots(1, len(arms), figsize=(6.4, 2.9),
+                                 facecolor=style.SURFACE, sharex=True, sharey=True)
+        panels = list(zip(axes, arms))
+    else:
+        fig, ax = plt.subplots(figsize=(3.4 if len(arms) == 1 else 4.6, 2.9),
+                               facecolor=style.SURFACE)
+        axes, panels = [ax], [(ax, None)]
+
+    pending = []
+    for ax, focus in panels:
+        labels = draw(ax, data, rnd, arms, cut, nat, focus=focus, line=args.line)
+        pending.append((ax, labels))
+
+    if split:
+        # One legend for the whole figure, outside the data area: on the overlaid
+        # version it sat over the natural-starts line it was meant to leave visible.
+        hue = [plt.Line2D([], [], color=col, lw=1.6, marker=marker, ms=3.6, label=label)
+               for rule, label, col, marker in RULES
+               if any(data[a].get(rule) for a in arms)]
+        hue.append(plt.Line2D([], [], color=style.BASELINE, lw=0.9,
+                              label="other arm (same rules)"))
+        fig.legend(handles=hue, frameon=False, fontsize=6.5,
+                   labelcolor=style.SECONDARY, loc="lower center",
+                   ncol=len(hue), bbox_to_anchor=(0.5, -0.12))
+        fig.supxlabel("property change  ($\\Delta$GRAVY, up $-$ down, "
+                      "$\\alpha{=}5$)", color=style.INK, fontsize=7.5)
+        axes[0].set_ylabel("fold confidence (pLDDT)", color=style.INK,
+                           fontsize=7.5, labelpad=2)
+    else:
+        ax = axes[0]
+        ax.set_xlabel("property change  ($\\Delta$GRAVY, up $-$ down, $\\alpha{=}5$)",
+                      color=style.INK, fontsize=7.5, labelpad=3)
+        ax.set_ylabel("fold confidence (pLDDT)", color=style.INK, fontsize=7.5,
+                      labelpad=2)
+    ax = axes[0]
     # x is held to the RULES' range. The control grid reaches 3.7 dGRAVY -- 5x the
     # published cell -- and letting it set the axis squeezes every cell this figure is
     # about into the left eighth. The cells that fall off are counted on stdout rather
@@ -382,6 +529,13 @@ def main() -> None:
     if off:
         print(f"{off} random cells outside the plotted efficacy range "
               f"[{lo - pad:+.2f}, {hi + pad:+.2f}] (all above it)")
+
+    # After the limits, never before: the labels are placed by scoring candidate
+    # offsets in display space, and the transform those use is only final now.
+    for pax, labels in pending:
+        obstacles = [(s["eff"], s["plddt"])
+                     for a in arms for r in data[a].values() for s in r.values()]
+        place_labels(pax, labels, obstacles)
     fig.tight_layout(pad=0.3)
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, dpi=400, facecolor=style.SURFACE, bbox_inches="tight")
