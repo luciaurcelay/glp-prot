@@ -83,12 +83,22 @@ def truthy(v) -> bool:
     return str(v).strip().lower() in ("1", "true", "yes")
 
 
+#: The steered property. `leaf` is the run-dir prefix run_steering.py builds
+#: (`steering_diffmean_<leaf>_...`), which is "hydro" for gravy and the property's own
+#: name otherwise; `col` is the generation CSV's per-row column. Set by --property.
+PROPS = {"gravy": ("hydro", "gravy"), "charge": ("charge", "charge"),
+         "instability": ("instability", "instability")}
+PROP = "gravy"
+
+
 def hre_dir(rule: str, k: int, t: int) -> Path:
     """Cell directory for a rule. A `_lamN` suffix on the rule name is a composite
     lambda cell, whose leaf carries the same tag `submit_huang_regime.sh` derives."""
     base, _, lam = rule.partition("_lam")
     suffix = f"_lam{lam}" if lam else ""
-    return STEER_ROOT / f"steering_diffmean_hydro_hre_{base}_gravy_r{k}_t{t}_n20{suffix}"
+    leaf, _ = PROPS[PROP]
+    return (STEER_ROOT /
+            f"steering_diffmean_{leaf}_hre_{base}_{PROP}_r{k}_t{t}_n20{suffix}")
 
 
 def load_cell(run_dir: Path, metric: str) -> List[dict]:
@@ -102,7 +112,7 @@ def load_cell(run_dir: Path, metric: str) -> List[dict]:
     are MATCHED on coverage that it becomes a post-treatment matching variable, which is
     the mistake `plot_huang_regime`'s docstring refuses.
     """
-    gen = run_dir / "expB_diffmean_gravy.csv"
+    gen = run_dir / f"expB_diffmean_{PROPS[PROP][1]}.csv"
     if not gen.exists():
         return []
     rows = list(csv.DictReader(gen.open()))
@@ -132,7 +142,7 @@ def load(metric: str, alphas: Tuple[float, ...]
             if not rows:
                 continue
             base = {(r["init_sequence_id"], r["direction"], truthy(r["corrected"])):
-                    float(r["delta_gravy"])
+                    float(r[DELTA_COL])
                     for r in rows if float(r["alpha"]) == 0.0}
             for r in rows:
                 a = float(r["alpha"])
@@ -146,7 +156,7 @@ def load(metric: str, alphas: Tuple[float, ...]
                 inits.add(i)
                 slot = data[rule][(k, t, a)][arm].setdefault(
                     i, {"up": [], "down": [], "y": []})
-                slot[r["direction"]].append(float(r["delta_gravy"]) - base[key])
+                slot[r["direction"]].append(float(r[DELTA_COL]) - base[key])
                 # The gate applies to the FOLD metric only. Efficacy is a property
                 # measurement and is defined on every row; dropping degenerate rows
                 # from it would make the x-axis a function of the gate too, and the
@@ -250,7 +260,15 @@ def bootstrap(data: dict, comp: dict, inits: List[str],
     reg_c: dict = defaultdict(lambda: defaultdict(list))
     reg_s: dict = defaultdict(list)
     reg_cs: dict = defaultdict(list)
-    rule_names = [r for r, _, _, _ in RULES]
+    #: Only rules with cells on disk enter the regression. A rule with no cells
+    #: contributes no rows, so lstsq returns exactly 0 for its dummy and the table
+    #: printed "+0.00 [+0.00, +0.00]" -- an absent condition rendered as a measured null,
+    #: which is the §37 failure mode (a missing cell read as data) in a second place.
+    rule_names = [r for r, _, _, _ in RULES if data.get(r)]
+    absent = [r for r, _, _, _ in RULES if not data.get(r)]
+    if absent:
+        print(f"  note: no cells on disk for {', '.join(absent)} "
+              f"-- omitted from the table, not reported as zero")
     for sample in samples:
         for arm_name, flag in ARMS.items():
             per_rule = {}
@@ -295,9 +313,15 @@ def main() -> None:
                     help="drop cells whose mean composition distance exceeds this "
                          "(pp). Dropping is a selection on an outcome, so the default "
                          "keeps everything and the caption must say which was used.")
+    ap.add_argument("--property", default="gravy", choices=sorted(PROPS),
+                    help="which steered property's cells to read (default gravy). "
+                         "The run-dir prefix and the delta column both follow from it.")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
+    global PROP, DELTA_COL
+    PROP = args.property
+    DELTA_COL = f"delta_{PROPS[PROP][1]}"
 
     alphas = tuple(float(a) for a in args.alphas.split(","))
     data, comp, inits = load(args.metric, alphas)
