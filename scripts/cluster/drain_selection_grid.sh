@@ -78,7 +78,8 @@ for PROP in "$@"; do
     wait_for_job "$out"
     for CELL in $CELLS; do
       R="${CELL%%:*}"; T="${CELL##*:}"
-      D="$ROOT/steering_diffmean_hydro_hre_${SEL}_${PROP}_r${R}_t${T}_n${NSEQ}"
+      LEAF_PROP="$PROP"; [[ "$PROP" == gravy ]] && LEAF_PROP="hydro"
+      D="$ROOT/steering_diffmean_${LEAF_PROP}_hre_${SEL}_${PROP}_r${R}_t${T}_n${NSEQ}"
       # The generation CSV is named after the property (run_steering.py:2610), so this
       # checks the file that was actually written rather than a gravy-shaped guess.
       if [[ -f "$D/expB_diffmean_${PROP}.csv" ]]; then

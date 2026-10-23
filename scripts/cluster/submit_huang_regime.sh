@@ -84,6 +84,16 @@ case "$PROPERTY" in
 esac
 CONTRAST="${GLP_CONTRAST:-$DEFAULT_CONTRAST}"
 
+# run_steering.py builds the run-dir leaf as `steering_diffmean_<property-leaf>_<exp-name>`
+# (run_steering.py:2148), so the prefix is NOT always `hydro`. Hardcoding it made every
+# charge and instability cell report a run dir that does not exist: the 72 cells of the
+# 2026-10-22 selection grid generated fine and were then skipped by the fold list, which
+# checked the gravy-shaped path and found nothing (chain_logs/selgrid_20261022_175905.log).
+case "$PROPERTY" in
+  gravy) LEAF_PROP="hydro" ;;
+  *)     LEAF_PROP="$PROPERTY" ;;
+esac
+
 SELECTION="${GLP_SELECTION:-relatedness}"
 ALPHAS="${GLP_ALPHAS:-0,1,5}"
 NSEQ="${GLP_NSEQ:-20}"
@@ -121,9 +131,9 @@ for CELL in $CELLS; do
   SITES="${CELL##*:}"
   if [ "${SMOKE:-0}" = "1" ]; then TAG="smoke"; else TAG="r${ROUNDS}_t${SITES}_n${NSEQ}"; fi
   NAME="hre_${SELECTION}_${PROPERTY}_${TAG}${LAM_TAG}"
-  RUN_DIRS="${RUN_DIRS:-} runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_${NAME}"
+  RUN_DIRS="${RUN_DIRS:-} runs/uniref50_500m_4096_d24_steering/steering_diffmean_${LEAF_PROP}_${NAME}"
   echo
-  echo "=== cell: R=$ROUNDS rounds x T=$SITES sites -> steering_diffmean_hydro_$NAME"
+  echo "=== cell: R=$ROUNDS rounds x T=$SITES sites -> steering_diffmean_${LEAF_PROP}_$NAME"
   python scripts/run_steering.py \
     --config "$CONFIG" \
     --experiment B \
