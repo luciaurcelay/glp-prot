@@ -2393,6 +2393,16 @@ def main():
         # Exp A keeps 0.5: none of the above was measured for the SAE-clamp/zinc-finger path.
         args.t_start = 0.5 if is_a else 0.7
 
+    # Logged HERE and not with the other decoding knobs above, because the default is
+    # resolved on the lines just above and logging it there writes None. t_start was the
+    # one knob missing from summary.json while n_rounds, mask_fraction, mask_selection,
+    # decoder and the beam parameters were all present, so there was no way to check after
+    # the fact which value a finished cell used -- and §13.4 is precisely the case where a
+    # wrong t_start manufactured a finding ("the correction breaks down at alpha=5") that
+    # turned out not to exist. Cells generated before this line cannot be verified; they
+    # have no t_start key at all, which is the honest state rather than a backfilled guess.
+    run.log_summary(t_start=float(args.t_start))
+
     alphas = [float(a) for a in (args.alphas or default_alphas).split(",") if a.strip()]
     if is_a and neutral_alpha not in alphas:
         # The no-steering anchor (spec's mandatory Pareto anchor, "do NOT use alpha=0
