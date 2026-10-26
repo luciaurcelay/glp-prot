@@ -836,9 +836,16 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
             # covariance can score typicality but cannot map an off-manifold activation
             # back, which is what produces these distributions at all.
             #
-            # The two no-repair matrices carry no SDEdit, so they are much cheaper than the
-            # two that do: `interaction` is 8 forwards a round but nowhere near twice the
-            # cost of `gain`'s 4.
+            # Cost, measured rather than reasoned: the marginal cost per generation at
+            # R8xT4 on an H100 is <0.2s for off_manifold (below this measurement's noise),
+            # 1.73s for `gain` and 3.31s for `interaction`. So `interaction` is 1.9x `gain`,
+            # almost exactly its ratio of forwards (8 vs 4) -- which refutes the guess that
+            # its two extra matrices would be nearly free for carrying no SDEdit. What
+            # dominates is the ESM forward over the batch of L masked variants, not the
+            # diffusion. Absolute numbers stay small at this scale (a 240-row cell is ~8
+            # min, against ~9 min to FOLD the same sequences), but the scaling is the ESM
+            # forward's: batch L of length L, so quadratic in length, and 80x worse at 650M.
+            # If it ever binds, score a random subsample of candidates instead of all L.
             sc = gain_aa.to(device).float()
             ident = lambda t: t
 
