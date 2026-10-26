@@ -299,6 +299,25 @@ prototyped moves one. What meets the criterion today is the per-component conjun
 `corrected + off_manifold` at r10 (§38.4): +6.7 pLDDT at matched efficacy. Do not describe
 the two as additive.
 
+**Nothing on the selection axis beats the trade-off line.** All eleven rules sit on one
+cell in `docs/figures/selector_landscape.png` (§42.1) and none moves both axes; the only
+clearly-resolved cell is `relatedness`, resolved the wrong way (−6.33 pLDDT). Three blends
+are now discarded against the chord between their own parents — composite λ (§39.1), ν
+(§40), and **GPS-2** (§43), the density prescreen that made the blend a filter instead of
+a sum (`--mask-prescreen m`; m=1.0 reproduces pure gain byte-for-byte, and the identity
+smoke that proves it caught a real bug — see the commit).
+
+**GPS-2's one positive result is a cost result, and it refutes the prediction written
+before it ran.** §42.3 argued from the measured `gain`⊥density orthogonality that a
+prescreen must lose gain's best sites at the same rate it saves compute, so "same ranking
+but cheaper" was dead in advance. Measured (§43): at m=0.25 — 75% of candidates discarded
+before the expensive forward — efficacy is +0.305 against the parent's +0.323, inside the
+noise, at ~4× less compute on that step. **gain's efficacy is robust to discarding most of
+its candidates**, which is a fact about `gain` (many near-equivalent sites, T=4 per round),
+not about the prescreen. Never requote §42.3's m/L argument without §43 attached. The ~4×
+is inferred from where the compute goes and has **not been timed** — time it before it goes
+in a paper.
+
 **Still open (steering):** Step 4 (in-sampler guidance) is the next experiment and nothing
 in it has run — `docs/PLAN_steps_3_4.md` is its authoritative task list, and its η=0 control
 must be redefined before launching (SDEdit still runs, so η=0 is not the identity);
