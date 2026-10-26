@@ -3600,8 +3600,18 @@ nothing to the fold axis.
 1. Whether `gain` and `off_manifold` can be combined so that both effects appear *in the
    selection rule* rather than one per component. ν is not that combination; §38.4 shows
    the per-component conjunction works, so the question is whether a rule can beat it.
-2. `gain` has only been run on gravy at R8×T4. Its efficacy win needs the charge row, which
-   has the full 9-cell grid for the other four rules (`steering_diffmean_charge_hre_*`,
-   folded 2026-10-23).
+2. `gain` has only been run on gravy at R8×T4, and **cannot currently be run on charge at
+   all**: `run_steering.py:2288` refuses the rule for any property that does not decompose
+   over residues, and `property_aa_scores` (`:1340`) returns None for `charge_at_pH`
+   because its fixed N- and C-terminal terms do not distribute over positions. So GPS's
+   efficacy win is a one-property, one-cell result and has no replication row.
+   Worth re-examining rather than accepting: the *side-chain* part of the charge does
+   decompose exactly (K/R +1, D/E −1, H partial), and the terminal terms are **constant in
+   which residue is written at an interior position**, so they cancel in a gain
+   *difference* even though they break the absolute per-residue decomposition. If that
+   holds, the refusal is stricter than the mathematics requires, and `gain` has a charge
+   row. The exceptions are the two terminal positions themselves, where the terms do not
+   cancel. Not changed here: the restriction was written deliberately, and loosening it is
+   a code change that needs its own check, not an aside.
 3. Everything on this axis remains **pLDDT-only** (§13 finding 3); pTM has never moved for
    a selection rule except for `relatedness`, which moves it the wrong way (§40).
