@@ -289,6 +289,16 @@ give the GLP a job a covariance cannot do, both discarded under their preregiste
   11/24) while pTM collapses — the §19.3 ban on absolute diffusion loss extends to
   within-trajectory monitoring.
 
+**GPS (Generative Prior Steering) is the algorithm this branch is building** — defined in
+`docs/steering_history.md` §41, after the name lived only in conversation for a session.
+Four steps: score residues by `gain`, blend `ν·z(density)` (`--mask-selection gain
+--selection-nu`, ν ∈ [0, 0.25] per §40), mask the top T, apply the correction. **The
+criterion is that a method must move BOTH axes of `docs/figures/ablation_2x3.png`** —
+property (the correction's axis) and foldability (the selection rule's axis). GPS as
+prototyped moves one. What meets the criterion today is the per-component conjunction
+`corrected + off_manifold` at r10 (§38.4): +6.7 pLDDT at matched efficacy. Do not describe
+the two as additive.
+
 **Still open (steering):** Step 4 (in-sampler guidance) is the next experiment and nothing
 in it has run — `docs/PLAN_steps_3_4.md` is its authoritative task list, and its η=0 control
 must be redefined before launching (SDEdit still runs, so η=0 is not the identity);
