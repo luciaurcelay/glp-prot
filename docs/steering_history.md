@@ -3461,3 +3461,88 @@ not reorder them.
 
 The deferred experiment in §39 is now the obvious next one: off-manifold on **charge**,
 where pTM discriminates instead of being blind.
+
+## §40 The ν axis costs property and does not buy foldability (2026-10-26)
+
+Third attempt to give the prior a **property-side** job, after composite λ (§39.1) and the
+geodesic (§32). Same verdict, reached a different way.
+
+**The construction.** `--selection-nu` scores a site by `gain + ν·z(density)`, so ν=0 is
+pure `gain` (§38.6 — rank by what the edit buys on the property) and ν→∞ is pure
+`off_manifold` ranking. Both endpoints already exist as named rules, which is what makes
+the family testable rather than another knob: the question is not "is some ν good" but
+**"is any ν better than the LINE between the two ends"**. A ν that merely interpolates
+lands ON the chord; a ν that genuinely buys foldability more cheaply than it costs property
+lands ABOVE it. In a table of means "balanced" and "better" look identical and are opposite
+verdicts — only the chord separates them.
+
+Six arms (ν = 0, 0.25, 0.5, 1, 2, ∞) plus `relatedness` and uniform `random` as flanking
+controls, R8×T4, hydrophobicity, 20 held-out starts per direction, both directions,
+corrected arm, n=39 paired inits after the shared composition gate. Analysis
+`scripts/plot_nu_tradeoff.py` → `docs/figures/nu_tradeoff.png`. Efficacy is per-arm
+steering-attributable and direction-signed (§13 finding 1); foldability is the absolute
+pLDDT of the steered output, never a filter (§13 finding 4); the bootstrap resamples init
+proteins **coherently** across arms so the above-the-chord quantity is paired on proteins.
+
+| ν | efficacy (ΔGRAVY, signed) | pLDDT | pTM |
+|---|---|---|---|
+| 0 (pure `gain`) | +0.323 [+0.235, +0.417] | 65.7 | 0.397 |
+| 0.25 | +0.319 [+0.246, +0.392] | 66.7 | 0.401 |
+| 0.5 | +0.268 [+0.201, +0.335] | 65.8 | 0.382 |
+| 1 | +0.227 [+0.157, +0.300] | 68.8 | 0.417 |
+| 2 | +0.209 [+0.139, +0.279] | 66.8 | 0.393 |
+| ∞ (`off_manifold`) | +0.225 [+0.168, +0.285] | 68.1 | 0.404 |
+| `relatedness` | +0.250 [+0.183, +0.317] | **61.1** | **0.349** |
+| `random` | +0.200 [+0.117, +0.282] | 67.4 | 0.414 |
+
+**Efficacy behaves exactly as the construction predicts** — monotone in ν, landing on
+`off_manifold` by ν=2, with ν=2 vs ν=0 at −0.114 [−0.201, −0.028]. That is a sanity check
+on the knob, not a result.
+
+**Foldability does not move with ν at all.** Non-monotone across the sweep, every pairwise
+interval straddling zero. Above the ν=0 → ν=∞ chord:
+
+| ν | above chord (pLDDT) | 95% CI | above chord (pTM) | 95% CI |
+|---|---|---|---|---|
+| 0.25 | +0.93 | [−2.28, +3.90] | +0.003 | [−0.035, +0.046] |
+| 0.5 | −1.22 | [−3.96, +1.39] | −0.019 | [−0.052, +0.011] |
+| 1 | +0.84 | [−1.93, +3.53] | +0.014 | [−0.016, +0.046] |
+| 2 | −1.65 | [−4.66, +1.38] | −0.012 | [−0.048, +0.025] |
+
+The sign **alternates** across the sweep with all four intervals covering zero, on both
+metrics. That is the signature of noise rather than curvature — so the +0.94 that ν=0.25
+showed when it was the only interior point does not survive the three new points. **No
+interior maximum exists on this axis**, and as with λ the optimum stays at a boundary.
+
+**Two things are resolved at this n, and only two.**
+- ν=0.25 beats `off_manifold` on **property**: +0.0927 [+0.0167, +0.1654]. A small real
+  property gain for no measurable foldability change — the honest reading of the whole
+  sweep, and the only reason to keep the knob at all.
+- **`relatedness` folds worse than everything**: −4.58 [−7.40, −1.94] pLDDT vs ν=0, −7.00
+  [−10.76, −3.42] vs `off_manifold`. Third independent sweep (§38.2, §39.1, here),
+  consistent sign. New here: it is the one rule that also moves **pTM** — −0.048 [−0.082,
+  −0.015] vs ν=0, −0.055 vs `off_manifold`. Every other arm is within ±0.02 of random on
+  pTM with intervals covering zero. So relatedness's harm is *not* pLDDT-only, while the
+  selection *benefit* still is (§13 finding 3) — the property axis damages foldability in a
+  way the structure metric can see, and the density axis helps in a way it cannot.
+
+`gain` (ν=0) also beats uniform random on efficacy, −0.1218 [−0.2442, −0.0022] read as
+random-minus-ν=0, while `off_manifold` does not differ from random on efficacy
+(−0.025 [−0.107, +0.052]) — the §28 efficacy asymmetry, reproduced on a fourth data set.
+
+**Methodological point, worth more than the verdict.** The chord statistic above holds the
+position along the chord **fixed at the point estimate**. Resampling that position too puts
+the endpoint efficacy span — only +0.097, with a paired interval straddling zero — into a
+*denominator*, and the interval blows out to [−2.7, +13.4] for a +1.9 effect. That is the
+honest statement of how poorly determined the chord's *direction* is here; the companion
+span-flip diagnostic (1% of resamples) reports it. **The paired dominance tests need no
+chord at all and are the preregistered reading** — the chord is the figure, not the
+inference. The same trap waits in any trade-off-curve figure on this branch: a ratio whose
+denominator is an effect that is itself not significant.
+
+**Where this leaves the selection work.** Three discarded attempts to give the prior a
+property-side job. The density axis alone remains the optimum, and its benefit remains
+pLDDT-only. Next: `off_manifold` on **charge** (deferred in §39, still unrun) — the one
+property where pTM discriminates rather than being blind (§13 finding 3: charge junk is
+poly-acidic, hence disordered), so the only cell that can turn the selection effect into a
+foldability result instead of another pLDDT-only one.
