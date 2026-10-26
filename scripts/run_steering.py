@@ -628,7 +628,9 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
                           stop_fn: Optional[Callable[[int, torch.Tensor], bool]] = None,
                           site_fn: Optional[Callable[[int, torch.Tensor], None]] = None,
                           sel_lambda: float = 1.0,
-                          rank_fn: Optional[Callable[[int, float, float], None]] = None
+                          rank_fn: Optional[Callable[[int, float, float], None]] = None,
+                          gain_aa: Optional[torch.Tensor] = None,
+                          sel_nu: float = 0.0
                           ) -> str:
     """Shared masked-Gibbs refinement loop (spec Part 2A/2B): starting from
     `init_tokens` (already containing cls/eos, shape (1, L+2)), run `n_rounds` of
@@ -780,6 +782,46 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
             # descending for off_manifold (highest loss first), ascending for typical
             keys = -dens if selection == "off_manifold" else dens
             order = torch.argsort(keys[cand])[:kk].cpu()
+        elif selection == "gain" and gain_aa is not None:
+            # Rank by what the edit BUYS, which is the quantity every other rule is a
+            # proxy for and none of them ranks. `_steered_marginal_matrix` gives the
+            # decoder's conditional distribution at every position under this round's own
+            # steer+correct, so the expected property change at i is closed form:
+            #   gain_i = E_steered[score(aa)] - E_alpha0[score(aa)]
+            # Differenced against the SAME position's alpha=0 distribution, not against
+            # the residue that is there, for the reason finding 1 fixes everywhere else --
+            # the correction shifts composition on its own (+1.15 GRAVY, Leu +5.9pp at
+            # alpha=0), so an undifferenced gain credits the steering with the correction's
+            # fixed bias. Measured on 11,221 held-out residues the two rankings agree only
+            # at rho=+0.275, and it is the DIFFERENCED one that the offline screen found
+            # buys 4.1x the property of every existing rule at matched T.
+            #
+            # `sel_nu` blends in the prior's typicality on within-pool z-scores, so nu
+            # reads as "SD of property given up per SD of typicality bought" -- a common
+            # unit the composite's dimensionless rank weight never had. nu=0 is pure gain.
+            # High `dens` enters with a PLUS because that is the editable end (off_manifold
+            # masks the highest loss) and the only damage proxy with an end-to-end
+            # foldability win behind it (+4.27 pLDDT, §38.3). The pseudo-likelihood cost is
+            # deliberately NOT the second term: it is nearly a monotone function of
+            # p(current) (rho=+0.921), i.e. almost exactly the `confidence` score, and
+            # `confidence` is the one rule measured to collapse into junk (§17.2).
+            #
+            # Costs 4 batched forwards per round against the other rules' 1, and runs the
+            # SDEdit correction over all L positions rather than the k being edited. That
+            # is the price of scoring the edit instead of the residue.
+            a_steer = _steered_marginal_matrix(steerer, tokens, steer_fn, correct_fn, device)
+            a_null = _steered_marginal_matrix(steerer, tokens, lambda x: x, correct_fn, device)
+            sc = gain_aa.to(a_steer.device).float()
+            gain = (a_steer.exp() * sc).sum(-1) - (a_null.exp() * sc).sum(-1)
+            keys = gain[cand.to(gain.device)].float()
+            if sel_nu:
+                with torch.no_grad():
+                    _, h_clean = steerer.forward(tokens, attn, override=None)
+                dens = density_fn(h_clean[0, 1:L + 1, :]).to(keys.device).float()[
+                    cand.to(keys.device)]
+                z = lambda x: (x - x.mean()) / (x.std() + 1e-12)
+                keys = z(keys) + sel_nu * z(dens)
+            order = torch.argsort(-keys)[:kk].cpu()
         elif (selection == "composite" and score_vec is not None
               and density_fn is not None):
             # Edit where the property is wrong AND the prior finds the residue odd: a
@@ -1205,6 +1247,25 @@ STOP_COLUMNS: List[str] = ["stop_criterion", "stop_round", "n_rounds_requested"]
 #: `sites_coverage` is the only column that would show it.
 SITE_COLUMNS: List[str] = ["sites_edits", "sites_unique", "sites_coverage",
                            "sel_rank_property", "sel_rank_density"]
+
+
+def property_aa_scores(prop: str) -> Optional[torch.Tensor]:
+    """Per-amino-acid contribution to `prop`, in AA20 order, or None if it has none.
+
+    `--mask-selection gain` needs the property to decompose over residues, because it
+    scores a position by the expected property change of what the decoder would write
+    there. GRAVY is the mean Kyte-Doolittle hydropathy, so it decomposes exactly. The
+    other two do not: the instability index is a sum over DIPEPTIDES, so a residue's
+    contribution depends on its neighbours and there is no per-residue term at all, and
+    `charge_at_pH` adds fixed N- and C-terminal terms that do not distribute over
+    positions. Returning None makes the caller refuse the rule rather than silently rank
+    on a quantity that is not the property.
+    """
+    if prop != "gravy":
+        return None
+    from Bio.SeqUtils.ProtParam import ProtParamData
+
+    return torch.tensor([ProtParamData.kd[a] for a in AA20], dtype=torch.float32)
 
 
 def stop_key(direction: str, corrected: bool, alpha: float, init_id: str) -> str:
@@ -1883,7 +1944,7 @@ def main():
                          "30 rounds at 10%% masking resample each position ~3x")
     ap.add_argument("--mask-selection",
                     choices=["random", "relatedness", "confidence", "off_manifold",
-                             "typical", "composite"],
+                             "typical", "composite", "gain"],
                     default="random",
                     help="[B] how each round picks positions to mutate. 'random': a uniform "
                          "mask_fraction subset (what this repo has always done). "
@@ -1908,6 +1969,14 @@ def main():
                          "two — edit where the property is wrong AND the prior finds the "
                          "residue odd. See --selection-lambda, whose endpoints ARE the two "
                          "rules it combines.")
+    ap.add_argument("--selection-nu", type=float, default=0.0,
+                    help="[--mask-selection gain] weight on the prior's typicality against "
+                         "the edit's expected property gain, on within-pool z-scores: nu "
+                         "reads as SD of property given up per SD of typicality bought. "
+                         "0 is pure gain. The offline screen (11,221 held-out residues) "
+                         "puts nu=0.25 at 95% of pure gain's property at every T, so that "
+                         "is the cell to run against 0 -- it says whether the 5%% given up "
+                         "comes back as foldability. Inert for every other rule.")
     ap.add_argument("--selection-lambda", type=float, default=1.0,
                     help="[--mask-selection composite] weight on the prior's rank against "
                          "the property's: score = rank_property + lambda * rank_density, "
@@ -2119,6 +2188,21 @@ def main():
 
     is_a = args.experiment == "A"
     method = "sae" if is_a else "diffmean"
+
+    # `gain` ranks positions by the expected property change of what the decoder would
+    # write there, so it needs a property that decomposes over residues. Refused here, at
+    # parse time, rather than in the loop: an unsatisfied `elif` guard there would fall
+    # through to the random branch and the run would look like a successful `gain` cell
+    # while actually being a second uniform control.
+    gain_aa_scores = None if is_a else property_aa_scores(args.property)
+    if args.mask_selection == "gain" and gain_aa_scores is None:
+        ap.error(f"--mask-selection gain needs a property that decomposes over residues, "
+                 f"and {args.property!r} does not: the instability index is a sum over "
+                 f"dipeptides, so no per-residue term exists, and charge_at_pH's terminal "
+                 f"terms do not distribute over positions. GRAVY only.")
+    if args.selection_nu and args.mask_selection != "gain":
+        ap.error(f"--selection-nu is only read by --mask-selection gain, and this run uses "
+                 f"{args.mask_selection!r}; it would be silently ignored.")
 
     if is_a and args.concept_detector == "feature_activation":
         if args.concept_threshold is None:
@@ -3067,6 +3151,14 @@ def main():
                                     # the identical loop with no extra forward.
                                     stop_fn=stop_fn,
                                     site_fn=_record_sites,
+                                    # Signed by direction, exactly as `score_vec` above:
+                                    # steer_fn already pushes toward the target, so for
+                                    # 'down' the raw Kyte-Doolittle gain is NEGATIVE and an
+                                    # unsigned vector would make the rule pick the most
+                                    # counterproductive residues in half the cells.
+                                    gain_aa=(None if gain_aa_scores is None
+                                             else sign * gain_aa_scores),
+                                    sel_nu=args.selection_nu,
                                     sel_lambda=args.selection_lambda,
                                     rank_fn=_record_ranks)
 

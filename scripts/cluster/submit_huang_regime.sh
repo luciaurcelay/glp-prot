@@ -119,18 +119,37 @@ for _arg in "$@"; do
   if [ "$_prev" = "--selection-lambda" ] && [ "$_arg" != "1.0" ] && [ "$_arg" != "1" ]; then
     LAM_TAG="_lam$(echo "$_arg" | tr -d '.')"
   fi
+  # Same rule for `gain`'s nu, and for the same reason: nu=0 and nu=0.25 are two cells of
+  # one sweep, and without the tag the second would overwrite the first's metrics and
+  # figures. nu=0 is left untagged because it is the default and the pure-gain reference
+  # the blended cells are compared against.
+  if [ "$_prev" = "--selection-nu" ] && [ "$_arg" != "0.0" ] && [ "$_arg" != "0" ]; then
+    LAM_TAG="${LAM_TAG}_nu$(echo "$_arg" | tr -d '.')"
+  fi
   _prev="$_arg"
 done
-[ -n "$LAM_TAG" ] && echo "=== lambda sweep point: cells tagged ${LAM_TAG}"
+[ -n "$LAM_TAG" ] && echo "=== sweep point: cells tagged ${LAM_TAG}"
 
 echo "=== Huang regime: selection=$SELECTION, property=$PROPERTY, $(echo "$CELLS" | wc -w) cells"
 date
 
-for CELL in $CELLS; do
+# `gain`'s nu sweeps INSIDE one job, unlike lambda, which was one submission per value.
+# acc_debug runs one job at a time, so a two-value sweep submitted separately waits for the
+# queue twice; and the values are only meaningful against each other (nu=0 is the
+# pure-property reference that says whether the property nu gives up comes back as
+# foldability), so a half-finished sweep answers nothing. Unset -> one pass with whatever
+# --selection-nu "$@" carries, which is how every non-gain rule runs.
+for NU in ${GLP_NU_GRID:-__none__}; do
+ if [ "$NU" = "__none__" ]; then NU_ARGS=(); NU_TAG="$LAM_TAG"; else
+   NU_ARGS=(--selection-nu "$NU")
+   case "$NU" in 0|0.0) NU_TAG="$LAM_TAG" ;; *) NU_TAG="${LAM_TAG}_nu$(echo "$NU" | tr -d '.')" ;; esac
+   echo; echo "######## nu=$NU"
+ fi
+ for CELL in $CELLS; do
   ROUNDS="${CELL%%:*}"
   SITES="${CELL##*:}"
   if [ "${SMOKE:-0}" = "1" ]; then TAG="smoke"; else TAG="r${ROUNDS}_t${SITES}_n${NSEQ}"; fi
-  NAME="hre_${SELECTION}_${PROPERTY}_${TAG}${LAM_TAG}"
+  NAME="hre_${SELECTION}_${PROPERTY}_${TAG}${NU_TAG}"
   RUN_DIRS="${RUN_DIRS:-} runs/uniref50_500m_4096_d24_steering/steering_diffmean_${LEAF_PROP}_${NAME}"
   echo
   echo "=== cell: R=$ROUNDS rounds x T=$SITES sites -> steering_diffmean_${LEAF_PROP}_$NAME"
@@ -151,7 +170,8 @@ for CELL in $CELLS; do
     --eval-dir "$EVAL_DIR" \
     --ckpt "$TRAINED/checkpoints/glp_final.pt" \
     --scaler "$TRAINED/checkpoints/rep_statistics.pt" \
-    "$@"
+    "${NU_ARGS[@]}" "$@"
+ done
 done
 
 date
