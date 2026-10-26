@@ -3716,3 +3716,62 @@ Two consequences, and they point opposite ways:
 only thing on this branch that moves both axes. And m is now a preregisterable knob with a
 known null: if GPS-2 at m = L/4 merely tracks the line between pure gain and pure
 off_manifold, it is the ν result again in a different coordinate.
+
+## §43 GPS-2 lands on the chord — and the prediction that it could not be cheap was wrong (2026-10-26)
+
+Both cells generated and folded the same day (`chain_logs/overnight_20261026_161504.log`),
+R8×T4 gravy, 20 starts/direction, corrected arm, n=39 paired inits, coherent bootstrap.
+The parents are the cells already on disk: pure `gain` (which `--mask-prescreen 1.0`
+reproduces byte-for-byte) and `off_manifold`.
+
+| arm | efficacy | pLDDT | pTM |
+|---|---|---|---|
+| gain (m=1, the parent) | +0.323 | 65.66 | 0.397 |
+| GPS-2 m=0.5 | +0.279 | 66.61 | 0.381 |
+| GPS-2 m=0.25 | +0.305 | 66.55 | 0.389 |
+| off_manifold (m=k) | +0.225 | 68.05 | 0.404 |
+
+Above the gain → off_manifold chord, the statistic that decided §40:
+
+| arm | pLDDT above chord | 95% CI | P(above) | pTM above chord | 95% CI |
+|---|---|---|---|---|---|
+| m=0.5 | −0.095 | [−3.785, +3.491] | 0.48 | −0.019 | [−0.066, +0.027] |
+| m=0.25 | +0.478 | [−2.341, +3.111] | 0.65 | −0.009 | [−0.039, +0.021] |
+
+**Verdict: GPS-2 does not beat the chord, and is discarded on the quality question.** Both
+interior points sit on the line between their parents, with sign alternating on pLDDT and
+negative on both pTM cells, every interval covering zero. This is the ν result in a
+different coordinate, exactly as §42.3's preregistered null described it. The conjunction
+being a different SHAPE from the sum (a filter that cannot be overridden, rather than a
+weighted sum that can) did not change the outcome.
+
+**But the efficiency prediction in §42.3 was wrong, and it is the useful finding here.**
+That section argued from the measured orthogonality of `gain` and density (ρ=−0.057,
+top-4 overlap at chance) that a gain-top site survives a top-m pool with probability ~m/L,
+so "the fraction of compute saved and the fraction of gain's best sites discarded are the
+same number" — and concluded that "same ranking but cheaper" was dead before it ran.
+
+Measured, it is not. At m=0.25 — three quarters of the candidates thrown away before the
+expensive forward — efficacy is **+0.305 against the parent's +0.323**, a difference well
+inside the noise (against random: +0.104 vs +0.122), and pLDDT is if anything slightly
+better (66.55 vs 65.66). The expensive step is the ESM forward over the batch of candidate
+variants, so m=0.25 is ~4× cheaper on it.
+
+The reasoning was sound and the premise was wrong in a specific way: orthogonality says a
+pool chosen by density does not *preferentially* contain gain's top sites, which is true.
+It does not follow that losing them costs efficacy — that step assumed gain's advantage
+comes from a few special positions. It does not. Enough near-equivalent good sites exist
+that a quarter of the candidates still contains some, and the budget is only T=4 per round.
+**gain's efficacy is robust to discarding 75% of its candidates**, which is a statement
+about `gain` rather than about the prescreen, and it was not visible in any previous cell.
+
+So the honest summary is the opposite of what was preregistered: GPS-2 fails as a quality
+improvement and succeeds as a cost reduction — the use that §42.3 ruled out in advance and
+that the data support. Quote it that way, and do not quote §42.3's m/L argument again
+without this correction attached.
+
+**Open.** The cost claim is an inference from where the compute goes, not a measurement:
+9a65191 timed `gain` at 1.73 s/generation against off_manifold's <0.2 s, but no timing was
+taken for the prescreened arms. Time them before the ~4× is put in a paper. And both cells
+are one property at one (R,T); §29 showed a selection result can reverse across the rounds
+grid.
