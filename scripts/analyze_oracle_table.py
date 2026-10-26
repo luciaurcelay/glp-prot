@@ -65,8 +65,18 @@ def load(paths: List[Path]) -> Dict[str, Dict[str, np.ndarray]]:
         with open(p) as fh:
             for row in csv.DictReader(fh, delimiter="\t"):
                 key = f"{row['direction']}_{row['init_id']}"
+                # Gain is re-signed TOWARD THE TARGET, so positive always means "this edit
+                # moves the property the way this run is steering it". The table stores it
+                # in raw Kyte-Doolittle, and `build_oracle_table` flips the steering vector
+                # for `down` -- so down-steering buys NEGATIVE raw gain, and a rule that
+                # maximises raw gain would pick the most counterproductive residues in
+                # exactly half the data. Same convention as the project's `divergence`,
+                # which lets the two directions pool. `cos` needs no flip (it is already
+                # scored against the flipped vector) and `cost`/`dens` are direction-free.
+                flip = -1.0 if row["direction"] == "down" else 1.0
                 for c in PROXIES + OUTCOMES:
-                    per[key][c].append(float(row[c]))
+                    v = float(row[c])
+                    per[key][c].append(v * flip if c in ("gain", "gain_vs_cur") else v)
     return {k: {c: np.asarray(v) for c, v in cols.items()} for k, cols in per.items()}
 
 
