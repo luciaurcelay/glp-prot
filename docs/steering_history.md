@@ -3615,3 +3615,104 @@ nothing to the fold axis.
    a code change that needs its own check, not an aside.
 3. Everything on this axis remains **pLDDT-only** (§13 finding 3); pTM has never moved for
    a selection rule except for `relatedness`, which moves it the wrong way (§40).
+
+## §42 The selector landscape, and GPS-2: a conjunction instead of a sum (2026-10-26)
+
+Everything from the 2026-10-26 session, in one place: the eleven rules read side by side,
+why the blend failed, the proposal that replaces it, and the cheap screen that prices it.
+
+### 42.1 Eleven selectors on one cell — nothing moves both axes
+
+Three sweeps (§38 grid, §39 λ, §40 ν) accumulated eleven rules that had never been read
+together, because each sweep plotted its own axis. All eleven sit on the SAME cell — gravy,
+R8×T4, 20 starts/direction, alphas 0/1/5, corrected arm — so one scatter is legitimate.
+`scripts/plot_selector_landscape.py` → `docs/figures/selector_landscape.png`, n=39 paired
+inits, coherent bootstrap.
+
+| rule | efficacy | pLDDT | Δeff vs random | ΔpLDDT vs random |
+|---|---|---|---|---|
+| gain (ν=0) | **+0.323** | 65.7 | **+0.122 [+0.002, +0.244]** | −1.75 [−5.11, +1.58] |
+| gain ν=0.25 | +0.319 | 66.7 | **+0.118 [+0.005, +0.230]** | −0.73 [−4.64, +2.94] |
+| gain ν=0.5 | +0.268 | 65.8 | +0.068 [−0.029, +0.170] | −1.61 [−5.29, +1.92] |
+| gain ν=1 | +0.227 | **68.8** | +0.027 [−0.067, +0.124] | +1.46 [−2.44, +5.60] |
+| gain ν=2 | +0.209 | 66.8 | +0.008 [−0.077, +0.090] | −0.58 [−4.02, +2.96] |
+| composite λ=1 | +0.282 | 64.1 | +0.081 [−0.015, +0.178] | −3.21 [−7.50, +1.01] |
+| composite λ=3 | +0.222 | 65.4 | +0.021 [−0.070, +0.114] | −2.02 [−5.81, +1.68] |
+| composite λ=10 | +0.252 | 64.8 | +0.051 [−0.047, +0.148] | −2.56 [−7.41, +2.24] |
+| random | +0.200 | 67.4 | — | — |
+| relatedness | +0.250 | 61.1 | +0.048 [−0.037, +0.134] | **−6.33 [−9.81, −2.92]** |
+| off-manifold | +0.225 | 68.1 | +0.025 [−0.052, +0.107] | +0.67 [−3.37, +5.05] |
+
+**No rule moves both axes.** Only two have a positive point estimate on each (gain ν=1,
+off_manifold) and both intervals cover zero on both. The only efficacy gains whose interval
+excludes zero are gain ν=0 and ν=0.25, and both sit BELOW random on pLDDT. The one
+well-resolved cell in the figure is `relatedness`, resolved the wrong way. The landscape is
+a trade-off line with one rule fallen off it.
+
+Height in that figure is partly a trade (off_manifold steers less than random), so the
+verdict remains §38.3/§39.1's matched-efficacy regression, never a y-coordinate. Printed
+under the table so the figure cannot be misread as a ranking.
+
+### 42.2 Why a sum was the wrong shape, and what replaces it
+
+Both failed blends — `composite` (`rank_property + λ·rank_density`) and `gain + ν·z(density)`
+— are **weighted sums on one score**. A sum lets a high property score override a terrible
+density; it cannot express "never edit a site the prior hates". An **intersection** can.
+
+**GPS-2: prescreen by density, rank by gain.**
+1. score all L residues with the cheap density score (`off_manifold`, <0.2 s/generation);
+2. keep a pool of m ≪ L candidates;
+3. run the expensive `gain` forward **only on those m** — O(m) instead of O(L);
+4. mask the top T by gain within the pool, then correct.
+
+It is again a one-parameter family between two existing rules (m=L → pure gain, m=T → pure
+off_manifold), but the interpolation is in the **pool**, not the score, and the cost *falls*
+as it interpolates. That matters because `gain` costs 1.73 s/generation against
+off_manifold's <0.2 s (9a65191), dominated by an ESM forward over a batch of L masked
+variants — quadratic in length, 80× worse at 650M. `run_steering.py:856` already notes
+"score a random subsample of candidates instead of all L"; the density prescreen is that
+note with a non-random screen.
+
+### 42.3 The screen that prices it: gain is orthogonal to density
+
+`scripts/adhoc_selector_rank_overlap.py` extended with a fifth rule. CPU, no GPU, nothing
+generated or folded. 8 sequences, 1176 residues, α=1 — the same probe as §38.5, so the
+four-rule block is a reproduction check and it passes (relatedness↔off_manifold Spearman
+−0.440 here against −0.446 there).
+
+The fifth rule is **`gain_norepair`**, not `gain`, and the difference is recorded in the
+function's docstring: writing s_<push><repair> for the expected property at a position,
+`gain` = s_ps − s_0s (push's effect, repair ON) while this computes s_p0 − s_00 (repair
+OFF). They differ by exactly the interaction term that `--mask-selection interaction`
+ranks, so it is a close proxy unless that interaction is large. The repair is SDEdit
+through the GLP and this script has no steerer wired for it; the honest move was to compute
+the contrast it can and name it.
+
+| | relatedness | off_manifold | glp_dL | gauss_dL | gain_norepair |
+|---|---|---|---|---|---|
+| Spearman vs off_manifold | −0.440 | 1.000 | −0.713 | +0.137 | **−0.057** |
+| top-4 overlap vs off_manifold | 0.000 | 1.000 | 0.000 | 0.000 | **0.031** |
+
+Null for the overlap is T/L = 0.027. **`gain` ranks independently of density** — ρ=−0.057
+globally, and its top-4 lands in off_manifold's top-4 at the chance rate. It is orthogonal
+to every other rule in the table (|ρ| ≤ 0.085), which is not true of any other pair here.
+
+Two consequences, and they point opposite ways:
+
+- **For the conjunction: good.** Independence means GPS-2 is a genuinely new axis rather
+  than a renaming of one of its parents, and that sites scoring well on *both* exist in
+  quantity — which is what §38.5 warned a middling weight could not reach, and is plausibly
+  why ν failed.
+- **For the efficiency claim: the prescreen is not free, and the cost is exactly
+  computable.** Under independence a gain-top site falls in the density-top-m pool with
+  probability m/L. So **the fraction of compute saved and the fraction of gain's best sites
+  discarded are the same number.** Cutting to m = L/4 saves 75% of gain's cost and keeps
+  ~25% of its top sites. GPS-2 must therefore be justified by the *conjunction* being
+  better end-to-end, NOT by "same ranking, cheaper" — that version of the claim is dead
+  before it runs.
+
+**Open.** Whether the intersection beats the per-component conjunction of §38.4
+(`corrected + off_manifold` at r10, +6.7 pLDDT at matched efficacy), which is still the
+only thing on this branch that moves both axes. And m is now a preregisterable knob with a
+known null: if GPS-2 at m = L/4 merely tracks the line between pure gain and pure
+off_manifold, it is the ν result again in a different coordinate.
