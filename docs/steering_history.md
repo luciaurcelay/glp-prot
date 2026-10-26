@@ -3775,3 +3775,73 @@ without this correction attached.
 taken for the prescreened arms. Time them before the ~4× is put in a paper. And both cells
 are one property at one (R,T); §29 showed a selection result can reverse across the rounds
 grid.
+
+## §44 GPS version registry (2026-10-26)
+
+One place for every version of the algorithm, because the name lived only in conversation
+until §41 and two variants were prototyped before any of them was written down. Each entry
+says what it does, how to run it, and whether it is measured. **Add to this list rather
+than renaming an entry**: the verdicts below are tied to specific cells.
+
+The shared skeleton, which every version keeps: a masked-rewrite loop over R rounds, in
+which T positions are chosen by some rule, their layer-4 activations are pushed by `α·v`,
+the GLP correction is applied, and the decoder rewrites them. The versions differ only in
+**how the T positions are chosen** — except GPS-B, which changes the decoder itself.
+
+| version | how sites are chosen | flags | status |
+|---|---|---|---|
+| **GPS-1** | `z(gain) + ν·z(density)`, a weighted **sum** over all L | `--mask-selection gain --selection-nu ν` | measured (§40, §42.1) |
+| **GPS-2** | density **prescreen** to top-m, then rank those by gain | `--mask-selection gain --mask-prescreen m` | measured (§43) |
+| **GPS-R** | rank by `repair` = what the correction buys, per position | `--mask-selection repair` | implemented `b0db434`, cell running 2026-10-26 |
+| **GPS-I** | rank by `interaction` = how much MORE the correction buys because the push happened | `--mask-selection interaction` | implemented `b0db434`, cell running 2026-10-26 |
+| **GPS-B** | beam decoder, not Gibbs; score `ΔPLL + λ·Δrepair` | not implemented | design only, §44.1 |
+
+**GPS-1 — the sum.** ν walks from pure `gain` (ν=0) to `off_manifold` (ν→∞), both existing
+rules. Verdict (§40): the ν axis buys no foldability at all — non-monotone, every interval
+covering zero — so raising ν only spends property. ν ∈ [0, 0.25] is the setting; the knob
+very nearly collapses to pure gain. Against random it moves **efficacy only** (+0.122
+[+0.002, +0.244]) and folds no better.
+
+**GPS-2 — the filter.** m=1.0 reproduces pure gain byte-for-byte (an identity smoke proves
+it, and caught a real ordering bug on the way); m=k collapses to `off_manifold`. Verdict
+(§43): lands ON the chord between its parents (−0.095 and +0.478 pLDDT, intervals covering
+zero), so **discarded as a quality improvement** — the sum and the filter give the same
+answer. Its one positive result is a **cost** one: at m=0.25, efficacy +0.305 against the
+parent's +0.323 (inside the noise) at ~4× less of the expensive forward. That refutes
+§42.3's preregistered argument; never quote that argument without §43.
+
+**GPS-R / GPS-I — the two other contrasts of the push × repair square** (§38.6's 2×2;
+`gain` is a third). GPS-I is the one contrast that cannot exist without a generative model:
+a covariance scores typicality but cannot map an off-manifold activation back, which is
+what produces the distributions being differenced. **Both degenerate to a uniform draw in
+the naive arm by construction** (no correction to difference), which the run records in
+`sel_degenerate_rounds` — expected, not a failure.
+
+### 44.1 GPS-B, the beam variant (designed, not implemented)
+
+Changes the decoder rather than the site rule. Instead of masked-Gibbs — which rewrites
+~390 residues over 30 rounds and reaches a start-independent fixed point (§13 finding 5) —
+it makes E single-residue edits from the real protein, chosen by stochastic beam search
+over pseudo-log-likelihood (`--decoder beam`, §17.4, already measured: pTM 0.41–0.49 and
+2.5–4.6% degenerate at E=5–50, against Gibbs's 0.29 and 8.5%).
+
+The marginal matrix `A` is built with push+correction already applied, so every single
+substitution's PLL comes free from it. The proposal adds a second term that is also free:
+
+```
+A_push      = matrix(x, push,  no correction)
+A_corrected = matrix(x, push,  correction)        # one extra matrix, not 20L forwards
+
+ΔPLL[k,a]    = A_corrected[k,a] − A_corrected[k, current_k]    # naturalness
+Δrepair[k,a] = A_corrected[k,a] − A_push[k,a]                  # what the GLP buys here
+
+score[k,a]   = ΔPLL[k,a]/T + λ·Δrepair[k,a] + Gumbel
+```
+
+λ=0 IS beam, already measured, so the parent is free. `Δrepair` is the per-substitution
+version of this project's central result (the naive-vs-corrected gap) and requires the GLP
+by construction — unlike a density term, which §21.5 measured to be largely pseudo-
+perplexity with the sign flipped and would therefore be near-redundant with `ΔPLL`.
+
+**Not implemented deliberately.** GPS-R/GPS-I measure the same `Δrepair` quantity inside
+the loop we already have; if it carries no signal there, GPS-B is not worth building.
