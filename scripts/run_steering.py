@@ -630,7 +630,8 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
                           sel_lambda: float = 1.0,
                           rank_fn: Optional[Callable[[int, float, float], None]] = None,
                           gain_aa: Optional[torch.Tensor] = None,
-                          sel_nu: float = 0.0
+                          sel_nu: float = 0.0,
+                          degen_fn: Optional[Callable[[int], None]] = None
                           ) -> str:
     """Shared masked-Gibbs refinement loop (spec Part 2A/2B): starting from
     `init_tokens` (already containing cls/eos, shape (1, L+2)), run `n_rounds` of
@@ -782,7 +783,7 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
             # descending for off_manifold (highest loss first), ascending for typical
             keys = -dens if selection == "off_manifold" else dens
             order = torch.argsort(keys[cand])[:kk].cpu()
-        elif selection == "gain" and gain_aa is not None:
+        elif selection in ("gain", "repair", "interaction") and gain_aa is not None:
             # Rank by what the edit BUYS, which is the quantity every other rule is a
             # proxy for and none of them ranks. `_steered_marginal_matrix` gives the
             # decoder's conditional distribution at every position under this round's own
@@ -809,19 +810,83 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
             # Costs 4 batched forwards per round against the other rules' 1, and runs the
             # SDEdit correction over all L positions rather than the k being edited. That
             # is the price of scoring the edit instead of the residue.
-            a_steer = _steered_marginal_matrix(steerer, tokens, steer_fn, correct_fn, device)
-            a_null = _steered_marginal_matrix(steerer, tokens, lambda x: x, correct_fn, device)
-            sc = gain_aa.to(a_steer.device).float()
-            gain = (a_steer.exp() * sc).sum(-1) - (a_null.exp() * sc).sum(-1)
-            keys = gain[cand.to(gain.device)].float()
-            if sel_nu:
-                with torch.no_grad():
-                    _, h_clean = steerer.forward(tokens, attn, override=None)
-                dens = density_fn(h_clean[0, 1:L + 1, :]).to(keys.device).float()[
-                    cand.to(keys.device)]
-                z = lambda x: (x - x.mean()) / (x.std() + 1e-12)
-                keys = z(keys) + sel_nu * z(dens)
-            order = torch.argsort(-keys)[:kk].cpu()
+            #
+            # THE THREE MODES ARE THREE CELLS OF ONE 2x2. Each position has an expected
+            # property under four pipelines -- push on/off crossed with repair on/off --
+            # and the rules differ only in which contrast of that square they rank by:
+            #
+            #              repair ON   repair OFF
+            #   push ON      s_ps         s_p0
+            #   push OFF     s_0s         s_00
+            #
+            #   gain        = s_ps - s_0s   effect of the PUSH, repair held on
+            #   repair      = s_ps - s_p0   effect of the REPAIR, push held on
+            #   interaction = (s_ps - s_p0) - (s_0s - s_00)
+            #
+            # Why all three rather than just `gain`: `gain` runs SDEdit in BOTH of its
+            # terms, so the prior is needed to compute it but differences out of the
+            # ranking -- it orders positions by how well the push works, with the prior
+            # held fixed. That makes it the rule that maximises the property and NOT the
+            # rule that demonstrates the prior is doing the work. `repair` is the same
+            # quantity whose whole-sequence version is this project's central result (the
+            # naive-vs-corrected gap, +0.19 -> +0.53 at alpha=5), measured per position for
+            # the first time: where does the repair make the output head listen.
+            # `interaction` is how much more the repair buys BECAUSE the push happened, and
+            # is the one contrast that cannot exist without a generative model -- a
+            # covariance can score typicality but cannot map an off-manifold activation
+            # back, which is what produces these distributions at all.
+            #
+            # The two no-repair matrices carry no SDEdit, so they are much cheaper than the
+            # two that do: `interaction` is 8 forwards a round but nowhere near twice the
+            # cost of `gain`'s 4.
+            sc = gain_aa.to(device).float()
+            ident = lambda t: t
+
+            def _exp_score(sf, cf):
+                return (_steered_marginal_matrix(steerer, tokens, sf, cf, device).exp()
+                        * sc).sum(-1)
+
+            if selection == "gain":
+                raw = _exp_score(steer_fn, correct_fn) - _exp_score(ident, correct_fn)
+            elif selection == "repair":
+                raw = _exp_score(steer_fn, correct_fn) - _exp_score(steer_fn, ident)
+            else:
+                raw = ((_exp_score(steer_fn, correct_fn) - _exp_score(steer_fn, ident))
+                       - (_exp_score(ident, correct_fn) - _exp_score(ident, ident)))
+            keys = raw[cand.to(raw.device)].float()
+            # STRUCTURAL DEGENERACY, and it hits exactly the control arms. Both of these
+            # contrasts collapse to identically zero in conditions the grid always runs:
+            # `repair` is s(push,repair) - s(push,no-repair), so in the NAIVE arm -- where
+            # correct_fn IS the identity -- both terms are the same forward and every key
+            # is 0; `interaction` adds a second cancellation and is zero whenever the push
+            # is off, i.e. at alpha=0 in BOTH arms. A zero key vector is not a tie the
+            # ranking resolves: argsort returns 0,1,2,...,T, so the rule would silently
+            # mask the FIRST T residues every round and the arm meant to be the control
+            # would be a position-0 artefact instead. Measured on the smoke: naive came
+            # out identical (+0.026) for both rules, which is that artefact.
+            #
+            # Falling back to a uniform draw is the honest reading -- the contrast carries
+            # no information here, and "no information" is what the random control already
+            # means -- and it keeps the differencing against alpha=0 valid. Detected
+            # numerically rather than from (selection, alpha, corrected) so any further
+            # cancellation I have not reasoned through is caught too.
+            if float(keys.std()) < 1e-9:
+                if degen_fn is not None:
+                    degen_fn(round_idx)
+                # Uniform among the candidates, and NOT blended with dens: nu weights the
+                # property term against the prior's, and with no property term left the
+                # blend would quietly turn this arm into `off_manifold` instead of a
+                # control.
+                order = torch.randperm(cand.numel(), generator=generator)[:kk]
+            else:
+                if sel_nu:
+                    with torch.no_grad():
+                        _, h_clean = steerer.forward(tokens, attn, override=None)
+                    dens = density_fn(h_clean[0, 1:L + 1, :]).to(keys.device).float()[
+                        cand.to(keys.device)]
+                    z = lambda x: (x - x.mean()) / (x.std() + 1e-12)
+                    keys = z(keys) + sel_nu * z(dens)
+                order = torch.argsort(-keys)[:kk].cpu()
         elif (selection == "composite" and score_vec is not None
               and density_fn is not None):
             # Edit where the property is wrong AND the prior finds the residue odd: a
@@ -1246,7 +1311,23 @@ STOP_COLUMNS: List[str] = ["stop_criterion", "stop_round", "n_rounds_requested"]
 #: round, so nothing stops it from re-picking the same residues until the run ends, and
 #: `sites_coverage` is the only column that would show it.
 SITE_COLUMNS: List[str] = ["sites_edits", "sites_unique", "sites_coverage",
-                           "sel_rank_property", "sel_rank_density"]
+                           "sel_rank_property", "sel_rank_density",
+                           #: Rounds in which a `gain`-family contrast came out
+                           #: identically flat and the rule fell back to a uniform draw
+                           #: (see the degeneracy note in `masked_gibbs_generate`). Must be
+                           #: a column rather than a log line: `repair` is structurally
+                           #: flat in the whole naive arm and `interaction` at every
+                           #: alpha=0, so a reader has to be able to see WHICH rows were
+                           #: actually a uniform control before comparing them to anything.
+                           "sel_degenerate_rounds"]
+
+
+#: Selection rules that score the EDIT rather than the residue, by reading the decoder's
+#: conditional distribution out of `_steered_marginal_matrix`. They are three contrasts of
+#: one push x repair square (see the branch in `masked_gibbs_generate`), so they share a
+#: guard: all three need a property that decomposes over residues, and all three read
+#: `--selection-nu`.
+GAIN_RULES = frozenset({"gain", "repair", "interaction"})
 
 
 def property_aa_scores(prop: str) -> Optional[torch.Tensor]:
@@ -1944,7 +2025,8 @@ def main():
                          "30 rounds at 10%% masking resample each position ~3x")
     ap.add_argument("--mask-selection",
                     choices=["random", "relatedness", "confidence", "off_manifold",
-                             "typical", "composite", "gain"],
+                             "typical", "composite", "gain", "repair",
+                             "interaction"],
                     default="random",
                     help="[B] how each round picks positions to mutate. 'random': a uniform "
                          "mask_fraction subset (what this repo has always done). "
@@ -2195,13 +2277,13 @@ def main():
     # through to the random branch and the run would look like a successful `gain` cell
     # while actually being a second uniform control.
     gain_aa_scores = None if is_a else property_aa_scores(args.property)
-    if args.mask_selection == "gain" and gain_aa_scores is None:
-        ap.error(f"--mask-selection gain needs a property that decomposes over residues, "
+    if args.mask_selection in GAIN_RULES and gain_aa_scores is None:
+        ap.error(f"--mask-selection {args.mask_selection} needs a property that decomposes over residues, "
                  f"and {args.property!r} does not: the instability index is a sum over "
                  f"dipeptides, so no per-residue term exists, and charge_at_pH's terminal "
                  f"terms do not distribute over positions. GRAVY only.")
-    if args.selection_nu and args.mask_selection != "gain":
-        ap.error(f"--selection-nu is only read by --mask-selection gain, and this run uses "
+    if args.selection_nu and args.mask_selection not in GAIN_RULES:
+        ap.error(f"--selection-nu is only read by {sorted(GAIN_RULES)}, and this run uses "
                  f"{args.mask_selection!r}; it would be silently ignored.")
 
     if is_a and args.concept_detector == "feature_activation":
@@ -3108,6 +3190,11 @@ def main():
                             # quantity that has no meaning there.
                             _ranks: List[Tuple[float, float]] = []
 
+                            _degen: List[int] = []
+
+                            def _record_degen(round_idx, _d=_degen):
+                                _d.append(int(round_idx))
+
                             def _record_ranks(round_idx, r_prop, r_dens, _r=_ranks):
                                 _r.append((r_prop, r_dens))
 
@@ -3160,7 +3247,8 @@ def main():
                                              else sign * gain_aa_scores),
                                     sel_nu=args.selection_nu,
                                     sel_lambda=args.selection_lambda,
-                                    rank_fn=_record_ranks)
+                                    rank_fn=_record_ranks,
+                                    degen_fn=_record_degen)
 
                             if args.n_candidates > 1:
                                 cand_scorer = make_sequence_scorer(
@@ -3219,6 +3307,11 @@ def main():
                                     r[0] for r in _ranks) / len(_ranks)
                                 site_cols["sel_rank_density"] = sum(
                                     r[1] for r in _ranks) / len(_ranks)
+                            # Written for every gain-family row, zero included: "0 of 8
+                            # rounds fell back" and "this column is empty because the rule
+                            # does not have it" must not look the same.
+                            if args.mask_selection in GAIN_RULES:
+                                site_cols["sel_degenerate_rounds"] = len(_degen)
 
                             stop_cols = {}
                             if args.stop_criterion != "none":
