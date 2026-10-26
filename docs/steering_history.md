@@ -3546,3 +3546,62 @@ pLDDT-only. Next: `off_manifold` on **charge** (deferred in §39, still unrun) �
 property where pTM discriminates rather than being blind (§13 finding 3: charge junk is
 poly-acidic, hence disordered), so the only cell that can turn the selection effect into a
 foldability result instead of another pLDDT-only one.
+
+## §41 GPS (Generative Prior Steering): the algorithm this branch is actually building (2026-10-26)
+
+Written because the name existed only in conversation and the procedure only as flags. This
+section is the definition, its current setting, and the one criterion it has to meet.
+
+**The criterion, stated first.** `docs/figures/ablation_2x3.png` shows two failure modes on
+two different axes: the **correction** creates the property effect (arms separate, rules do
+not) and the **site-selection rule** preserves the fold (rules separate, arms do not). A
+method is only interesting if it transfers to **both** axes. One that moves property alone
+is not better than steering, and one that moves foldability alone is not better than
+`off_manifold`.
+
+**The procedure.** What was being prototyped, in four steps, all implemented:
+
+| step | flag / code |
+|---|---|
+| 1. score every residue by the **gain** the edit buys on the property | `--mask-selection gain` (`run_steering.py:786,856`) |
+| 2. blend in the prior: `gain + ν·z(density)` | `--selection-nu` (`:2061`) |
+| 3. rank, keep the top T sites, mask those | argsort over that key |
+| 4. apply the **correction** (SDEdit through the GLP) to the steered activation | corrected arm |
+
+Steps 1–3 are "where to edit", step 4 is "what to write there". `gain` is the one selection
+rule whose score is defined by the *property* rather than by the prior's density — the
+prior is needed to compute it but cancels out of the ranking (§38.6, b0db434).
+
+**Setting, from §40's sweep.** ν ∈ [0, 0.25]. The ν axis buys no foldability at all
+(non-monotone, every interval covering zero), so raising it only spends property; ν=0.25
+beats `off_manifold` on property (+0.093 [+0.017, +0.165]) at no pLDDT cost. Step 2 very
+nearly collapses to pure `gain`.
+
+**Verdict against the criterion: GPS as written transfers to ONE axis.** It buys efficacy
+(+0.323 vs random's +0.200) and folds no better than random (65.7 vs 67.4, interval
+covering zero) or than `off_manifold` (68.1). The ν blend was the attempt to make a single
+score do both jobs, and §40 is the measurement that says that axis does not exist.
+
+**What does transfer to both is the conjunction, and it is already measured.** §38.4, the
+r10 operating point: `corrected + off_manifold` gives **59.3 pLDDT at +1.743 efficacy**
+against `corrected + random`'s 52.6 / +1.703 — **+6.7 pLDDT at matched efficacy**, for
+3.8pp of composition. Both axes move, because each component moves its own: the correction
+supplies the property effect, the density rule supplies the fold. They are not additive
+(selection alone reaches 63.9 pLDDT at r30 and the combination 62.9) — "both axes" here
+means a conjunction that keeps each effect, not a super-additive one. Do not quote the r30
+cell where the correction *improves* random's foldability; §38.4 flags it as unresolved
+against §19.2's pooling.
+
+So the defensible GPS today is **steer → correct → select sites by density, at r10**, and
+`gain`'s contribution is an efficacy gain over random that costs nothing but also carries
+nothing to the fold axis.
+
+**Open, in the order that matters.**
+1. Whether `gain` and `off_manifold` can be combined so that both effects appear *in the
+   selection rule* rather than one per component. ν is not that combination; §38.4 shows
+   the per-component conjunction works, so the question is whether a rule can beat it.
+2. `gain` has only been run on gravy at R8×T4. Its efficacy win needs the charge row, which
+   has the full 9-cell grid for the other four rules (`steering_diffmean_charge_hre_*`,
+   folded 2026-10-23).
+3. Everything on this axis remains **pLDDT-only** (§13 finding 3); pTM has never moved for
+   a selection rule except for `relatedness`, which moves it the wrong way (§40).
