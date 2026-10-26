@@ -60,6 +60,7 @@ from glp_plm.experiments import style
 #: (label, run_dir, family). `family` drives colour and whether the point is joined to its
 #: neighbours; it is NOT a claim that the families are commensurable with each other.
 GAIN = "gain + nu*density"
+GPS2 = "GPS-2: density prescreen, then gain"
 COMP = "property + lambda*density"
 SOLO = "standalone"
 
@@ -70,6 +71,11 @@ ARMS = [
     (r"gain $\nu$=0.5",    f"{RUNS}/steering_diffmean_hydro_hre_gain_gravy_{CELL}_nu05",   GAIN),
     (r"gain $\nu$=1",      f"{RUNS}/steering_diffmean_hydro_hre_gain_gravy_{CELL}_nu1",    GAIN),
     (r"gain $\nu$=2",      f"{RUNS}/steering_diffmean_hydro_hre_gain_gravy_{CELL}_nu2",    GAIN),
+    # GPS-2 (§42.2): the conjunction. m is the pool kept by the density prescreen before
+    # gain's expensive forward runs; m=1.0 IS pure gain above, so that cell is its parent
+    # and is not repeated here.
+    (r"GPS-2 m=0.5",  f"{RUNS}/steering_diffmean_hydro_hre_gain_gravy_{CELL}_m05",  GPS2),
+    (r"GPS-2 m=0.25", f"{RUNS}/steering_diffmean_hydro_hre_gain_gravy_{CELL}_m025", GPS2),
     # the lambda family (§39.1): lambda=0 IS relatedness, lambda->inf IS off_manifold
     (r"composite $\lambda$=1",  f"{RUNS}/steering_diffmean_hydro_hre_composite_gravy_{CELL}",       COMP),
     (r"composite $\lambda$=3",  f"{RUNS}/steering_diffmean_hydro_hre_composite_gravy_{CELL}_lam3",  COMP),
@@ -82,6 +88,7 @@ ARMS = [
 
 FAMILY_STYLE = {
     GAIN: (style.ORANGE_DARK, "o"),
+    GPS2: (style.ORANGE_LIGHT, "v"),
     COMP: (style.PURPLE_LIGHT, "^"),
     SOLO: (style.PURPLE_DARK, "D"),
 }
@@ -97,6 +104,8 @@ LABEL_OFFSET = {
     r"composite $\lambda$=1": (-8, -6, "right"),
     r"composite $\lambda$=3": (-8, 6, "right"),
     r"composite $\lambda$=10": (8, -12, "left"),
+    r"GPS-2 m=0.5": (6, 8, "left"),
+    r"GPS-2 m=0.25": (6, -14, "left"),
     "random": (8, 6, "left"),
     "relatedness": (8, 0, "left"),
     "off-manifold": (6, -14, "left"),
@@ -148,7 +157,7 @@ def main() -> None:
 
     # ---- the scatter -----------------------------------------------------------------
     fig, ax = plt.subplots(figsize=(8.2, 6.2))
-    for fam in (GAIN, COMP):
+    for fam in (GAIN, COMP, GPS2):
         pts = [(means[l][0], means[l][1]) for l, _, f in ARMS if f == fam and l in arms]
         # off_manifold is the shared endpoint of both paths: run each family into it.
         if "off-manifold" in arms:
@@ -183,7 +192,7 @@ def main() -> None:
 
     handles = [plt.Line2D([], [], color=FAMILY_STYLE[f][0], marker=FAMILY_STYLE[f][1],
                           ls="-" if f != SOLO else "none", label=f)
-               for f in (GAIN, COMP, SOLO)]
+               for f in (GAIN, GPS2, COMP, SOLO)]
     ax.legend(handles=handles, fontsize=8, loc="lower left", frameon=False)
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)
