@@ -126,6 +126,13 @@ for _arg in "$@"; do
   if [ "$_prev" = "--selection-nu" ] && [ "$_arg" != "0.0" ] && [ "$_arg" != "0" ]; then
     LAM_TAG="${LAM_TAG}_nu$(echo "$_arg" | tr -d '.')"
   fi
+  # And for GPS-2's pool size, same rule again: m=0.25 and m=0.5 are two points of one
+  # sweep and an untagged second point would overwrite the first's metrics and figures.
+  # m=1.0 is left untagged because it reproduces pure gain, which is the cell the blended
+  # ones are compared against and which already exists under the plain name.
+  if [ "$_prev" = "--mask-prescreen" ] && [ "$_arg" != "1.0" ] && [ "$_arg" != "1" ]; then
+    LAM_TAG="${LAM_TAG}_m$(echo "$_arg" | tr -d '.')"
+  fi
   _prev="$_arg"
 done
 [ -n "$LAM_TAG" ] && echo "=== sweep point: cells tagged ${LAM_TAG}"

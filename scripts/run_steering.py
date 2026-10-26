@@ -631,6 +631,7 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
                           rank_fn: Optional[Callable[[int, float, float], None]] = None,
                           gain_aa: Optional[torch.Tensor] = None,
                           sel_nu: float = 0.0,
+                          sel_prescreen: Optional[float] = None,
                           degen_fn: Optional[Callable[[int], None]] = None
                           ) -> str:
     """Shared masked-Gibbs refinement loop (spec Part 2A/2B): starting from
@@ -849,8 +850,54 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
             sc = gain_aa.to(device).float()
             ident = lambda t: t
 
+            # GPS-2 (§42.2): PRESCREEN by the cheap density score, then rank the survivors
+            # by the expensive gain. A conjunction, not a sum -- `sel_nu` adds the prior's
+            # opinion to gain's so a high gain can override a terrible density, and this
+            # cannot: a site the prior dislikes never enters the pool. §40 measured the sum
+            # and found no interior optimum, which is what motivates trying the other shape.
+            #
+            # `sel_prescreen` is the pool size m: a fraction of the candidates when in
+            # (0, 1], an absolute count above 1. m=1.0 keeps every candidate and reproduces
+            # pure gain byte-for-byte (the argsort below is over the same set in the same
+            # order), m=k collapses to off_manifold because the pool is exactly the budget.
+            # So this is again a one-parameter family whose ENDS are two existing rules --
+            # but the interpolation is in the pool rather than the score, and the cost FALLS
+            # as m shrinks.
+            #
+            # The null to beat was fixed before this ran, and it is not "better than
+            # random": §42.3 measured gain to be orthogonal to density (Spearman -0.057,
+            # top-4 overlap 0.031 against a 0.027 null), so a gain-top site survives the
+            # pool with probability ~m/L. The compute saved and the best gain sites
+            # discarded are therefore the SAME fraction, and "same ranking but cheaper" is
+            # already dead. GPS-2 only counts if the conjunction lands ABOVE the chord
+            # between pure gain and pure off_manifold -- the statistic that killed nu.
+            pool_sel = torch.arange(cand.numel())
+            if sel_prescreen is not None and density_fn is not None:
+                m = (int(round(sel_prescreen * cand.numel())) if sel_prescreen <= 1.0
+                     else int(sel_prescreen))
+                # Never below the edit budget: a pool smaller than k would make the
+                # "rank by gain" step vacuous and silently turn the arm into off_manifold
+                # without saying so in the run name.
+                m = max(kk, min(m, cand.numel()))
+                # A full pool must be a literal NO-OP, not a prescreen that happens to
+                # keep everything. Measured, not assumed: the first version ranked by
+                # density unconditionally, so at m=1.0 `positions` came out in DENSITY
+                # order rather than position order. The set was the same, but the batch
+                # order changed, argsort broke its near-ties differently, and the
+                # trajectories diverged from round 1 -- the identity smoke against pure
+                # gain failed on every sequence. Skipping the branch keeps m=1.0
+                # byte-identical, which is what makes the blended points comparable to
+                # the parent cell they are differenced against.
+                if m < cand.numel():
+                    with torch.no_grad():
+                        _, h_pre = steerer.forward(tokens, attn, override=None)
+                    d_pre = density_fn(h_pre[0, 1:L + 1, :]).to(cand.device).float()
+                    pool_sel = torch.argsort(-d_pre[cand])[:m].cpu()
+            positions = cand[pool_sel]
+
             def _exp_score(sf, cf):
-                return (_steered_marginal_matrix(steerer, tokens, sf, cf, device).exp()
+                return (_steered_marginal_matrix(steerer, tokens, sf, cf, device,
+                                                 positions=positions).exp()
                         * sc).sum(-1)
 
             if selection == "gain":
@@ -860,7 +907,9 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
             else:
                 raw = ((_exp_score(steer_fn, correct_fn) - _exp_score(steer_fn, ident))
                        - (_exp_score(ident, correct_fn) - _exp_score(ident, ident)))
-            keys = raw[cand.to(raw.device)].float()
+            # `raw` is already restricted to `positions` (the pool), in pool order, so
+            # it is NOT re-indexed by cand here as it was before the prescreen existed.
+            keys = raw.float()
             # STRUCTURAL DEGENERACY, and it hits exactly the control arms. Both of these
             # contrasts collapse to identically zero in conditions the grid always runs:
             # `repair` is s(push,repair) - s(push,no-repair), so in the NAIVE arm -- where
@@ -890,10 +939,13 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
                     with torch.no_grad():
                         _, h_clean = steerer.forward(tokens, attn, override=None)
                     dens = density_fn(h_clean[0, 1:L + 1, :]).to(keys.device).float()[
-                        cand.to(keys.device)]
+                        positions.to(keys.device)]
                     z = lambda x: (x - x.mean()) / (x.std() + 1e-12)
                     keys = z(keys) + sel_nu * z(dens)
-                order = torch.argsort(-keys)[:kk].cpu()
+                # argsort is over the POOL, so map back to cand-space: everything
+                # downstream (perm = cand[order], and no_revisit's keep[order]) indexes
+                # candidates, and handing it pool indices would mask the wrong residues.
+                order = pool_sel[torch.argsort(-keys)[:kk].cpu()]
         elif (selection == "composite" and score_vec is not None
               and density_fn is not None):
             # Edit where the property is wrong AND the prior finds the residue odd: a
@@ -989,7 +1041,8 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
 def _steered_marginal_matrix(steerer: ESMSteerer, tokens: torch.Tensor,
                              steer_fn: Callable[[torch.Tensor], torch.Tensor],
                              correct_fn: Callable[[torch.Tensor], torch.Tensor],
-                             device: str) -> torch.Tensor:
+                             device: str,
+                             positions: Optional[torch.Tensor] = None) -> torch.Tensor:
     """Build the per-position conditional log-prob matrix A (L, 20) for `tokens`, under
     the SAME per-position steering + GLP correction masked_gibbs uses. A[i,:] is the
     model's log-distribution over the 20 canonical AAs at position i when position i is
@@ -1000,12 +1053,22 @@ def _steered_marginal_matrix(steerer: ESMSteerer, tokens: torch.Tensor,
     matrix costs two batched forwards (one clean to read each masked position's activation,
     one with the steered+corrected override to read its logits) rather than 2L sequential
     passes. This is what makes the beam search's "all single-substitution neighbour PLLs come
-    free from A" trick (arXiv:2603.10302) cheap here."""
+    free from A" trick (arXiv:2603.10302) cheap here.
+
+    `positions` restricts the batch to a subset of the interior positions, returning
+    (len(positions), 20) in that order instead of (L, 20). This is what makes a prescreen
+    actually cheaper rather than merely selective: the BATCH is the cost (L variants of
+    length L, quadratic in length, 80x worse at 650M), so narrowing the candidate set
+    without narrowing this batch would save nothing at all. Default None keeps all L,
+    which is what the beam search needs and what every run predating the prescreen did."""
     L = tokens.shape[1] - 2
-    rows = torch.arange(L, device=device)
-    cols = rows + 1                                   # interior token positions 1..L
-    batch = tokens.to(device).repeat(L, 1)            # (L, L+2)
-    batch[rows, cols] = steerer.tokenizer.mask_token_id   # variant i masks position i
+    pos = (torch.arange(L, device=device) if positions is None
+           else positions.to(device).long())
+    n = int(pos.numel())
+    rows = torch.arange(n, device=device)             # batch index, NOT the position
+    cols = pos + 1                                    # interior token positions 1..L
+    batch = tokens.to(device).repeat(n, 1)            # (n, L+2)
+    batch[rows, cols] = steerer.tokenizer.mask_token_id   # variant j masks position pos[j]
     attn = torch.ones_like(batch)
 
     _, hidden = steerer.forward(batch, attn, override=None)     # (L, L+2, d)
@@ -2058,6 +2121,14 @@ def main():
                          "two — edit where the property is wrong AND the prior finds the "
                          "residue odd. See --selection-lambda, whose endpoints ARE the two "
                          "rules it combines.")
+    ap.add_argument("--mask-prescreen", type=float, default=None,
+                    help="[--mask-selection gain/repair/interaction] GPS-2 (§42.2): keep "
+                         "only the top-m candidates by the prior's density BEFORE running "
+                         "gain's expensive forward, then rank those by gain. A fraction of "
+                         "the candidates in (0,1], an absolute count above 1. m=1.0 "
+                         "reproduces pure gain; m=k is off_manifold. Unlike --selection-nu "
+                         "this is a conjunction, not a weighted sum: a site the prior "
+                         "dislikes cannot be rescued by a high gain.")
     ap.add_argument("--selection-nu", type=float, default=0.0,
                     help="[--mask-selection gain] weight on the prior's typicality against "
                          "the edit's expected property gain, on within-pool z-scores: nu "
@@ -2289,6 +2360,14 @@ def main():
                  f"and {args.property!r} does not: the instability index is a sum over "
                  f"dipeptides, so no per-residue term exists, and charge_at_pH's terminal "
                  f"terms do not distribute over positions. GRAVY only.")
+    if args.mask_prescreen is not None:
+        if args.mask_selection not in GAIN_RULES:
+            ap.error(f"--mask-prescreen is only read by {sorted(GAIN_RULES)}, and this run "
+                     f"uses {args.mask_selection!r}; it would be silently ignored. The "
+                     f"prescreen exists to spare gain's O(L) forward, which no other rule "
+                     f"runs.")
+        if args.mask_prescreen <= 0:
+            ap.error("--mask-prescreen must be positive: a fraction in (0,1] or a count.")
     if args.selection_nu and args.mask_selection not in GAIN_RULES:
         ap.error(f"--selection-nu is only read by {sorted(GAIN_RULES)}, and this run uses "
                  f"{args.mask_selection!r}; it would be silently ignored.")
@@ -3253,6 +3332,7 @@ def main():
                                     gain_aa=(None if gain_aa_scores is None
                                              else sign * gain_aa_scores),
                                     sel_nu=args.selection_nu,
+                                    sel_prescreen=args.mask_prescreen,
                                     sel_lambda=args.selection_lambda,
                                     rank_fn=_record_ranks,
                                     degen_fn=_record_degen)
