@@ -299,6 +299,12 @@ prototyped moves one. What meets the criterion today is the per-component conjun
 `corrected + off_manifold` at r10 (§38.4): +6.7 pLDDT at matched efficacy. Do not describe
 the two as additive.
 
+**Every version of GPS is catalogued in §44** — GPS-1 (the ν sum), GPS-2 (the density
+prescreen/filter), GPS-R and GPS-I (the `repair` and `interaction` contrasts of the push ×
+repair square), GPS-B (the beam variant, designed only). It lists each one's flags and
+whether it is measured. The list is **append-only**: each verdict is tied to a specific
+cell, so renaming an entry moves the evidence out from under it.
+
 **Nothing on the selection axis beats the trade-off line.** All eleven rules sit on one
 cell in `docs/figures/selector_landscape.png` (§42.1) and none moves both axes; the only
 clearly-resolved cell is `relatedness`, resolved the wrong way (−6.33 pLDDT). Three blends
