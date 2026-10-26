@@ -160,11 +160,16 @@ def _conjunctive(cols: Dict[str, np.ndarray], k: int) -> np.ndarray:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--tables", required=True, help="comma-separated oracle TSVs")
-    ap.add_argument("--k-frac", type=float, default=0.1,
-                    help="edit budget as a fraction of L (Exp B's mask_fraction)")
-    ap.add_argument("--k-abs", type=int, default=None,
-                    help="absolute budget instead, i.e. Huang et al.'s T (their published "
-                         "cells are T=2 and T=4)")
+    ap.add_argument("--k-abs", default="2,4,8",
+                    help="edit budget as an ABSOLUTE number of sites, screened at each "
+                         "value. This is T, the live grid's budget axis: the R x T cells "
+                         "`plot_two_levers.CELLS` reads are R in {4,8,16} rounds of T in "
+                         "{2,4,8} sites, and T is a count, not a fraction, so it cannot be "
+                         "expressed as one across proteins of different length.")
+    ap.add_argument("--k-frac", type=float, default=None,
+                    help="budget as a fraction of L instead -- the SUPERSEDED 30x10% "
+                         "regime's mask_fraction. Kept only for reading old cells; a value "
+                         "here replaces the --k-abs grid.")
     ap.add_argument("--mu-grid", default="0,0.001,0.003,0.01,0.03",
                     help="gain_minus_cost's price on plausibility, in GRAVY per nat, as a "
                          "grid: one screened rule per value. mu=0 is gain_max by "
@@ -210,9 +215,23 @@ def main() -> None:
           f"-> {'enriched' if lo > 1 / 9 else 'depleted' if hi < 1 / 9 else 'at independence'}")
 
     # --- 3: offline rule screen ------------------------------------------------------
-    budget = f"k={args.k_abs} (absolute)" if args.k_abs else f"k={args.k_frac:.0%} of L"
-    print(f"\nRule screen at matched budget, {budget}. "
-          f"Sums over the selected residues:\n"
+    mu_grid = [float(m) for m in args.mu_grid.split(",") if m.strip()]
+    nu_grid = [float(m) for m in args.nu_grid.split(",") if m.strip()]
+    budgets = ([("frac", args.k_frac)] if args.k_frac
+               else [("abs", int(t)) for t in str(args.k_abs).split(",") if t.strip()])
+    for kind, b in budgets:
+        _screen(per, keys, kind, b, mu_grid, nu_grid, args.seed)
+
+    print("\nThe screen ranks ONE round's picks -- the live cells run R in {4,8,16} rounds "
+          "of T sites\nand both decoders re-score between rounds, so at T it predicts the "
+          "first round exactly\nand says which rules deserve a GPU, not what they will "
+          "score over all R.")
+
+
+def _screen(per, keys, kind: str, b, mu_grid: List[float], nu_grid: List[float],
+            seed: int) -> None:
+    budget = f"T={b} sites (one round of the live grid)" if kind == "abs" else f"k={b:.0%} of L"
+    print(f"\n=== Rule screen at matched budget, {budget}. Sums over the selected residues:\n"
           f"  gain = expected whole-protein property change from editing exactly those\n"
           f"  cost = pseudo-log-likelihood given up (nats); NEGATIVE = the model prefers "
           f"a rewrite")
@@ -220,19 +239,17 @@ def main() -> None:
           "as how\nmuch of the available property each rule captures -- not as a contest "
           "it could win.")
     print(f"\n{'rule':<18} {'sum gain':>10} {'95% CI':>20} {'sum cost':>10} {'vs gain_max':>20}")
-    mu_grid = [float(m) for m in args.mu_grid.split(",") if m.strip()]
-    nu_grid = [float(m) for m in args.nu_grid.split(",") if m.strip()]
     sel_gain, sel_cost = {}, {}
     for k_prot in keys:
         c = per[k_prot]
-        kk = args.k_abs if args.k_abs else max(1, round(args.k_frac * len(c["gain"])))
+        kk = b if kind == "abs" else max(1, round(b * len(c["gain"])))
         for name, idx in rules(c, kk, mu_grid, nu_grid).items():
             sel_gain.setdefault(name, []).append(float(c["gain"][idx].sum()))
             sel_cost.setdefault(name, []).append(float(c["cost"][idx].sum()))
     ref = np.asarray(sel_gain["gain_max"])
     for name in sel_gain:
         g, co = np.asarray(sel_gain[name]), np.asarray(sel_cost[name])
-        lo, hi = boot_ci(g, seed=args.seed)
+        lo, hi = boot_ci(g, seed=seed)
         if name == "gain_max":
             tag = "--"
         else:
@@ -242,10 +259,6 @@ def main() -> None:
             p = wilcoxon(d).pvalue if np.any(d != 0) else 1.0
             tag = f"{d.mean():+.4f} p={p:.1e}"
         print(f"{name:<18} {g.mean():>+10.4f} [{lo:>+8.4f},{hi:>+8.4f}] {co.mean():>+10.2f} {tag:>20}")
-
-    print("\nThe screen ranks FIRST edits only -- both decoders re-score after every edit, "
-          "so it says\nwhich rules deserve a GPU run, not what their end-to-end numbers "
-          "will be.")
 
 
 if __name__ == "__main__":
