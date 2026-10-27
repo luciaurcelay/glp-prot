@@ -55,7 +55,13 @@ set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:-.}"
 source scripts/cluster/env_mn5.sh
 
-CONFIG="${GLP_STEER_CONFIG:-configs/configs_lucia/esm8m_500m_4096_d24_steering_crg.yaml}"
+# NOT the _steering_crg config: its `output_dir: runs/steering_crg` is owned by crg562661
+# and is not writable by bsc070332, so run_steering dies in out_dir.mkdir before any
+# compute (measured: job 48143915, PermissionError after 14s). Use the d24 config, whose
+# output_dir (runs/uniref50_500m_4096_d24_steering) we own, and pass --eval-dir explicitly
+# the way submit_step3a_where.sh does -- that is the only thing the crg config added.
+CONFIG="${GLP_STEER_CONFIG:-configs/configs_lucia/esm8m_500m_4096_d24.yaml}"
+EVAL_DIR="${GLP_EVAL_DIR_STEER:-$GLP_DATA_ROOT/uniref50_100m/swissprot/processed}"
 TRAINED="${GLP_TRAINED_RUN:-$GLP_RUNS_ROOT/uniref50_500m_4096_d24}"
 # The canonical shared contrast §17.4's beam pilots used. Holding it fixed is what makes
 # "only the decoder's scoring changed" true.
@@ -87,6 +93,7 @@ run_arm () {   # $1 = lambda, $2 = n starts, $3 = exp-name
     --beam-density-lambda "$1" \
     --beam-density-mode "$MODE" \
     --contrast "$CONTRAST" \
+    --eval-dir "$EVAL_DIR" \
     --ckpt "$TRAINED/checkpoints/glp_final.pt" \
     --scaler "$TRAINED/checkpoints/rep_statistics.pt"
 }
