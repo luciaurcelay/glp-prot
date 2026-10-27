@@ -3792,9 +3792,9 @@ the GLP correction is applied, and the decoder rewrites them. The versions diffe
 |---|---|---|---|
 | **GPS-1** | `z(gain) + ν·z(density)`, a weighted **sum** over all L | `--mask-selection gain --selection-nu ν` | measured (§40, §42.1) |
 | **GPS-2** | density **prescreen** to top-m, then rank those by gain | `--mask-selection gain --mask-prescreen m` | measured (§43) |
-| **GPS-R** | rank by `repair` = what the correction buys, per position | `--mask-selection repair` | implemented `b0db434`, cell running 2026-10-26 |
-| **GPS-I** | rank by `interaction` = how much MORE the correction buys because the push happened | `--mask-selection interaction` | implemented `b0db434`, cell running 2026-10-26 |
-| **GPS-B** | beam decoder, not Gibbs; score `ΔPLL + λ·Δrepair` | not implemented | design only, §44.1 |
+| **GPS-R** | rank by `repair` = what the correction buys, per position | `--mask-selection repair` | measured (§45) — on the line |
+| **GPS-I** | rank by `interaction` = how much MORE the correction buys because the push happened | `--mask-selection interaction` | measured (§45) — on the line |
+| **GPS-B** | beam decoder, not Gibbs; score `ΔPLL + λ·Δrepair` | not implemented | **condition failed** (§45) — stays unbuilt, §44.1 |
 
 **GPS-1 — the sum.** ν walks from pure `gain` (ν=0) to `off_manifold` (ν→∞), both existing
 rules. Verdict (§40): the ν axis buys no foldability at all — non-monotone, every interval
@@ -3845,3 +3845,70 @@ perplexity with the sign flipped and would therefore be near-redundant with `ΔP
 
 **Not implemented deliberately.** GPS-R/GPS-I measure the same `Δrepair` quantity inside
 the loop we already have; if it carries no signal there, GPS-B is not worth building.
+**It does not** (§45, 2026-10-27): both land on the trade-off line and neither separates
+from a uniform draw. The condition failed, so GPS-B stays unbuilt.
+
+## §45 GPS-R and GPS-I land on the line (2026-10-27)
+
+The two remaining contrasts of §38.6's push × repair square, launched at the end of the
+previous session and left unanalysed. Both ran and folded on 2026-10-26 on the standard
+landscape cell — gravy, R8 × T4, 20 held-out starts per direction, alphas 0/1/5, 240
+generations each, all folded — so they drop straight into `plot_selector_landscape.py`
+beside the thirteen rules already there.
+
+`scripts/adhoc_repair_contrasts.py` is the verdict; the figure is the regenerated
+`docs/figures/selector_landscape.png`, where they are the two `+` markers.
+
+**The construction check passes first.** Both rules difference two distributions the
+correction produces, so in the naive arm there is nothing to difference and the
+implementation falls back to a uniform draw. `sel_degenerate_rounds` records exactly
+that: 8/8 rounds degenerate in the naive arm, 0/8 in the corrected arm, in both cells.
+That is the designed behaviour (§44), not a failure, and it means **the naive arm of these
+two cells is a second copy of `random`** — never read a corrected-vs-naive gap here as a
+selection effect.
+
+**Verdict: neither moves both axes.** Paired against uniform random over 39 shared init
+proteins, 4000 coherent resamples:
+
+| rule | d(efficacy) vs random | d(pLDDT) vs random | d(pTM) vs random |
+|---|---|---|---|
+| GPS-R `repair` | +0.065 [−0.028, +0.153] | −2.68 [−5.96, +0.48] | −0.019 [−0.049, +0.012] |
+| GPS-I `interaction` | +0.063 [−0.057, +0.188] | +0.14 [−2.72, +3.16] | −0.016 [−0.043, +0.009] |
+
+Every interval covers zero. For scale, `gain` is the only rule on the cell whose efficacy
+margin excludes zero (+0.122 [+0.002, +0.244]); these two sit at about half of it with
+intervals twice as wide.
+
+**And they are on the trade-off line, which is the real test.** Height alone is not a
+result on this cell — a rule that steers less also damages less — so the question §42.1
+poses is whether a rule beats the exchange rate the others already offer. Fitting
+pLDDT = 68.43 − 9.49 · efficacy by OLS over the other thirteen rules, **holding the two
+cells under test out of their own reference line**, and refitting the line inside every
+resample so its uncertainty is carried:
+
+- GPS-R: **−1.17 pLDDT above the line** [−4.21, +1.24] — on the line.
+- GPS-I: **+1.61 pLDDT above the line** [−0.37, +3.31] — on the line.
+- On pTM both are flatly null: +0.006 [−0.018, +0.031] and +0.009 [−0.016, +0.031].
+
+GPS-I is the better-looking of the two and still does not clear it. Its interval excludes
+zero on neither metric, and the one metric where its point estimate is positive (pLDDT) is
+the metric §13 finding 3 warns is gamed by compositional skew.
+
+**What this closes.** §44.1 deliberately did not implement GPS-B on the stated condition
+that `Δrepair` be shown to carry signal inside the loop we already have. It does not:
+ranking sites by what the correction buys there (GPS-R) folds no better than ranking them
+at random, and conditioning that on the push having happened (GPS-I) adds nothing. **GPS-B
+stays unbuilt**, and the registry entry should say "not implemented — condition failed"
+rather than "design only".
+
+The dissociation worth keeping is the same one §41 already states and this strengthens:
+**the prior ranks, it does not act.** GPS-I is the one rule on this branch that a
+covariance cannot compute at all — it needs a model that maps an off-manifold activation
+back, not merely one that scores typicality — and it is indistinguishable from a uniform
+draw. The correction's value is in what it does to the activation (the property axis),
+not in what its per-position bookkeeping says about where to edit.
+
+**Caveats, both inherited.** One property at one (R, T): §29 showed a selection result can
+reverse across the rounds grid, and the §28 margin that survived at 30 rounds reversed at
+1. And n=39 paired inits on a cell where the whole selector landscape spans ~7 pLDDT means
+this cell can only rule out a large effect, not a small one.

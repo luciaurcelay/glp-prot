@@ -1,9 +1,10 @@
 #!/usr/bin/env python
 """Every selection rule this branch has run, on one cell: efficacy against foldability.
 
-The branch has accumulated eleven selectors across three separate sweeps (§38 the grid,
-§39 the lambda axis, §40 the nu axis) and they have never been read side by side, because
-each sweep plotted its own axis. They are all on the SAME cell -- gravy, R8 x T4, 20
+The branch has accumulated fifteen selectors across four separate sweeps (§38 the grid,
+§39 the lambda axis, §40 the nu axis, §45 the two repair contrasts) and they have never
+been read side by side, because each sweep plotted its own axis. They are all on the SAME
+cell -- gravy, R8 x T4, 20
 held-out starts per direction, alphas 0/1/5, corrected arm -- so a single scatter is
 legitimate here and would not be across cells.
 
@@ -62,6 +63,7 @@ from glp_plm.experiments import style
 GAIN = "gain + nu*density"
 GPS2 = "GPS-2: density prescreen, then gain"
 COMP = "property + lambda*density"
+RPR = "GPS-R / GPS-I: repair contrasts"
 SOLO = "standalone"
 
 ARMS = [
@@ -76,6 +78,10 @@ ARMS = [
     # and is not repeated here.
     (r"GPS-2 m=0.5",  f"{RUNS}/steering_diffmean_hydro_hre_gain_gravy_{CELL}_m05",  GPS2),
     (r"GPS-2 m=0.25", f"{RUNS}/steering_diffmean_hydro_hre_gain_gravy_{CELL}_m025", GPS2),
+    # GPS-R / GPS-I (§45): the two other contrasts of §38.6's push x repair square. Not a
+    # family -- they are two separate rules, not a path -- so they are NOT joined.
+    ("GPS-R repair",      f"{RUNS}/steering_diffmean_hydro_hre_repair_gravy_{CELL}",      RPR),
+    ("GPS-I interaction", f"{RUNS}/steering_diffmean_hydro_hre_interaction_gravy_{CELL}", RPR),
     # the lambda family (§39.1): lambda=0 IS relatedness, lambda->inf IS off_manifold
     (r"composite $\lambda$=1",  f"{RUNS}/steering_diffmean_hydro_hre_composite_gravy_{CELL}",       COMP),
     (r"composite $\lambda$=3",  f"{RUNS}/steering_diffmean_hydro_hre_composite_gravy_{CELL}_lam3",  COMP),
@@ -90,6 +96,7 @@ FAMILY_STYLE = {
     GAIN: (style.ORANGE_DARK, "o"),
     GPS2: (style.ORANGE_LIGHT, "v"),
     COMP: (style.PURPLE_LIGHT, "^"),
+    RPR: (style.PURPLE_MID, "P"),
     SOLO: (style.PURPLE_DARK, "D"),
 }
 
@@ -106,6 +113,8 @@ LABEL_OFFSET = {
     r"composite $\lambda$=10": (8, -12, "left"),
     r"GPS-2 m=0.5": (6, 8, "left"),
     r"GPS-2 m=0.25": (6, -14, "left"),
+    "GPS-R repair": (-45, -26, "right"),
+    "GPS-I interaction": (0, 13, "center"),
     "random": (8, 6, "left"),
     "relatedness": (8, 0, "left"),
     "off-manifold": (6, -14, "left"),
@@ -191,8 +200,8 @@ def main() -> None:
                  fontsize=11)
 
     handles = [plt.Line2D([], [], color=FAMILY_STYLE[f][0], marker=FAMILY_STYLE[f][1],
-                          ls="-" if f != SOLO else "none", label=f)
-               for f in (GAIN, GPS2, COMP, SOLO)]
+                          ls="none" if f in (SOLO, RPR) else "-", label=f)
+               for f in (GAIN, GPS2, COMP, RPR, SOLO)]
     ax.legend(handles=handles, fontsize=8, loc="lower left", frameon=False)
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)

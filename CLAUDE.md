@@ -301,17 +301,24 @@ the two as additive.
 
 **Every version of GPS is catalogued in §44** — GPS-1 (the ν sum), GPS-2 (the density
 prescreen/filter), GPS-R and GPS-I (the `repair` and `interaction` contrasts of the push ×
-repair square), GPS-B (the beam variant, designed only). It lists each one's flags and
-whether it is measured. The list is **append-only**: each verdict is tied to a specific
+repair square), GPS-B (the beam variant, never built — its precondition failed in §45).
+It lists each one's flags and whether it is measured. The list is **append-only**: each verdict is tied to a specific
 cell, so renaming an entry moves the evidence out from under it.
 
-**Nothing on the selection axis beats the trade-off line.** All eleven rules sit on one
-cell in `docs/figures/selector_landscape.png` (§42.1) and none moves both axes; the only
+**Nothing on the selection axis beats the trade-off line.** All fifteen rules sit on one
+cell in `docs/figures/selector_landscape.png` (§42.1, §45) and none moves both axes; the only
 clearly-resolved cell is `relatedness`, resolved the wrong way (−6.33 pLDDT). Three blends
 are now discarded against the chord between their own parents — composite λ (§39.1), ν
 (§40), and **GPS-2** (§43), the density prescreen that made the blend a filter instead of
 a sum (`--mask-prescreen m`; m=1.0 reproduces pure gain byte-for-byte, and the identity
-smoke that proves it caught a real bug — see the commit).
+smoke that proves it caught a real bug — see the commit). **GPS-R and GPS-I** (§45) are
+discarded the same way, against the line fitted on the other thirteen rules: −1.17 and
++1.61 pLDDT above it, both intervals covering zero, and neither separates from a uniform
+draw on either axis. That kills GPS-B by its own preregistered condition — `Δrepair`
+carries no site-selection signal — so the beam variant stays unbuilt. Both rules
+**degenerate to a uniform draw in the naive arm by construction** (8/8 rounds, recorded in
+`sel_degenerate_rounds`), so a corrected-vs-naive gap in those two cells is not a
+selection effect.
 
 **GPS-2's one positive result is a cost result, and it refutes the prediction written
 before it ran.** §42.3 argued from the measured `gain`⊥density orthogonality that a
