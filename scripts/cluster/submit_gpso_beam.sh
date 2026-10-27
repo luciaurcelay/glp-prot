@@ -26,18 +26,32 @@
 # the canonical shared contrast, relative alphas, E=10, beam width 5. Do NOT raise E "while
 # we are here": §17.4 records that E>=50 blows through the 2h wall at n10.
 #
-# ARMS. The lambda=0 cell is an IDENTITY CHECK, not a comparison arm, and is deliberately
-# run at 2 starts rather than 10: the full lambda=0 cell at these exact settings already
-# exists as `steering_diffmean_hydro_beam_e10_n10` (§17.4), so the real verification is to
-# diff this run's rows against it. lambda=0 skips the density forward entirely and leaves
-# the Gumbel stream untouched, so the identity must hold byte-for-byte -- if it does not,
-# the term is leaking into the no-op arm and nothing downstream is interpretable. That
-# exact smoke caught a real ordering bug when GPS-2 was added (§43); it is cheap and it has
-# already paid for itself once.
+# ARMS. The lambda=0 cell is an IDENTITY CHECK, not a comparison arm: the full lambda=0
+# cell at these exact settings already exists as `steering_diffmean_hydro_beam_e10_n10`
+# (§17.4), so the real verification is to diff this run's rows against it. lambda=0 skips
+# the density forward entirely and leaves the Gumbel stream untouched, so the identity must
+# hold byte-for-byte -- if it does not, the term is leaking into the no-op arm and nothing
+# downstream is interpretable. That exact smoke caught a real ordering bug when GPS-2 was
+# added (§43) and it has already paid for itself once.
+#
+# EVERY CELL RUNS THE FULL HELD-OUT SET -- 20 starts per direction, 40 inits, 480 rows.
+# `--n-sequences` is IGNORED for Exp B (run_steering.py:2694: the paired design uses every
+# held-out sequence) and `--max-heldout` is the only way to shrink a run. An earlier
+# version of this script passed `--n-sequences 2` / `10` and its header claimed the
+# identity cell ran "at 2 starts rather than 10"; both were no-ops and the claim was false.
+# The pilot it diffs against is itself named `n10` but holds 40 inits, for the same reason.
+# Two consequences, measured rather than assumed:
+#   - COST: the §17.4 pilot took ~38 min for one such cell at E=10 (its config.yaml 16:29
+#     -> CSV 17:07). Four cells is ~2h32 against the 2h wall, so THE LAST ARM IS EXPECTED
+#     TO BE CUT. Nothing is wasted: each cell is its own --exp-name and run_steering skips
+#     completed cells, so resubmitting finishes the sweep. Set GLP_MAX_HELDOUT to fit one
+#     job instead, at the cost of power.
+#   - UPSIDE: the identity cell now overlaps the pilot's 40 inits completely rather than on
+#     a 2-init subset, which is a stronger byte-for-byte test than was intended.
 #
 #   GLP_LAMBDAS   lambdas to sweep at full n (default 0.5,1,2)
 #   GLP_MODE      resid (GPS-O, default) | raw (GPS-M, the control that prices the residual)
-#   GLP_NSEQ      starts for the real arms (default 10, matching the pilots)
+#   GLP_MAX_HELDOUT  cap starts per direction (default: unset = all 20, matching the pilot)
 #   GLP_SKIP_IDENTITY=1   skip the lambda=0 identity cell
 #
 # Submit from the repo root:
@@ -70,23 +84,27 @@ CONTRAST="${GLP_CONTRAST:-$GLP_RUNS_ROOT/steering_crg/steering_diffmean_hydro/gr
 # Relative alphas, matching the pilots: raw alpha is in units of 1/||v|| and these cells
 # are meant to sit beside the existing beam runs.
 ALPHAS="${GLP_ALPHAS:-0,0.257,1}"
+# NSEQ is a NAME TAG ONLY, not a count: it is baked into the run-dir leaf and the leaves
+# must stay byte-identical across resubmissions or a resumed job writes to a fresh dir and
+# re-runs cells it already finished. The real start count is MAX_HELDOUT (unset = all).
 NSEQ="${GLP_NSEQ:-10}"
+MAX_HELDOUT="${GLP_MAX_HELDOUT:-}"
 EDITS="${GLP_EDITS:-10}"
 WIDTH="${GLP_BEAM_WIDTH:-5}"
 MODE="${GLP_MODE:-resid}"
 LAMBDAS="${GLP_LAMBDAS:-0.5,1,2}"
 
-run_arm () {   # $1 = lambda, $2 = n starts, $3 = exp-name
+run_arm () {   # $1 = lambda, $2 = exp-name
   echo
-  echo "=== GPS-${MODE} beam arm: lambda=$1, n=$2, E=$EDITS, B=$WIDTH  -> steering_$3"
+  echo "=== GPS-${MODE} beam arm: lambda=$1, heldout=${MAX_HELDOUT:-all}, E=$EDITS, B=$WIDTH  -> steering_$2"
   python scripts/run_steering.py \
     --config "$CONFIG" \
     --experiment B \
-    --exp-name "$3" \
+    --exp-name "$2" \
     --property gravy \
     --alphas "$ALPHAS" \
     --alpha-mode relative \
-    --n-sequences "$2" \
+    ${MAX_HELDOUT:+--max-heldout "$MAX_HELDOUT"} \
     --decoder beam \
     --n-edits "$EDITS" \
     --beam-width "$WIDTH" \
@@ -99,7 +117,7 @@ run_arm () {   # $1 = lambda, $2 = n starts, $3 = exp-name
 }
 
 if [ "${GLP_SKIP_IDENTITY:-0}" != "1" ]; then
-  run_arm 0 2 "beam_e${EDITS}_gpso_identity"
+  run_arm 0 "beam_e${EDITS}_gpso_identity"
 fi
 
 for LAM in $(echo "$LAMBDAS" | tr ',' ' '); do
@@ -107,7 +125,7 @@ for LAM in $(echo "$LAMBDAS" | tr ',' ' '); do
   # alone, so a shared name would make each arm silently clobber the previous one's
   # metrics and figures (CLAUDE.md, the Exp B naming rule).
   TAG="$(echo "$LAM" | tr -d '.' )"
-  run_arm "$LAM" "$NSEQ" "beam_e${EDITS}_gps${MODE}_lam${TAG}_n${NSEQ}"
+  run_arm "$LAM" "beam_e${EDITS}_gps${MODE}_lam${TAG}_n${NSEQ}"
 done
 
 echo
