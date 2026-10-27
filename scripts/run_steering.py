@@ -1089,7 +1089,10 @@ def steered_beam_search_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
                                  beam_width: int, n_edits: int, temperature: float,
                                  generator: torch.Generator, device: str,
                                  select_fn: Optional[Callable[[int, str], float]] = None,
-                                 log_fn: Optional[Callable[[int, str], None]] = None) -> str:
+                                 log_fn: Optional[Callable[[int, str], None]] = None,
+                                 density_fn: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
+                                 density_lambda: float = 0.0,
+                                 density_mode: str = "resid") -> str:
     """Temperature-annealed stochastic beam search over pseudo-log-likelihood (Ruffolo-style,
     arXiv:2603.10302), used here as an alternative decoder to masked_gibbs_generate. Instead
     of many rounds of blind masked-Gibbs resampling (which rewrites already-correct residues
@@ -1108,7 +1111,38 @@ def steered_beam_search_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
     Gumbel noise to PLL/temperature (higher temperature = more diversity, per the paper's note
     that the softmax temperature scales the likelihood term but not the Gumbel term), and keep
     the global top-`beam_width`. Returns the highest-PLL sequence found (or, if `select_fn` is
-    given, the highest-scoring one under it)."""
+    given, the highest-scoring one under it).
+
+    `density_lambda` > 0 adds the prior's own per-position signal to that score — GPS-M and
+    GPS-O of the §44 registry, selected by `density_mode`:
+
+        score[k,a] = ΔPLL[k,a]/T  +  λ·z(term_k)  +  Gumbel
+
+      "raw"   (GPS-M) term_k = the GLP's flow-matching loss at position k.
+      "resid" (GPS-O) term_k = that loss with the part the decoder's OWN pppl already
+              carries regressed out, fitted within this sequence's L positions.
+
+    Why `resid` is the default. The beam's first term IS a pseudo-likelihood, and §21.5
+    measured Spearman(GLP loss, pppl) = −0.589 — so a raw density term largely re-weights
+    `ΔPLL` against itself rather than adding anything. Out of sample (§48) the residual's
+    junk-removal replicates and a Mahalanobis residual built the same way does NOT, so the
+    residual is the part that is specific to the trained prior. Its foldability half is
+    k-dependent and much smaller than §21.5 claimed; read §48 before quoting an effect.
+
+    The term is per POSITION, broadcast over the 20 substitutions, and that is a real
+    limitation rather than an approximation: a masked position's activation does not depend
+    on which residue you would write there, so this re-ranks WHERE to edit and never WHICH
+    substitution to make. A per-substitution density would cost 20L forwards, against the
+    two this takes. Note that "where to edit" is the axis §45.1 found saturated in Gibbs —
+    but the beam picks edits from the whole (L, 20) landscape rather than masking a fixed
+    budget, so that verdict does not transfer and is what this is for.
+
+    Sign: positive λ prefers HIGH loss / HIGH residual, i.e. the `off_manifold` end, which
+    is the direction measured to help in §28/§29. Negative λ gives the `typical` end.
+
+    λ=0 (the default) skips the extra forward entirely and reproduces every pre-existing
+    beam run byte-for-byte, including its RNG stream: the Gumbel draw is unchanged and the
+    term is added after it."""
     tok = steerer.tokenizer
     L = init_tokens.shape[1] - 2
     valid_ids = steerer.valid_aa_ids.tolist()
@@ -1125,6 +1159,29 @@ def steered_beam_search_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
         return torch.tensor([id_to_idx.get(t, -1) for t in tokens[0, 1:L + 1].tolist()])
 
     best_seq, best_score = None, float("-inf")
+    use_density = density_fn is not None and abs(density_lambda) > 0.0
+
+    def density_term(tokens: torch.Tensor, cur_lp: torch.Tensor) -> torch.Tensor:
+        """z-scored per-position editability bonus from the prior; see the docstring."""
+        with torch.no_grad():
+            t = tokens.to(device)
+            _, h_clean = steerer.forward(t, torch.ones_like(t), override=None)
+        dens = density_fn(h_clean[0, 1:L + 1, :]).float().cpu()
+        if density_mode == "resid":
+            x = cur_lp.float()
+            ok = torch.isfinite(x) & torch.isfinite(dens)
+            if int(ok.sum()) > 2:
+                ones = torch.ones(int(ok.sum()))
+                design = torch.stack([ones, x[ok]], dim=1)
+                beta = torch.linalg.lstsq(design, dens[ok].unsqueeze(1)).solution.squeeze(1)
+                dens = dens - (beta[0] + beta[1] * x)
+        sd = float(dens.std())
+        if not (sd > 1e-8) or not torch.isfinite(dens).all():
+            # A flat or non-finite term must contribute NOTHING rather than a NaN that
+            # silently poisons every candidate's score (the `gain` family's degeneracy
+            # lesson, SITE_COLUMNS).
+            return torch.zeros(L)
+        return (dens - dens.mean()) / sd
 
     def consider(tokens: torch.Tensor, round_idx: int):
         nonlocal best_seq, best_score
@@ -1159,6 +1216,8 @@ def steered_beam_search_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
             neigh_pll = base_pll + delta                        # (L,20)
             gumbel = -torch.log(-torch.log(torch.rand(L, 20, generator=generator).clamp_min(1e-12)))
             noisy = neigh_pll / max(temperature, 1e-6) + gumbel
+            if use_density:
+                noisy = noisy + density_lambda * density_term(tokens, cur_lp).unsqueeze(1)
             noisy[~torch.isfinite(neigh_pll)] = float("-inf")
             flat = noisy.flatten()
             kk = min(beam_width, int(torch.isfinite(flat).sum()))
@@ -2134,7 +2193,7 @@ def main():
                          "the edit's expected property gain, on within-pool z-scores: nu "
                          "reads as SD of property given up per SD of typicality bought. "
                          "0 is pure gain. The offline screen (11,221 held-out residues) "
-                         "puts nu=0.25 at 95% of pure gain's property at every T, so that "
+                         "puts nu=0.25 at 95%% of pure gain's property at every T, so that "
                          "is the cell to run against 0 -- it says whether the 5%% given up "
                          "comes back as foldability. Inert for every other rule.")
     ap.add_argument("--selection-lambda", type=float, default=1.0,
@@ -2183,6 +2242,23 @@ def main():
     ap.add_argument("--n-edits", type=int, default=5,
                     help="[--decoder beam] number of single-residue edits from the seed "
                          "(paper: 3-5). This is the whole edit budget, vs gibbs' ~3x rewrite.")
+    ap.add_argument("--beam-density-lambda", type=float, default=0.0,
+                    help="[--decoder beam] GPS-M/GPS-O (§44): weight on the prior's own "
+                         "per-position signal, added to the edit score as "
+                         "lambda*z(term) alongside dPLL/T. Positive prefers the "
+                         "off_manifold end (high loss), negative the typical end. 0 (the "
+                         "default) skips the extra forward and reproduces every existing "
+                         "beam run byte-for-byte. The term is per POSITION, so it re-ranks "
+                         "WHERE to edit, never which substitution — see the function "
+                         "docstring.")
+    ap.add_argument("--beam-density-mode", choices=["resid", "raw"], default="resid",
+                    help="[--beam-density-lambda] 'resid' (GPS-O, the default) regresses "
+                         "the prior's loss on the decoder's own per-position pppl and uses "
+                         "only the residual, because the beam's first term IS a "
+                         "pseudo-likelihood and §21.5 measured the two to correlate at "
+                         "-0.589. 'raw' (GPS-M) uses the loss itself and is the control "
+                         "that prices that correction — run it as GPS-O's control, not "
+                         "on its own (§47.2).")
     ap.add_argument("--beam-temperature", type=float, default=1.5,
                     help="[--decoder beam] stochastic-beam-search temperature (paper: 1.5); "
                          "scales the PLL term relative to the Gumbel noise, so higher = more "
@@ -3295,7 +3371,15 @@ def main():
                                         steerer, init_tokens, steer_fn, correct_fn,
                                         beam_width=args.beam_width, n_edits=args.n_edits,
                                         temperature=args.beam_temperature, generator=g, device=device,
-                                        select_fn=_sel, log_fn=log_fn)
+                                        select_fn=_sel, log_fn=log_fn,
+                                        # GPS-M / GPS-O (§44, §47.2-3). Same per-position
+                                        # statistic the Gibbs selectors rank by; inert at
+                                        # the default lambda=0, which costs no forward.
+                                        density_fn=lambda a: fm.per_sample_loss(
+                                            model, scaler, a, n_repeats=args.n_repeats,
+                                            device=device, generator=g_dens),
+                                        density_lambda=float(args.beam_density_lambda),
+                                        density_mode=args.beam_density_mode)
                                 return masked_gibbs_generate(
                                     steerer, init_tokens, steer_fn, correct_fn, args.mask_fraction,
                                     args.n_rounds, args.stabilize_tol, args.sample_mode,
