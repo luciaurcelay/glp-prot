@@ -107,6 +107,21 @@ NSEQ="${GLP_NSEQ:-20}"
 # Expect small steering efficacy there; that is the trade this grid is measuring.
 ROUNDS_LIST="${GLP_ROUNDS_LIST:-${GLP_ROUNDS:-30}}"
 
+# Which selection rules to run. The default is the original three and reproduces every
+# existing cell byte-for-byte; override to add an arm to a grid whose controls are already
+# on disk, which is the only reason this is a variable:
+#
+#   GLP_SELECTIONS=gain GLP_ROUNDS_LIST=1,10 sbatch scripts/cluster/submit_step3a_where.sh
+#   GLP_SELECTIONS=gain GLP_ROUNDS=30 GLP_TAG=n20 sbatch scripts/cluster/submit_step3a_where.sh
+#
+# Note the second line's TAG: the GRAVY 30-round cells carry the bare `n20` tag (SS28), not
+# `r30_n20`, so a new r30 arm must be given it explicitly or it lands in a cell of its own
+# and is paired against nothing.
+#
+# `gain` needs a property that decomposes over residues (run_steering.py GAIN_RULES), so
+# it is GRAVY-only here -- charge is a per-residue sum but the run errors on it, see SS41.
+SELECTIONS="${GLP_SELECTIONS:-random off_manifold typical}"
+
 if [ "${SMOKE:-0}" = "1" ]; then
   NSEQ=2; ROUNDS_LIST="5"; ALPHAS="0,5"
   echo "=== SMOKE MODE: $NSEQ starts/direction, rounds $ROUNDS_LIST, alphas $ALPHAS"
@@ -117,7 +132,7 @@ for ROUNDS in $(echo "$ROUNDS_LIST" | tr ',' ' '); do
   # the analyzer -- which already keys on --property and --tag -- needs no change. SMOKE
   # keeps its own tag so a smoke test can never land on a real cell.
   if [ "${SMOKE:-0}" = "1" ]; then TAG="smoke"; else TAG="${GLP_TAG:-r${ROUNDS}_n${NSEQ}}"; fi
-  for SEL in random off_manifold typical; do
+  for SEL in $SELECTIONS; do
     NAME="3a_${SEL}_${PROPERTY}_${TAG}"
     echo
     echo "=== step 3A arm: $PROPERTY, $ROUNDS rounds, --mask-selection $SEL  -> steering_$NAME"
