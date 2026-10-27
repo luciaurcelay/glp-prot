@@ -4150,3 +4150,61 @@ Push hard in early rounds, coast late. Registered **as a discard** so nobody re-
 it: §17.5 already measured α saturation, so the headroom is at an end of the range the
 schedule would spend its time in. If it is ever revived it needs a reason that engages
 with §17.5, not a fresh intuition.
+
+## §48 §21.5's residual selector, out of sample: half of it replicates (2026-10-27)
+
+§47.3 made GPS-O conditional on confirming §21.5 on runs it was not chosen on. Done, and
+it cost one CPU minute: `scripts/analyze_typicality_selector.py` is a pure re-analysis of
+CSVs already on disk. Held-out pool = the three **650M** runs (hydro/charge/instability)
+plus `thermo_thermostability_mf1`, n=3660 rows, 108 degenerate (3.0%), none of which
+contributed to the ~6×2 search that produced §21.5. Output:
+`runs/typicality_selector_heldout/typicality_selector.json`.
+
+**Verdict: the junk-removal half replicates and is GLP-specific; the foldability half does
+not replicate at the operating point.** Stratified (within each alpha × arm × direction
+cell, so alpha leakage cannot produce it), pooled over the four runs:
+
+| selector | k | %degen (strat) | p | clean pLDDT vs pool |
+|---|---|---|---|---|
+| `resid_high` | 0.05 | **0.5%** | 0.022 | +0.9 (p=0.63) |
+| `resid_high` | 0.10 | **0.8%** | 0.0029 | +1.7 (p=0.14) |
+| `resid_high` | 0.20 | **0.8%** | 1.7e-05 | **+2.8** (p=2.5e-04) |
+| `resid_high` | 0.50 | **1.1%** | 4.1e-12 | **+4.0** (p=3e-11) |
+| `pppl_high` | 0.10 | 0.5% | 6.5e-04 | **−17.7** (p=1.4e-79) |
+| `glp_high` | 0.10 | 1.6% | 0.062 | **+11.5** (p=2.2e-31) |
+| `maha_resid_high` | 0.10 | 1.6% | 0.062 | −5.0 (p=4.1e-07) |
+
+Three readings, in order of what they cost us:
+
+1. **The shape survives.** The free baseline `pppl_high` matches `resid_high` on junk
+   (0.5%) and is catastrophic on foldability (−17.7 pLDDT); `glp_high` folds superbly
+   (+11.5) and removes no junk (p=0.06). Only the residual is non-terrible on both. That
+   is exactly §21.5's argument and it holds on runs it was not fitted on.
+2. **The magnitude does not.** §21.5 reported `resid_high` at **59.3 clean pLDDT, ~+6 over
+   its pool**, at k=0.10/0.20. Here the same selector at k=0.10 is **+1.7 and not
+   significant**; it only clears zero at k≥0.20, and at +2.8 rather than +6. So the
+   both-axes result exists out of sample **only at k≥0.20**, and the k=0.05–0.10 operating
+   point §21.5 highlighted is a one-axis result. Quote §21.5's +6 as in-sample only.
+3. **It is not a covariance.** `maha_resid_high` — the identical construction on the
+   Gaussian, built as the control for exactly this — removes no junk (1.6%, p=0.06) and
+   costs 5 pLDDT. The residual is something the GLP knows that a Mahalanobis distance
+   residualized the same way does not. Given §24/§25's selector-parity results, this is
+   the more valuable half of the section.
+
+**Consequence for GPS-O (§47.3): the precondition is PARTIALLY met, and the design must
+change before it is built.** GPS-O was motivated by "both axes at once". Out of sample
+that holds at k≥0.20 and fails at the small-k end — and a beam's edit score is used at its
+extreme tail, which is the k=0.05 regime, where foldability is null. So:
+
+- Do **not** build GPS-O as a top-k site filter at small k; that is the cell where it
+  does not work.
+- The defensible form is as a **soft score term over a broad candidate set** (λ·residual
+  added to `ΔPLL`, which weights all candidates rather than cutting a 5% tail) — which is
+  what GPS-O was actually specified as. The k-sweep is a *diagnostic* of the signal, not
+  the mechanism, and the two should not be confused.
+- Its honest advertised effect is now **junk removal with a small, k-dependent foldability
+  gain**, not §21.5's +6.
+
+**Still not done:** per-property replication. The pooled result is the headline by design
+(§21.5 point 3: the test is underpowered per property), but "pooled over four runs" and
+"replicates on each" are different claims and only the first is established.
