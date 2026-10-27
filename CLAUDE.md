@@ -375,9 +375,11 @@ in a paper.
 
 **Next up is GPS-0's own coverage, not a sixteenth selector** (§46.1, in order): replicate
 the r10 conjunction on **charge and instability** (the baseline is gravy-only); resolve the
-r30 correction-helps-random cell against §19.2's pooling; put `gain` on the rounds grid
-against `off_manifold` (all fifteen selectors were ranked on the single r8×T4 cell, so
-"the selection axis is saturated" is a one-cell claim).
+r30 correction-helps-random cell against §19.2's pooling. The third item — `gain` on the
+rounds grid — **is done (§49)**: `gain` is null against random at r1/r10/r30
+(p=0.81/0.046/0.32, and that middle cell fails §29's own preregistered p<0.01 rule), while
+`off_manifold` out-margins it four to one at r30 (+0.046 vs +0.012 pTM). GPS-0 keeps its
+selector, and "the selection axis is saturated" is no longer a one-cell claim.
 
 **Still open (steering):** Step 4 (in-sampler guidance) is the next experiment and nothing
 in it has run — `docs/PLAN_steps_3_4.md` is its authoritative task list, and its η=0 control

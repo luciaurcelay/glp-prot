@@ -4021,11 +4021,11 @@ GPS-0-vs-gain comparison exists outside that single cell.
    (`analyze_property_specificity.py`) already exists. Two `submit_steering.sh` + folds.
 2. **Resolve the r30 correction-helps-random cell** against §19.2's pooling. Cheap: it is
    a re-read plus one matched cell, and it is load-bearing for the headline.
-3. **Put `gain` on the rounds grid** (r1/r10/r30) against `off_manifold`, both corrected.
-   This is the one comparison that would say whether GPS-0's density rule is the right
-   choice of selector at the operating point, rather than the only one that was measured
-   there. It is also the cheapest way to check whether §45's "the selection axis is
-   saturated" holds away from r8×T4 — all fifteen rules were ranked on that one cell.
+3. ~~**Put `gain` on the rounds grid** (r1/r10/r30) against `off_manifold`, both
+   corrected.~~ **DONE — §49.** `gain` is null against random at all three round counts
+   (p=0.81/0.046/0.32, the middle one failing §29's own p<0.01 rule) and `off_manifold`
+   out-margins it four to one at r30. GPS-0 keeps its selector, and "the selection axis is
+   saturated" is no longer a one-cell claim.
 
 Not on this list: a sixteenth selection rule. §45's forest is fifteen rules on one cell
 with one interval clear of zero, pointing down.
@@ -4208,3 +4208,64 @@ extreme tail, which is the k=0.05 regime, where foldability is null. So:
 **Still not done:** per-property replication. The pooled result is the headline by design
 (§21.5 point 3: the test is underpowered per property), but "pooled over four runs" and
 "replicates on each" are different claims and only the first is established.
+
+## §49 `gain` on the rounds grid: saturated away from r8×T4 too (2026-10-27)
+
+§46.1 item 3, done. The three `3a_gain_gravy` cells (r1 / r10 / r30) generated on
+2026-10-27 and folded the same evening; analysed with `analyze_step3a_where.py --arms
+random off_manifold typical gain` at tags `r1_n20` / `r10_n20` / `n20`. Outputs:
+`runs/step3a_where_gain_{r1_n20,r10_n20,n20}/step3a_where.json`.
+
+Clean pTM against `random`, paired on the 240 cells every arm shares (clean = gate-passing
+on both sides, n≈228–235), with the attributable efficacy diff at α=5 beside it:
+
+| rounds | arm | clean pTM vs random | p | efficacy diff (α=5) | p |
+|---|---|---|---|---|---|
+| r1  | off_manifold | **−0.0093** | 4.2e-03 | −0.0219 | 0.502 |
+| r1  | typical      | −0.0007 | 0.711 | −0.0453 | 0.042 |
+| r1  | **gain**     | +0.0027 | 0.807 | +0.0340 | 0.057 |
+| r10 | off_manifold | +0.0182 | 0.020 | −0.0152 | 0.777 |
+| r10 | typical      | +0.0309 | 2.8e-03 | **−0.1814** | 0.013 |
+| r10 | **gain**     | +0.0220 | 0.046 | +0.0946 | 0.113 |
+| r30 | off_manifold | **+0.0463** | 6.2e-08 | +0.0785 | 0.628 |
+| r30 | typical      | −0.0316 | 1.5e-05 | **−0.2482** | 0.003 |
+| r30 | **gain**     | +0.0117 | 0.322 | +0.1016 | 0.220 |
+
+Clean pLDDT and junk, same cells:
+
+| rounds | random | off_manifold | typical | gain |
+|---|---|---|---|---|
+| r1  | 70.78 / 2.5% | 70.59 / 2.5% | 70.11 / 2.5% | 70.91 / 2.5% |
+| r10 | 53.41 / 2.5% | 59.44 / 3.3% | 52.51 / 2.1% | 55.74 / 2.9% |
+| r30 | 55.26 / 2.9% | 63.44 / 5.4% | 46.19 / 2.5% | 56.21 / 3.8% |
+
+Four readings:
+
+1. **`gain` never beats `random`, at any round count** — p = 0.81 / 0.046 / 0.32. Its one
+   sub-0.05 cell (r10) **fails §29's preregistered p<0.01 rule**, the same rule that
+   discarded `off_manifold`'s r10 cell; applying it to one arm and not the other is how a
+   saturated axis grows a winner. So §45's "the selection axis is saturated" now holds for
+   `gain` at three round counts and not only at r8×T4 — which is what item 3 was for.
+2. **`off_manifold` stays the only selector that wins, and `gain` is not a substitute for
+   it.** At r30 the margins are +0.0463 (p=6e-08) against +0.0117 (p=0.32) — a factor of
+   four, in the cell GPS-0 actually uses. GPS-0's choice of the density rule over `gain`
+   is vindicated *there*. The caveat §46 already carries is unchanged: `off_manifold` buys
+   that pTM while running the most junk of any arm (5.4% vs 2.9%, Fisher p=0.25 — not
+   significant, but it is the wrong direction and it grows with rounds).
+3. **This is a consistency check on `off_manifold`, not a replication of it.** The
+   −0.009 / +0.018 / +0.046 column reproduces §28/§29's recorded figures exactly, but it
+   is the *same three run directories* re-read by the same script, so it confirms the
+   reader is stable and adds no evidence. Only the `gain` column is new data here.
+4. **`typical`'s efficacy deficit is monotone in rounds** — −0.045 / −0.181 / −0.248
+   (p = 0.042 / 0.013 / 0.003). §28 recorded "`typical` steers worse" as holding at every
+   round count; it is stronger than that, it *scales* with how many rounds it gets. Its
+   r10 cell is the grid's one genuine trade-off (+0.031 pTM at p=2.8e-03 while efficacy
+   drops 0.18), and under the rule a trade-off is not a win.
+
+Incidental: `gain`'s recorded edit coverage is 0.100 / 0.546 / 0.829 of the sequence at
+r1/r10/r30 — the per-round budget k is identical across arms by construction, so this is
+how much of the protein a revisiting selector actually reaches, not a budget difference.
+
+**Consequence for §46.1:** item 3 is closed, and it closed in the direction that needs no
+new work — the baseline keeps its selector. Items 1 (charge/instability at r10) and 2 (the
+r30 correction-helps-random cell) are untouched and are now the whole list.
