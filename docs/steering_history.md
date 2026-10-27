@@ -4269,3 +4269,55 @@ how much of the protein a revisiting selector actually reaches, not a budget dif
 **Consequence for §46.1:** item 3 is closed, and it closed in the direction that needs no
 new work — the baseline keeps its selector. Items 1 (charge/instability at r10) and 2 (the
 r30 correction-helps-random cell) are untouched and are now the whole list.
+
+## §50 GPS-O's precondition: the λ=0 identity holds, and it is also a regression test (2026-10-28)
+
+§47.3 made GPS-O conditional on its no-op arm reproducing §17.4's pilot byte-for-byte:
+`--beam-density-lambda 0` skips the density forward and leaves the Gumbel stream
+untouched, so any difference would mean the term leaks into the arm everything else is
+differenced against. §43 is why this is not a formality — GPS-2's first version passed
+every sanity check a property mean could offer while diverging from round 1 on every
+sequence, because the candidate set was right and its *order* was not.
+
+**Verdict: 480/480 cells byte-identical, full coverage, zero numeric drift.** Checked with
+`scripts/check_beam_identity.py` (new, committed `23ae067`) joining on (init, alpha,
+corrected, direction):
+
+| | |
+|---|---|
+| new | `uniref50_500m_4096_d24_steering/steering_diffmean_hydro_beam_e10_gpso_identity` |
+| parent | `steering_crg/steering_diffmean_hydro_beam_e10_n10` (§17.4, 2026-08-20) |
+| shared / only-new / only-parent | 480 / 0 / 0 |
+| identical `sequence` | **480/480** |
+| numeric drift on matching rows | none |
+
+Three things this bought beyond the stated precondition:
+
+1. **It is a two-month regression test on the beam path, not just a leak check.** The
+   pilot ran 2026-08-20; `run_steering.py` has taken 23 commits since, two of them in the
+   beam/marginal path itself (`324cf5b` added the decoder, `19f1cd9` added `gain`'s
+   pricing) and `e1d5503` added the density term to the edit score. The λ=0 trajectory is
+   nonetheless bit-identical. That was *not* guaranteed by the precondition and is the
+   more reusable fact: the beam decoder is reproducible across the whole GPS-0→GPS-O
+   series, so earlier beam cells remain comparable to new ones without re-running them.
+2. **The config swap that fixed the permission error is confirmed inert.** The pilot ran
+   under `..._steering_crg.yaml` and this cell under `..._d24.yaml`; those differ only in
+   `output_dir` and `eval_dir` (diffed, same `seed: 0`, same model, same store) with
+   `--eval-dir` passed explicitly to the same path. Byte-identical output is the empirical
+   version of that argument.
+3. **The test ran at full overlap by accident, which made it stronger.** The launcher
+   asked for 2 starts and got 40 — `--n-sequences` is ignored for Exp B
+   (`run_steering.py:2694`); see the launcher fix `0aa0a33`. The intended check was a
+   2-init subset; the delivered one covers every cell.
+
+**Timing, measured — the first beam cell at E=10 ever timed.** §17.4 only recorded that
+E≥50 blows the 2 h wall at n10. One full cell (40 inits × 3 alphas × 2 arms = 480 rows,
+E=10, B=5) is **38 min 31 s** (`config.yaml` 23:40:51 → CSV 00:19:22). So four cells is
+~2 h 34 against the 2 h wall and the last arm is cut by arithmetic, not by accident: this
+job (48158634, started 23:40:40) gets the identity cell, λ=0.5 and λ=1, and λ=2 needs a
+resubmission into the same leaves. **This number replaces the ~38 min estimate inferred
+from the pilot's file timestamps** — §43's untimed ~4× cost claim is still untimed and
+still must not go in a paper, but this one no longer is.
+
+**What is NOT established:** nothing about whether the density term helps. The λ sweep is
+in flight and only its no-op arm has been read.
