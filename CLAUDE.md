@@ -289,7 +289,30 @@ give the GLP a job a covariance cannot do, both discarded under their preregiste
   11/24) while pTM collapses — the §19.3 ban on absolute diffusion loss extends to
   within-trajectory monitoring.
 
-**GPS (Generative Prior Steering) is the algorithm this branch is building** — defined in
+**GPS-0 is the baseline, and it is what the name GPS means from now on** (§46, named
+2026-10-27). GPS-0 = steer by `α·v` → GLP correction → pick the T sites by density
+(`--mask-selection off_manifold`) → decode: the **conjunction**, not a blended score. It is
+the only configuration on this branch where both axes improve against the Huang-style
+default `naive + random` — **53.4 → 62.9 pLDDT and +1.308 → +3.113 efficacy** (§38.4, r30).
+Three things never to drop when quoting it:
+- **Conjunction, not synergy.** Selection buys foldability at identical efficacy, the
+  correction buys efficacy at no foldability, and they do **not** stack (selection alone
+  63.9 pLDDT, both together 62.9). Never "additive", never "synergistic".
+- **The selection half is round-count-specific**, and reverses at r1 (§29: −0.18 / +6.01 /
+  +8.47 pLDDT at r1/r10/r30). The r10 operating point §41 calls defensible was
+  **discarded under §29's own preregistered p<0.01 rule** — pLDDT passes at 4.9e-09, pTM
+  fails at 0.02. Quote both halves of that sentence or neither.
+- **Its headline fold number sits in an unresolved cell**: at r30 the correction *improves*
+  random's foldability (+3.1 pLDDT) where §19.2's pooling over 235 comparisons gives −0.012
+  pTM. Resolve before quoting (§46.1 item 2).
+GPS-0 is measured on **gravy only**; charge and instability were never run for the
+conjunction.
+
+**GPS-1/-2/-R/-I are extensions on GPS-0's selection axis, and all four are discarded** —
+none of those verdicts touches GPS-0. The older definition below is kept because the
+two-axis criterion is still the bar:
+
+**GPS (Generative Prior Steering) as originally defined** — defined in
 `docs/steering_history.md` §41, after the name lived only in conversation for a session.
 Four steps: score residues by `gain`, blend `ν·z(density)` (`--mask-selection gain
 --selection-nu`, ν ∈ [0, 0.25] per §40), mask the top T, apply the correction. **The
@@ -330,6 +353,12 @@ its candidates**, which is a fact about `gain` (many near-equivalent sites, T=4 
 not about the prescreen. Never requote §42.3's m/L argument without §43 attached. The ~4×
 is inferred from where the compute goes and has **not been timed** — time it before it goes
 in a paper.
+
+**Next up is GPS-0's own coverage, not a sixteenth selector** (§46.1, in order): replicate
+the r10 conjunction on **charge and instability** (the baseline is gravy-only); resolve the
+r30 correction-helps-random cell against §19.2's pooling; put `gain` on the rounds grid
+against `off_manifold` (all fifteen selectors were ranked on the single r8×T4 cell, so
+"the selection axis is saturated" is a one-cell claim).
 
 **Still open (steering):** Step 4 (in-sampler guidance) is the next experiment and nothing
 in it has run — `docs/PLAN_steps_3_4.md` is its authoritative task list, and its η=0 control

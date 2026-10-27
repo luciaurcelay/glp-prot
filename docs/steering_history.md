@@ -3788,8 +3788,13 @@ which T positions are chosen by some rule, their layer-4 activations are pushed 
 the GLP correction is applied, and the decoder rewrites them. The versions differ only in
 **how the T positions are chosen** — except GPS-B, which changes the decoder itself.
 
+**GPS-0 is the baseline the rest extend** (§46, named 2026-10-27). GPS-1/-2/-R/-I each
+replace its density rule with something else on the selection axis, and all four are
+discarded — none of those verdicts says anything about GPS-0 itself.
+
 | version | how sites are chosen | flags | status |
 |---|---|---|---|
+| **GPS-0** | the BASELINE conjunction: density (`off_manifold`) + the correction, no blend | `--mask-selection off_manifold` (corrected arm) | measured (§38.4, §46) — **the baseline**; moves both axes vs `naive + random` |
 | **GPS-1** | `z(gain) + ν·z(density)`, a weighted **sum** over all L | `--mask-selection gain --selection-nu ν` | measured (§40, §42.1) |
 | **GPS-2** | density **prescreen** to top-m, then rank those by gain | `--mask-selection gain --mask-prescreen m` | measured (§43) |
 | **GPS-R** | rank by `repair` = what the correction buys, per position | `--mask-selection repair` | measured (§45) — on the line |
@@ -3943,3 +3948,77 @@ Two things the forest makes visible that the landscape hid:
   null, this one is marginal, its pLDDT panel covers zero (+2.86 [−0.15, +5.47]), and §40
   already measured the ν axis as non-monotone with every interval covering zero. If it is
   to mean anything it needs its own pre-registered cell, not a row in a figure of fifteen.
+
+## §46 GPS-0: the baseline conjunction gets the name (2026-10-27)
+
+Named on request, and named **GPS-0** rather than plain "GPS" for one reason: §41 already
+gave "GPS" to the selection-rule family, and GPS-1/-2/-R/-I's verdicts — all discards —
+hang off that name. Redefining it would make "GPS-1 is discarded" read as a statement
+about the baseline, which is the opposite of the evidence. So:
+
+> **GPS-0** = steer the masked positions by `α·v` → apply the GLP correction → choose the
+> T sites by density (`--mask-selection off_manifold`) → decode. The conjunction, not a
+> blended score.
+>
+> **GPS-1, GPS-2, GPS-R, GPS-I** are extensions on the *selection axis* of GPS-0, each
+> replacing the density rule with something else. All four are discarded (§40, §43, §45);
+> none of those verdicts touches GPS-0.
+
+**Why it earns baseline status.** Against `naive + random` — the Huang-style default, no
+prior anywhere in the loop — GPS-0 moves both axes at once (§38.4, r30, clean rows,
+paired): **53.4 → 62.9 pLDDT (+9.5)** and **+1.308 → +3.113 efficacy (+1.8)**. That is the
+only configuration on this branch for which both coordinates improve against the default,
+and it is why it is worth building on rather than another selection rule.
+
+**It is a conjunction, not a synergy, and the distinction is load-bearing.** The 2×2 splits
+the two gains cleanly: selection buys foldability (+10.5 pLDDT) at *identical* efficacy
+(+1.328 vs +1.308), correction buys efficacy (+1.5) at no foldability. They do **not**
+stack — selection alone reaches 63.9 pLDDT and both together 62.9. So "GPS-0 moves both
+axes" means each component keeps its own effect under the other, never that the pair is
+super-additive. Any write-up that implies the latter is wrong (CLAUDE.md already forbids
+"additive"; this extends the ban to "synergistic").
+
+**What is round-count-specific, stated before anyone builds on it.** The *selection* half
+is the fragile one (§29, vs random):
+
+| rounds | Δ pLDDT | p | Δ pTM | p |
+|---|---|---|---|---|
+| r1 | −0.18 | 0.14 | **−0.0093** | 4.2e-03 |
+| r10 | **+6.01** | 4.9e-09 | +0.0182 | 2.0e-02 |
+| r30 | **+8.47** | 8.3e-12 | **+0.0463** | 6.2e-08 |
+
+It grows monotonically and **reverses sign at r1**. And the r10 cell — the operating point
+§41 calls defensible — was **DISCARDED under §29's preregistered rule**, which asked for
+p<0.01 on foldability: pLDDT passes overwhelmingly, pTM comes in at 0.02 and fails. Both
+things are true and must travel together: the r10 pLDDT gain is large and real, and the
+cell did not clear the bar set before it ran. The *efficacy* half carries no such
+dependence — the correction's property effect is measured at every round count and on all
+three properties (§14.5).
+
+**The one number that contradicts this and is still open.** At r30 the correction
+*improves* the random arm's foldability (+3.1 pLDDT, +0.033 pTM), where §19.2's pooling
+over three properties and 235 comparisons gives −0.012 pTM (p=0.43) and 5 rounds/T=0.5
+gives −0.045 pTM (p=1.2e-14). One cell against that pooling. **Resolve this before GPS-0's
+fold number is quoted anywhere**, because it is the cell the baseline's headline sits in.
+
+**Coverage, honestly.** GPS-0 is measured on **gravy only** for the conjunction. The
+density rule has the full 9-cell (R,T) grid on all three properties; the 2×2 and the r10
+operating point do not. `gain` exists at r8×T4 on gravy and nowhere else, so no
+GPS-0-vs-gain comparison exists outside that single cell.
+
+### 46.1 What to run next, in order
+
+1. **Replicate the r10 conjunction on charge and instability.** The baseline's defining
+   result is one property. §29 already showed a selection result reversing across rounds;
+   a property-level reversal would be worse, and the contrast matrix machinery
+   (`analyze_property_specificity.py`) already exists. Two `submit_steering.sh` + folds.
+2. **Resolve the r30 correction-helps-random cell** against §19.2's pooling. Cheap: it is
+   a re-read plus one matched cell, and it is load-bearing for the headline.
+3. **Put `gain` on the rounds grid** (r1/r10/r30) against `off_manifold`, both corrected.
+   This is the one comparison that would say whether GPS-0's density rule is the right
+   choice of selector at the operating point, rather than the only one that was measured
+   there. It is also the cheapest way to check whether §45's "the selection axis is
+   saturated" holds away from r8×T4 — all fifteen rules were ranked on that one cell.
+
+Not on this list: a sixteenth selection rule. §45's forest is fifteen rules on one cell
+with one interval clear of zero, pointing down.
