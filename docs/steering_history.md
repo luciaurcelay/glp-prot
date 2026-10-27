@@ -3912,3 +3912,34 @@ not in what its per-position bookkeeping says about where to edit.
 reverse across the rounds grid, and the §28 margin that survived at 30 rounds reversed at
 1. And n=39 paired inits on a cell where the whole selector landscape spans ~7 pLDDT means
 this cell can only rule out a large effect, not a small one.
+
+### 45.1 The same verdict as a forest plot, and two things it exposes
+
+`docs/figures/selector_landscape.png` is the plane the two axes span and it is the wrong
+figure for a verdict: fifteen rules in one cloud with intervals that all overlap, and a
+reader asked to estimate a perpendicular distance to a line that is not drawn. It is now
+drawn with the intervals behind, at low weight, and labels on leaders — the cloud IS the
+finding, but it should be legible.
+
+`scripts/plot_selector_forest.py` draws the decision instead: per rule, the leave-one-out
+residual above the OLS trade-off line, on both metrics. Leave-one-out is the validity of
+the test, not a refinement — with fifteen points a rule fitted into its own reference line
+tilts it.
+
+Only one interval on either panel clears zero, and it clears it downward:
+**relatedness**, −5.42 pLDDT [−8.26, −2.78] and −0.046 pTM [−0.077, −0.015]. Everything
+else, GPS-R and GPS-I included, is on the line.
+
+Two things the forest makes visible that the landscape hid:
+
+- **`random` sits +1.12 pLDDT above the line** [−2.59, +4.55]. The line is fitted over all
+  fifteen rules and four of them (relatedness, the three composites) are below the uniform
+  control, so it is dragged beneath random. That is a caution about the reference, not a
+  result: "above the line" is a weaker statement than "beats random", and a rule needs
+  both. Nothing on this cell has either.
+- **`gain` ν=1 is nominally above on pTM**, +0.027 [+0.001, +0.053] — the only upward
+  exclusion anywhere in the figure. It is **not** to be quoted as a finding: thirty
+  intervals are drawn at 95%, so ~1.5 upward exclusions are expected under a complete
+  null, this one is marginal, its pLDDT panel covers zero (+2.86 [−0.15, +5.47]), and §40
+  already measured the ν axis as non-monotone with every interval covering zero. If it is
+  to mean anything it needs its own pre-registered cell, not a row in a figure of fifteen.

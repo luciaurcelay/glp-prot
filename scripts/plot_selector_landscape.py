@@ -103,21 +103,21 @@ FAMILY_STYLE = {
 #: Hand-placed because the nu path doubles back on itself (that non-monotonicity is §40's
 #: finding, not a plotting accident) and auto-placement collides with the joined lines.
 LABEL_OFFSET = {
-    r"gain ($\nu$=0)": (8, -14, "left"),
-    r"gain $\nu$=0.25": (6, 8, "left"),
-    r"gain $\nu$=0.5": (-8, -14, "right"),
-    r"gain $\nu$=1": (0, 10, "center"),
-    r"gain $\nu$=2": (-8, 6, "right"),
-    r"composite $\lambda$=1": (-8, -6, "right"),
-    r"composite $\lambda$=3": (-8, 6, "right"),
-    r"composite $\lambda$=10": (8, -12, "left"),
-    r"GPS-2 m=0.5": (6, 8, "left"),
-    r"GPS-2 m=0.25": (6, -14, "left"),
-    "GPS-R repair": (-45, -26, "right"),
-    "GPS-I interaction": (0, 13, "center"),
-    "random": (8, 6, "left"),
-    "relatedness": (8, 0, "left"),
-    "off-manifold": (6, -14, "left"),
+    r"gain ($\nu$=0)": (14, -6, "left"),
+    r"gain $\nu$=0.25": (14, 4, "left"),
+    r"gain $\nu$=0.5": (-14, 7, "right"),
+    r"gain $\nu$=1": (0, 15, "center"),
+    r"gain $\nu$=2": (-12, -10, "right"),
+    r"composite $\lambda$=1": (16, 2, "left"),
+    r"composite $\lambda$=3": (-13, -9, "right"),
+    r"composite $\lambda$=10": (-16, -7, "right"),
+    r"GPS-2 m=0.5": (-8, 15, "right"),
+    r"GPS-2 m=0.25": (2, 16, "left"),
+    "GPS-R repair": (0, -18, "center"),
+    "GPS-I interaction": (16, 9, "left"),
+    "random": (-11, 6, "right"),
+    "relatedness": (13, 0, "left"),
+    "off-manifold": (-15, 7, "right"),
 }
 
 
@@ -180,13 +180,23 @@ def main() -> None:
             continue
         e, m = means[label]
         color, marker = FAMILY_STYLE[fam]
+        # Intervals go in BEHIND everything at low alpha: fifteen rules on one cell means
+        # every bar crosses several others, and at full weight they read as the data
+        # rather than as its uncertainty. The marker and the label are the foreground.
         ax.errorbar(e, m,
                     xerr=[[e - ci(draws[label][:, 0])[0]], [ci(draws[label][:, 0])[1] - e]],
                     yerr=[[m - ci(draws[label][:, 1])[0]], [ci(draws[label][:, 1])[1] - m]],
-                    fmt=marker, color=color, ms=7, lw=1.0, capsize=2, alpha=0.9, zorder=3)
+                    fmt="none", ecolor=color, elinewidth=0.8, capsize=0, alpha=0.28,
+                    zorder=2)
+        ax.plot([e], [m], marker, color=color, ms=7, mec="white", mew=0.7, zorder=4)
         dx, dy, ha = LABEL_OFFSET.get(label, (6, 6, "left"))
+        # A leader line, because the hand-placed offsets now have to reach further out of
+        # the cloud than a label sitting next to its marker could.
         ax.annotate(label, (e, m), textcoords="offset points", xytext=(dx, dy),
-                    ha=ha, fontsize=9, color=color)
+                    ha=ha, fontsize=9, color=color, zorder=5,
+                    bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.8),
+                    arrowprops=dict(arrowstyle="-", color=color, lw=0.6, alpha=0.45,
+                                    shrinkA=1, shrinkB=4))
 
     ax.axvline(means[base][0], color="0.6", lw=0.9, ls="--", zorder=0)
     ax.axhline(means[base][1], color="0.6", lw=0.9, ls="--", zorder=0)
