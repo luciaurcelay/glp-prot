@@ -3800,6 +3800,13 @@ discarded — none of those verdicts says anything about GPS-0 itself.
 | **GPS-R** | rank by `repair` = what the correction buys, per position | `--mask-selection repair` | measured (§45) — on the line |
 | **GPS-I** | rank by `interaction` = how much MORE the correction buys because the push happened | `--mask-selection interaction` | measured (§45) — on the line |
 | **GPS-B** | beam decoder, not Gibbs; score `ΔPLL + λ·Δrepair` | not implemented | **condition failed** (§45) — stays unbuilt, §44.1 |
+| **GPS-D** | beam decoder at λ=0: steered-PLL edits, correction inside the marginal | `--decoder beam --n-edits E` | **body exists** (§17.4), pilots at n10 only — designed, §47.1 |
+| **GPS-M** | GPS-D + `λ·z(density)` on the edit score | not implemented | designed, §47.2 — argued near-redundant with `ΔPLL` |
+| **GPS-O** | GPS-D + `λ·resid(density \| pppl)`, the orthogonal part | not implemented | designed, §47.3 — needs §21.5 preregistered first |
+| **GPS-G** | not a selector: steering fused into the sampler (step 4) | `docs/PLAN_steps_3_4.md` | designed elsewhere, §47.4 |
+| **GPS-W** | not a selector: steer ALL layers and ALL tokens (Huang §3.2) | not implemented | designed, §47.5 — closes a known deviation |
+| **GPS-P** | not a selector: partial correction strength, naive↔corrected as a knob | not implemented | designed, §47.6 — may BE step 4's η |
+| **GPS-A** | not a selector: anneal α over rounds | not implemented | **discarded by argument** (§47.7), never run |
 
 **GPS-1 — the sum.** ν walks from pure `gain` (ν=0) to `off_manifold` (ν→∞), both existing
 rules. Verdict (§40): the ν axis buys no foldability at all — non-monotone, every interval
@@ -4022,3 +4029,124 @@ GPS-0-vs-gain comparison exists outside that single cell.
 
 Not on this list: a sixteenth selection rule. §45's forest is fifteen rules on one cell
 with one interval clear of zero, pointing down.
+
+## §47 The designed versions, written down before any of them runs (2026-10-27)
+
+Seven entries added to §44 at once. The risk of registering designs is the mirror of the
+risk §44 was created to fix: a name that lives only in conversation gets reconstructed
+wrong, and a registry of names with no bodies reads like a plan of record. So every entry
+below states **what would kill it**, and none is a commitment to run.
+
+The organizing fact: **the selection axis is saturated and the others are not.** Fifteen
+rules on one cell, one interval clear of zero and it points down (§45.1). Every version
+here therefore changes something that is NOT where to mask — except GPS-M and GPS-O, which
+change where to *edit* inside a decoder where our selection verdict does not apply.
+
+### 47.1 GPS-D — swap the decoder
+
+GPS-0's steer-and-correct on the **beam** decoder instead of masked Gibbs. Not a new
+algorithm: `--decoder beam` exists (§17.4, commit 324cf5b, guarded by
+`tests/test_masked_gibbs_selection.py`) and already applies steering **and** the GLP
+correction inside the per-position marginal matrix `A`, so the property enters exactly as
+in Gibbs.
+
+Why it is the first one to run. §13 finding 5 is the reason the naturalness claim fails:
+masked Gibbs rewrites ~390 residues over 30 rounds and lands at a **start-independent
+fixed point** (pTM 0.214), so where the protein started buys almost nothing. Beam makes E
+single-residue edits from the real seed and has no such fixed point by construction. The
+pilots say so: **pTM 0.41–0.49 and 2.5–4.6% degenerate at E=5–50**, against Gibbs's 0.29
+and 8.5%.
+
+What is missing is not code but a proper cell: the beam runs on disk
+(`steering_diffmean_hydro_beam_e{5,10,25,50}_n10`, plus `beam_e10_asweep`) are **n10
+pilots**, never promoted to the n20 canon and never folded against the Gibbs cells in a
+paired way.
+
+**What would kill it:** that the foldability advantage is just "it edits less". E edits is
+a smaller perturbation than 30 rounds × 10%, and a method that moves the property less
+*should* fold better — that is the trade-off line again, in a new decoder. **The
+comparison must be at matched efficacy, not matched budget**, and the E sweep exists
+precisely so that a matched point can be found rather than assumed.
+
+### 47.2 GPS-M — a density term on the beam's edit score
+
+Proposed in conversation: score edits by `ΔPLL/T + λ·z(density) + Gumbel`, i.e. use the
+prior's typicality where GPS-B would have used `Δrepair`.
+
+**The prediction is that it is near-redundant, and it is a measured prediction**, not a
+hunch: §21.5 found Spearman(GLP loss, pseudo-perplexity) = **−0.589** on clean rows, so
+raw density largely *is* pppl with the sign flipped — and the beam's first term already
+is pppl. Adding it would mostly re-weight `ΔPLL` against itself.
+
+**Registered anyway, and the reason matters.** §42.3 made exactly this kind of confident
+pre-run argument about GPS-2 — that the prescreen must lose gain's best sites at the rate
+it saves compute — and §43 measured the opposite. A measured correlation of −0.589 leaves
+a great deal unexplained, and the unexplained part is the subject of §47.3. So GPS-M is
+cheap to run *as the control for GPS-O* and should be run in that role, not on its own.
+
+**What would kill it:** λ sweeping from 0 lands on the chord between beam and
+density-ranked beam, which is how GPS-1, the composite λ family and GPS-2 all died.
+
+### 47.3 GPS-O — the orthogonal residual, which is the version worth building
+
+Same beam, but the second term is the part of the density that `ΔPLL` does **not** already
+contain: regress GLP loss on pppl and score with the residual.
+
+This is the one place in the whole branch where a measurement already shows both axes
+moving together. §21.5, stratified at k=0.10/0.20 pooled over three properties:
+`resid_high` gives **0% degenerate AND 59.3 clean pLDDT**, where `pppl_high` is junk-free
+but unfoldable (46.4) and `glp_high` folds (61.1) but doubles the junk. Neither raw signal
+gets both; the residual does.
+
+**The blocking condition, which is §21.5's own.** It is marked **EXPLORATORY, not a
+result**: `resid_high` was found by searching ~6 selectors × 2 k values on the same three
+runs that produced every other number in that section. It must be **preregistered and
+confirmed on runs it was not chosen on before it is built into an algorithm.** Held-out
+candidates are already on disk and cost nothing to score: the three 650M runs
+(`esm650m_100m_4096_d24_steer/steering_diffmean_*`) and `steering_diffmean_{thermo,solub}`
+under `uniref50_500m_4096_d24_steering`.
+
+So the order is fixed: **confirm §21.5 out of sample first, then build GPS-O.** Building
+it first would bake a six-way search into the method and we would never again be able to
+say whether the residual was real.
+
+**What would kill it:** the residual selector not replicating on the held-out runs — which
+is a result worth having either way, since §21.5's residual is also the only defensible
+form of "the GLP is a new naturalness metric".
+
+### 47.4 GPS-G — guidance inside the sampler (step 4)
+
+Not a selector and not a decoder: fuse the steering into the sampler instead of
+push-then-correct. Its authoritative task list is `docs/PLAN_steps_3_4.md` and it stays
+there — this entry is a pointer so the registry is not silently incomplete, **not a second
+source of truth**.
+
+**Known blocker, unchanged:** the η=0 control must be redefined before launching. SDEdit
+still runs at η=0, so η=0 is not the identity and cannot serve as the no-op arm.
+
+### 47.5 GPS-W — all layers, all tokens
+
+We steer **one** layer on **masked positions only**; Huang et al. §3.2 steer all layers and
+all tokens. That deviation is on the open list and has never been tested. One cell would
+close it.
+
+**What makes it worth a cell:** it is the only entry here that can invalidate *existing*
+numbers rather than add new ones. Every Exp B result was measured under the deviation.
+
+### 47.6 GPS-P — correction strength as a continuous knob
+
+Today the correction is binary: `naive` or `corrected`. A knob between them turns §46's
+"conjunction, not synergy" from two points into a dose-response curve, and asks whether
+some intermediate dose buys the property effect without the ~8 pLDDT that §19.2 measures
+at 5 rounds/T=0.5.
+
+**Likely redundant**: this is plausibly step 4's η under another name. Resolve that before
+building anything — two registry entries for one quantity is the failure mode §44 exists
+to prevent.
+
+### 47.7 GPS-A — annealed α (discarded by argument, not run)
+
+Push hard in early rounds, coast late. Registered **as a discard** so nobody re-proposes
+it: §17.5 already measured α saturation, so the headroom is at an end of the range the
+schedule would spend its time in. If it is ever revived it needs a reason that engages
+with §17.5, not a fresh intuition.

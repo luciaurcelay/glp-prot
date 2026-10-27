@@ -309,7 +309,26 @@ GPS-0 is measured on **gravy only**; charge and instability were never run for t
 conjunction.
 
 **GPS-1/-2/-R/-I are extensions on GPS-0's selection axis, and all four are discarded** —
-none of those verdicts touches GPS-0. The older definition below is kept because the
+none of those verdicts touches GPS-0.
+
+**Seven more versions are DESIGNED and registered in §44/§47, none measured** (2026-10-27).
+They all change something other than where to mask, because that axis is saturated. Three
+things not to get wrong about them:
+- **GPS-D (beam decoder) is the one to run first** and is mostly built: `--decoder beam`
+  (§17.4) already applies steering *and* the correction inside the marginal matrix, and
+  its n10 pilots give pTM 0.41–0.49 / 2.5–4.6% degenerate against Gibbs's 0.29 / 8.5%. It
+  attacks §13 finding 5, the start-independent fixed point that is the actual reason the
+  naturalness claim fails. **Compare at matched efficacy, not matched budget** — E edits
+  is a smaller perturbation, so folding better is the trade-off line unless efficacy is
+  held fixed.
+- **GPS-B's failure does not touch GPS-D.** §45 killed the `λ·Δrepair` scoring *term*; the
+  plain beam was never conditioned on anything.
+- **GPS-O before GPS-M, and §21.5 before either.** A raw density term on a PLL-scored beam
+  is near-redundant (§21.5: Spearman(loss, pppl) = −0.589). The non-redundant version is
+  the *residual* of loss on pppl, which is the only measurement on this branch where both
+  axes move together (0% degenerate AND 59.3 pLDDT). But §21.5 is **exploratory** — a ~6×2
+  search on the same three runs — so it must be confirmed on held-out runs (the 650M ones,
+  thermo/solub, all on disk) **before** it is built into a method. The older definition below is kept because the
 two-axis criterion is still the bar:
 
 **GPS (Generative Prior Steering) as originally defined** — defined in
