@@ -3803,7 +3803,7 @@ discarded — none of those verdicts says anything about GPS-0 itself.
 | **GPS-R** | rank by `repair` = what the correction buys, per position | `--mask-selection repair` | measured (§45) — on the line |
 | **GPS-I** | rank by `interaction` = how much MORE the correction buys because the push happened | `--mask-selection interaction` | measured (§45) — on the line |
 | **GPS-B** | beam decoder, not Gibbs; score `ΔPLL + λ·Δrepair` | not implemented | **condition failed** (§45) — stays unbuilt, §44.1 |
-| **GPS-D** | beam decoder at λ=0: steered-PLL edits, correction inside the marginal | `--decoder beam --n-edits E` | **body exists** (§17.4), pilots at n10 only — designed, §47.1 |
+| **GPS-D** | beam decoder at λ=0: steered-PLL edits, correction inside the marginal | `--decoder beam --n-edits E` | **measured (§52) — BLOCKED on its own precondition**: the beam's efficacy envelope is ~9× below Gibbs's and saturates in α, so §47.1's matched-efficacy comparison does not exist. Cells are n40, not n10 |
 | **GPS-M** | GPS-D + `λ·z(density)` on the edit score | not implemented | designed, §47.2 — argued near-redundant with `ΔPLL` |
 | **GPS-O** | GPS-D + `λ·resid(density \| pppl)`, the orthogonal part | not implemented | designed, §47.3 — needs §21.5 preregistered first |
 | **GPS-G** | not a selector: steering fused into the sampler (step 4) | `docs/PLAN_steps_3_4.md` | designed elsewhere, §47.4 |
@@ -4455,3 +4455,103 @@ make an interaction invisible either way, so the analysis should not start by av
 out.
 
 Matching rule unchanged from §47.1: compare at **matched efficacy, not matched budget**.
+
+## §52 GPS-D: the beam cannot be compared at matched efficacy, because it cannot reach Gibbs's efficacy (2026-10-28)
+
+§47.1 put GPS-D first of the designed versions and named its kill condition: **that the
+beam's foldability advantage is just "it edits less."** The comparison therefore had to be
+at **matched efficacy, not matched budget**, and the E sweep existed "precisely so that a
+matched point can be found rather than assumed." Measured: **no matched point exists.**
+
+**First, two factual corrections to §47.1's own description of the cells.** It called them
+"n10 pilots, never promoted to the n20 canon and never folded against the gibbs cells in a
+paired way." The n is wrong — `--n-sequences` is ignored for Exp B (`run_steering.py:2694`,
+the bug §50 found when a 2-start check returned 40) — so every beam cell ran at **40 inits
+/ 480 rows**, and all four are folded. And a matched Gibbs comparator was already on disk:
+`confpilot_random` (§17.7) shares the 40 inits, the alpha grid `{0, 0.257, 1}`, `relative`
+mode, the contrast file, `alpha_scale`, `vector_norm` and `mask_selection=random` with the
+beam cells — verified key by key in `summary.json`, printed by the script — so the decoder
+is the only difference. **GPS-D's missing cell was never missing; it was a re-analysis.**
+Zero GPU: `scripts/analyze_gpsd_decoder.py`, output `runs/gpsd_decoder/gpsd_decoder.json`.
+
+### 52.1 The efficacy ceiling, which is the whole result
+
+The beam's efficacy does not approach Gibbs's by **either** available knob. Gated, E=10:
+
+| knob | range swept | efficacy reached |
+|---|---|---|
+| α (asweep, E=10, naive) | 0 → **20** | +0.00 → **+0.147** |
+| α (asweep, E=10, corrected) | 0 → **20** | +0.00 → **+0.082** |
+| E (α=1 relative, corrected) | 5 → **50** | +0.03 → **+0.26** |
+| — Gibbs r30, α=1, corrected | | **+2.27** |
+
+A **20×** increase in α buys +0.08 and is flat from α=3. A **10×** increase in E buys
++0.23. Gibbs sits **~9× above** the beam's entire measured envelope. So the beam is not a
+point further along the same frontier that happens to edit less — it is confined to the
+near-origin corner of it, and α is not the lever that gets it out (the saturation is in the
+decoder: edits are accepted by `ΔPLL`, which refuses the extreme substitutions the pushed
+marginals propose — the same objective §17.6 finding 4 credited for its low junk rate).
+
+### 52.2 Consequence: §17.6 finding 3's extrapolation is void, and the frontier test is not estimable
+
+The test implemented was "does the Gibbs point lie ON the beam frontier or BELOW it" — fit
+foldability on efficacy across the four E points per (alpha, arm), predict at Gibbs's own
+efficacy, bootstrap the residual over init ids. **All 24 cells came back `EXTRAPOLATED`,
+by 2.3 to 19.0 beam spans**, and the predictions are physically impossible — pLDDT **88.2**
+and **113.0**, pTM **−0.6** — which is the tell rather than a result. §17.6 finding 3
+("extrapolating the beam frontier to that many edits lands where gibbs sits") cannot be
+checked this way and must not be requoted as if it had been: the extrapolation it rests on
+spans an order of magnitude in efficacy, and a linear fit over it returns values outside
+the metrics' own ranges.
+
+The residual signs are therefore not reportable, and they are also incoherent across the
+grid (−30.7 pLDDT at α=0/naive, +59.8 at α=1/corrected), which is what extrapolating a
+4-point fit 9× past its data does. **Do not quote a single residual from §52's JSON.**
+
+### 52.3 What IS in range: the trade is measured, and it runs out before Gibbs
+
+The defensible version uses the **local slope inside the measured range** instead of a fit
+through it. At α=1, corrected, gated, beam-minus-Gibbs paired on (direction, init):
+
+| E | efficacy vs Gibbs | pLDDT vs Gibbs | pTM vs Gibbs |
+|---|---|---|---|
+| 5 | −2.202 | **+9.31** (p=4.6e-05) | +0.224 (p=2.4e-07) |
+| 10 | −2.196 | **+7.64** (p=6.9e-04) | +0.204 (p=6.8e-07) |
+| 25 | −2.110 | +4.53 (p=0.044) | +0.158 (p=3.5e-05) |
+| 50 | −1.967 | **+0.80 (p=0.59)** | +0.100 (p=0.0032) |
+
+Over E=5→50 the beam closes **0.235** of the efficacy gap and spends **8.51 pLDDT** doing
+it — about **37 pLDDT per unit of efficacy**. Closing the remaining 1.967 at that rate
+costs **~73 pLDDT**, and the beam only has 75. So the beam exhausts its entire foldability
+advantage — it is already null at E=50, p=0.59 — before reaching Gibbs's efficacy. That is
+§17.6 finding 3's conclusion, **"one shared curve,"** recovered from an in-range slope
+rather than an out-of-range fit, and it is the form in which it should be quoted. It is
+still an extrapolation; what makes it different from §52.2's is that it extrapolates a
+measured trade-off rather than a cell-mean regression, and it predicts a quantity that
+stays inside its own range.
+
+**pTM does not replicate the exhaustion.** It is still +0.100 (p=0.0032) at E=50 where
+pLDDT is null. Per §13 finding 3 the two metrics disagree by property and by treatment,
+and here they disagree about whether anything survives at the high-E end. The pLDDT column
+is the conservative read and is the one §52.4's verdict rests on.
+
+### 52.4 Verdict
+
+**GPS-D is blocked on its own precondition, not discarded on the merits.** §47.1 required a
+matched-efficacy comparison; the measurement is that the beam's efficacy envelope and
+Gibbs's do not overlap, so that comparison does not exist in any cell on disk and cannot be
+produced by sweeping α (saturated by α=3) at E≤50. The large foldability advantage —
+**+15 to +18 pLDDT and +0.15 to +0.20 pTM at α=0**, and 2.5% degenerate against Gibbs's
+8.5% — sits entirely in the regime §47.1 preregistered as confounded. On the evidence we
+have, the kill condition is **met**: it edits less, and it also steers ~9× less.
+
+What would unblock it, and neither is cheap: (a) E on the order of Gibbs's ~390 resample
+events, where §17.6 already records E≥50 blowing the 2 h wall at 480 rows — so this is a
+multi-job resume, and §52.3 predicts it arrives with no foldability left; or (b) a beam
+whose acceptance is not `ΔPLL` alone, since that objective is what caps the efficacy. (b)
+is a different method and would need its own registry entry.
+
+**What this does not touch:** §17.6 finding 1, the decoder-controlled dissociation (pTM
+0.48 beam vs 0.29 Gibbs), which is a statement about two operating points and is confirmed
+here at every alpha. It was never a matched-efficacy claim, and it remains the honest
+finding — as §17.6 itself concluded before the registry re-opened the question.
