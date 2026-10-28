@@ -375,8 +375,13 @@ in a paper.
 
 **Next up is GPS-0's own coverage, not a sixteenth selector** (§46.1, in order): replicate
 the r10 conjunction on **charge and instability** (the baseline is gravy-only); resolve the
-r30 correction-helps-random cell against §19.2's pooling. The third item — `gain` on the
-rounds grid — **is done (§49)**: `gain` is null against random at r1/r10/r30
+r30 correction-helps-random cell against §19.2's pooling — **done (§51)**: the correction's
+foldability effect **changes sign with alpha** (α=0 negative, top α positive, all three
+properties, **pLDDT only — pTM does not replicate it**), so §19.2's pooled null is
+cancellation across its alpha grid and §38.4's +3.1 pLDDT is the same average weighted to
+the high-alpha end. Neither was wrong; pooling over alpha was. §38.4's cell is quotable
+with its alpha attached, never as "the correction helps at r30". The third item — `gain` on
+the rounds grid — **is done (§49)**: `gain` is null against random at r1/r10/r30
 (p=0.81/0.046/0.32, and that middle cell fails §29's own preregistered p<0.01 rule), while
 `off_manifold` out-margins it four to one at r30 (+0.046 vs +0.012 pTM). GPS-0 keeps its
 selector, and "the selection axis is saturated" is no longer a one-cell claim.

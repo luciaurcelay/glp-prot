@@ -3310,10 +3310,13 @@ rounds but **r10**, where corrected + off_manifold gives 59.3 pLDDT at +1.743 ef
 against corrected + random's 52.6 / +1.703 — +6.7 pLDDT at matched efficacy for 3.8pp of
 composition.
 
-**One number here does not fit and is not to be quoted**: the correction *improves* the
-random arm's foldability at r30 (+3.1 pLDDT, +0.033 pTM), where §19.2's pooled estimate
-over three properties and 235 comparisons is -0.012 pTM (p=0.43). One cell against that
-pooling; resolve before either is used.
+**One number here does not fit** — the correction *improves* the random arm's foldability
+at r30 (+3.1 pLDDT, +0.033 pTM), where §19.2's pooled estimate over three properties and
+235 comparisons is -0.012 pTM (p=0.43). **Resolved in §51: both are averages over a
+quantity that changes sign with alpha.** This cell's grid is raw 0/1/5 and the effect runs
+-2.22 → +0.79 → +11.11 pLDDT across it, so the +3.1 is a high-alpha average, while
+§19.2's pooled null is cancellation across its own grid. Quotable now, but only with its
+alpha attached: not "the correction helps at r30", but "at r30 at large alpha".
 
 ### 38.5 Which rules are actually different, settled without a GPU
 
@@ -4019,8 +4022,11 @@ GPS-0-vs-gain comparison exists outside that single cell.
    result is one property. §29 already showed a selection result reversing across rounds;
    a property-level reversal would be worse, and the contrast matrix machinery
    (`analyze_property_specificity.py`) already exists. Two `submit_steering.sh` + folds.
-2. **Resolve the r30 correction-helps-random cell** against §19.2's pooling. Cheap: it is
-   a re-read plus one matched cell, and it is load-bearing for the headline.
+2. ~~**Resolve the r30 correction-helps-random cell** against §19.2's pooling.~~
+   **DONE — §51**, and it was a re-read alone; the matched cell was not needed. The
+   correction's foldability effect changes sign with alpha (α=0 negative, top α positive,
+   all three properties, pLDDT only), so both numbers were averages over a sign change.
+   Neither was wrong; pooling over alpha was.
 3. ~~**Put `gain` on the rounds grid** (r1/r10/r30) against `off_manifold`, both
    corrected.~~ **DONE — §49.** `gain` is null against random at all three round counts
    (p=0.81/0.046/0.32, the middle one failing §29's own p<0.01 rule) and `off_manifold`
@@ -4353,3 +4359,69 @@ of GPS-O.
 
 **What is NOT established:** nothing about whether the density term helps. The λ sweep is
 in flight and only its no-op arm has been read.
+
+## §51 §46.1 item 2 resolved: the correction's foldability effect changes sign with alpha (2026-10-28)
+
+§38.4 flagged one number as not-to-be-quoted: at r30 the correction *improves* the random
+arm's foldability (+3.1 pLDDT, +0.033 pTM) where §19.2's pooled r30 estimate over three
+properties is −0.012 pTM (p=0.43), recorded in CLAUDE.md as "closed". Both are 30 rounds,
+so the rounds grid cannot explain it. Re-read with
+`scripts/adhoc_resolve_r30_correction_cell.py` plus a per-alpha split; no GPU, no new data.
+
+**Both of the obvious explanations are wrong.** They were the first two things to check and
+each is refuted by the re-read:
+
+- *Not the metric.* §19.2 reports r30 in pTM only, so pLDDT at r30 was never quoted there
+  and might have been positive. It is not: pooled over the three canonical runs, gated,
+  **pLDDT +0.062 (p=0.97, n=1617)** and pTM −0.0030 (p=0.38). Both null.
+- *Not the property mix.* A positive gravy cell inside a null three-property pool would be
+  a per-property effect. But gravy *within the pooled family* is null too: pLDDT −0.78
+  (p=0.19), pTM +0.0027 (p=0.30).
+
+**It is the alpha grid, and the reason is that the effect is not a constant.** The two
+families span different perturbations — the canonical runs use `--alpha-mode relative`
+capped at 0.642, step-3A uses raw 0/1/5. Split the same paired contrast by alpha and the
+same monotone curve appears in both, in every property, on pLDDT:
+
+| property (canonical, relative α) | α=0 | 0.032 | 0.064 | 0.128 | 0.257 | 0.385 | 0.642 | Spearman |
+|---|---|---|---|---|---|---|---|---|
+| gravy | **−7.25** | −4.33 | −1.98 | −2.00 | +1.13 | +4.36 | **+5.13** | +0.226 |
+| charge | −2.14 | −0.58 | +0.37 | −2.94 | −0.53 | +4.18 | **+9.63** | +0.149 |
+| instability | **−4.58** | +1.91 | −5.16 | −2.95 | −2.28 | +4.69 | **+9.04** | +0.181 |
+
+and in §38.4's own family on its raw grid: **−2.22 (α=0) → +0.79 (α=1) → +11.11 (α=5)**.
+
+So neither section was wrong and neither number means what it was taken to mean. **Both are
+averages over a quantity that changes sign inside the average.** §19.2's pooled null is
+cancellation, not absence; §38.4's +3.1 is the same average over a grid weighted to the
+positive end. Pooling over alpha is the error, and it is in both.
+
+The mechanism this implies is the obvious one, and it makes §19.2's own α=0 row the clue
+that was never followed: at α=0 there is no steering damage to repair, so the correction
+contributes only its own drift (§14.5's Leu/Val bias) and *costs* foldability — which is
+exactly §19.2's −8.27 pLDDT at α=0, measured at 5 rounds and never extended across alpha.
+At large α steering has pushed activations far off-manifold and the correction has real
+damage to repair, so it nets positive. Crossover is around α≈0.25–0.39 relative.
+
+**Four limits, because this is a re-read and not a preregistered test:**
+
+1. **It is a pLDDT result. pTM does not replicate it** — Spearman(α, effect) is +0.117 for
+   gravy but **−0.020 (charge) and −0.042 (instability)**, i.e. flat. Only the gravy pTM
+   column trends. Do not state the sign change in pTM.
+2. **Per-cell intervals are wide** (n≈72–80 per alpha) and the Spearmans are modest
+   (+0.15 to +0.23). What is solid is the *end points* — α=0 negative and the top alpha
+   positive with intervals excluding zero in all three properties on pLDDT — not the shape
+   in between, which is non-monotone in charge and instability.
+3. **This does not reproduce §19.2's estimator.** That section reports n=235 pooled
+   comparisons; the same three runs, paired the same way, give n=1617 here. The two
+   estimates agree in sign and in being null, but §19.2's pooling was over a narrower set
+   that this re-read has not identified, so treat the agreement as corroboration rather
+   than replication.
+4. **Exploratory.** The alpha split was chosen after seeing the discrepancy. The end-point
+   contrast is the part worth confirming on held-out runs before it goes in a paper.
+
+**Consequence.** §38.4's cell is released from "do not quote" but only with its alpha
+attached — it is not "the correction helps at r30", it is "the correction helps at r30 *at
+large alpha*". And CLAUDE.md's framing of §19.2 as a trade-off at matched decoding budget
+needs a second axis: the trade-off also moves with how hard you steer, and at α=0 — the
+control everything else is differenced against — the correction is purely a cost.
