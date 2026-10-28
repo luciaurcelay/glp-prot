@@ -111,6 +111,86 @@ def solubility_score(seq: str) -> float:
 
 
 # --------------------------------------------------------------------------- #
+#  Per-substitution weights — "what would THIS residue swap do?"
+# --------------------------------------------------------------------------- #
+@lru_cache(maxsize=None)
+def substitution_weights(key: str) -> Dict[str, float]:
+    """Relative per-residue weight `w(a)` of a **compositional** property, up to an
+    additive constant, derived from the registry's own `score` rather than tabulated.
+
+    For a compositional property `score(s) = sum_a f(a) w(a)` (the `compositional` flag,
+    which is what this requires), so substituting one residue of a length-L sequence from
+    `b` to `a` changes the score by exactly `(w(a) - w(b)) / L`. Differences are all that
+    is ever needed, so an additive constant is harmless and this returns `w(a) - w(G)`.
+
+    **Derived, not hardcoded, and that is the point** (CLAUDE.md: one definition per
+    thing). A second copy of the Kyte-Doolittle table in the decoder could drift from the
+    one `gravy_score` uses — which is BioPython's — and the symptom would be a steering
+    term that disagrees with the metric it is scored against, i.e. exactly the failure mode
+    that made the degeneracy gate's seven copies dangerous. Probing the registry function
+    costs 21 calls, once per process.
+
+    It also makes length- and terminal-correction terms cancel instead of needing to be
+    modelled: `charge_score` adds a fixed N/C-terminal term that does not scale with
+    length (see its docstring), and since that term is identical for the two probe
+    sequences it drops out of the difference exactly.
+
+    Raises for a non-compositional property. `instability` is the one in the registry:
+    it is a sum over *dipeptides*, so a substitution's effect depends on its two
+    neighbours and no per-residue weight exists. That is not an approximation to make
+    quietly — §14's instability mechanism analysis exists precisely because dipeptide
+    order is a different mechanism from composition.
+    """
+    prop = get_property(key)
+    if not prop.compositional:
+        raise ValueError(
+            f"{key!r} is not compositional, so no per-residue substitution weight exists "
+            "(it is a dipeptide sum; see substitution_weights' docstring)")
+    n = 64  # long enough that a per-sequence constant is small; it cancels regardless
+    mid = n // 2
+    ref = "G" * n
+    base = prop.score(ref)
+    out: Dict[str, float] = {}
+    for a in sorted(CANONICAL_AA):
+        # Probe an INTERIOR position. Substituting at index 0 instead contaminates the
+        # weight with the N-terminal pKa, which BioPython keys on the terminal residue's
+        # identity: `charge` then came back with P +0.198 and T -0.362 — weights for two
+        # uncharged residues — and the delta check caught it at 5e-3 where the other
+        # properties sit at 1e-16. Left as a comment because the symptom was plausible
+        # enough to ship.
+        probe = ref[:mid] + a + ref[mid + 1:]
+        out[a] = float(n * (prop.score(probe) - base))
+    return out
+
+
+def substitution_delta_check(key: str, seqs: Sequence[str], n_probe: int = 8,
+                             seed: int = 0) -> float:
+    """Max absolute error of `substitution_weights(key)`'s predicted delta against the
+    registry score recomputed on the mutated sequence. Verification, not a formality:
+    the whole value of deriving the weights is that this can be checked, so it is, and
+    the caller is expected to assert on it (GPS-S's identity smoke, §53)."""
+    import random as _random
+
+    w = substitution_weights(key)
+    prop = get_property(key)
+    rng = _random.Random(seed)
+    aas = sorted(CANONICAL_AA)
+    worst = 0.0
+    for s in seqs:
+        if len(s) < 2:
+            continue
+        for _ in range(n_probe):
+            k = rng.randrange(len(s))
+            a = aas[rng.randrange(len(aas))]
+            if s[k] not in w:
+                continue
+            pred = (w[a] - w[s[k]]) / len(s)
+            got = prop.score(s[:k] + a + s[k + 1:]) - prop.score(s)
+            worst = max(worst, abs(pred - got))
+    return worst
+
+
+# --------------------------------------------------------------------------- #
 #  Exact decompositions — "where did the change come from?"
 # --------------------------------------------------------------------------- #
 def _aa_frequencies(seqs: Sequence[str]) -> Dict[str, float]:

@@ -1038,6 +1038,38 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
     return best_seq if select_fn is not None else decode()
 
 
+def resolve_beam_prop_weights_by_key(property_key: str) -> Dict[str, float]:
+    """GPS-S's per-residue weights for `property_key`, validated at parse time.
+
+    Derived from `substitution_weights`, which reads them off the registry's own `score`
+    rather than from a second copy of the Kyte-Doolittle table (CLAUDE.md: one definition
+    per thing — a drifted copy here would make the steering term disagree with the very
+    metric it is scored against). Raises for a non-compositional property, which is the
+    honest failure: `instability` is a dipeptide sum and has no per-residue weight.
+
+    Unlike `gain`'s `property_aa_scores`, which is GRAVY-only because `charge_at_pH`'s
+    terminal terms "do not distribute over positions", charge IS available here: the
+    terminal term cancels in a substitution delta, exactly at interior positions (checked
+    at 7e-17) and to within 4.4e-3 at the two termini, which `substitution_delta_check`
+    measures rather than assumes. That residual is ~1% of a measured charge effect and
+    touches 2 of L positions.
+    """
+    from glp_plm.eval.steering_properties import substitution_weights
+
+    return substitution_weights(property_key)
+
+
+def order_beam_prop_weights(steerer: ESMSteerer, w: Dict[str, float]) -> List[float]:
+    """`w` as a list aligned to `steerer.valid_aa_ids`, which is the order the beam's
+    (L, 20) score matrix uses."""
+    letters = steerer.tokenizer.convert_ids_to_tokens(steerer.valid_aa_ids.tolist())
+    missing = [c for c in letters if c not in w]
+    if missing:
+        raise ValueError(f"no substitution weight for {missing}; valid_aa_ids and the "
+                         "registry's canonical alphabet disagree")
+    return [float(w[c]) for c in letters]
+
+
 def _steered_marginal_matrix(steerer: ESMSteerer, tokens: torch.Tensor,
                              steer_fn: Callable[[torch.Tensor], torch.Tensor],
                              correct_fn: Callable[[torch.Tensor], torch.Tensor],
@@ -1092,7 +1124,10 @@ def steered_beam_search_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
                                  log_fn: Optional[Callable[[int, str], None]] = None,
                                  density_fn: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
                                  density_lambda: float = 0.0,
-                                 density_mode: str = "resid") -> str:
+                                 density_mode: str = "resid",
+                                 prop_weights: Optional[Sequence[float]] = None,
+                                 prop_mu: float = 0.0,
+                                 prop_sign: float = 1.0) -> str:
     """Temperature-annealed stochastic beam search over pseudo-log-likelihood (Ruffolo-style,
     arXiv:2603.10302), used here as an alternative decoder to masked_gibbs_generate. Instead
     of many rounds of blind masked-Gibbs resampling (which rewrites already-correct residues
@@ -1142,7 +1177,34 @@ def steered_beam_search_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
 
     λ=0 (the default) skips the extra forward entirely and reproduces every pre-existing
     beam run byte-for-byte, including its RNG stream: the Gumbel draw is unchanged and the
-    term is added after it."""
+    term is added after it.
+
+    `prop_mu` > 0 adds **GPS-S** (§53), the first term on this branch that is
+    per-SUBSTITUTION rather than per-position:
+
+        score[k,a] = ΔPLL[k,a]/T  +  λ·z(term_k)  +  μ·z(σ·(w[a] − w[x_k]))  +  Gumbel
+
+    where `w` is `substitution_weights(property)` and σ=`prop_sign` is +1 steering up, −1
+    down. It exists because §52 located the beam's efficacy ceiling in the **acceptance**:
+    α saturates by α=3 (20× buys +0.08), so the pushed marginals are proposing the
+    substitutions and `ΔPLL` is vetoing them. Every term tried before this one — all
+    fifteen Gibbs selection rules and both density modes — is per-position, so none of
+    them can address which substitution is taken; §45.1 found that axis saturated and this
+    one is untouched.
+
+    It costs **zero** extra forward passes: for a compositional property the per-residue
+    weight is exact, so the (L, 20) delta is a table lookup, against the density term's
+    +18.3% per cell (§50). Non-compositional properties have no such weight and the
+    resolver refuses them (`instability`: a dipeptide sum, see `substitution_weights`).
+
+    The honest reading, fixed in advance (§53): μ does not use the prior, so if μ alone
+    moved both axes the prior would be unnecessary. That is the point of the design — with
+    μ holding efficacy, the corrected-vs-naive contrast becomes a test of the prior at
+    matched efficacy, which no cell on this branch has had, because everywhere else the
+    correction was *also* the efficacy source (§14.5, §51).
+
+    μ=0 (the default) skips the term entirely and is byte-identical to a pre-existing run
+    for the same reason λ=0 is: it is added after the Gumbel draw and touches no RNG."""
     tok = steerer.tokenizer
     L = init_tokens.shape[1] - 2
     valid_ids = steerer.valid_aa_ids.tolist()
@@ -1160,6 +1222,21 @@ def steered_beam_search_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
 
     best_seq, best_score = None, float("-inf")
     use_density = density_fn is not None and abs(density_lambda) > 0.0
+    use_prop = prop_weights is not None and abs(prop_mu) > 0.0
+    w_vec = (torch.tensor([float(x) for x in prop_weights], dtype=torch.float32)
+             if use_prop else None)                              # (20,) in valid_ids order
+
+    def prop_term(ci: torch.Tensor) -> torch.Tensor:
+        """z-scored per-SUBSTITUTION property gain, (L, 20). See the docstring."""
+        # current residue's weight per position; a non-canonical residue (ci = -1) has no
+        # weight, so it is given the mean — any substitution there is then scored on the
+        # incoming residue alone, matching how cur_lp drops its PLL term.
+        w_cur = torch.where(ci >= 0, w_vec[ci.clamp(min=0)], w_vec.mean())
+        pd = prop_sign * (w_vec.unsqueeze(0) - w_cur.unsqueeze(1))   # (L, 20)
+        sd = float(pd.std())
+        if not (sd > 1e-8) or not torch.isfinite(pd).all():
+            return torch.zeros_like(pd)
+        return (pd - pd.mean()) / sd
 
     def density_term(tokens: torch.Tensor, cur_lp: torch.Tensor) -> torch.Tensor:
         """z-scored per-position editability bonus from the prior; see the docstring."""
@@ -1218,6 +1295,8 @@ def steered_beam_search_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
             noisy = neigh_pll / max(temperature, 1e-6) + gumbel
             if use_density:
                 noisy = noisy + density_lambda * density_term(tokens, cur_lp).unsqueeze(1)
+            if use_prop:
+                noisy = noisy + prop_mu * prop_term(ci)
             noisy[~torch.isfinite(neigh_pll)] = float("-inf")
             flat = noisy.flatten()
             kk = min(beam_width, int(torch.isfinite(flat).sum()))
@@ -2259,6 +2338,17 @@ def main():
                          "-0.589. 'raw' (GPS-M) uses the loss itself and is the control "
                          "that prices that correction — run it as GPS-O's control, not "
                          "on its own (§47.2).")
+    ap.add_argument("--beam-prop-mu", type=float, default=0.0,
+                    help="[--decoder beam] GPS-S (§53): weight on the per-SUBSTITUTION "
+                         "property gain, added as mu*z(sign*(w[a]-w[x_k])) alongside "
+                         "dPLL/T. This is the only term on this branch that re-ranks WHICH "
+                         "substitution to make rather than where to edit, which is where "
+                         "§52 located the beam's efficacy ceiling (alpha saturates by 3, so "
+                         "dPLL is vetoing the substitutions the marginals propose). Costs "
+                         "no extra forward: the weights are exact for a compositional "
+                         "property. 0 (the default) skips it and reproduces existing beam "
+                         "runs byte-for-byte. Needs a compositional --property (not "
+                         "instability).")
     ap.add_argument("--beam-temperature", type=float, default=1.5,
                     help="[--decoder beam] stochastic-beam-search temperature (paper: 1.5); "
                          "scales the PLL term relative to the Gumbel noise, so higher = more "
@@ -2436,6 +2526,20 @@ def main():
                  f"and {args.property!r} does not: the instability index is a sum over "
                  f"dipeptides, so no per-residue term exists, and charge_at_pH's terminal "
                  f"terms do not distribute over positions. GRAVY only.")
+    # GPS-S's weights, refused at parse time for the same reason as `gain` above: an
+    # unsatisfied guard inside the decoder would silently fall through to a plain beam and
+    # the cell would look like a GPS-S run while being a second lambda=0 control.
+    beam_prop_weights = None
+    if args.beam_prop_mu != 0.0:
+        if args.decoder != "beam":
+            ap.error("--beam-prop-mu is GPS-S, a term in the beam's edit score, and this "
+                     f"run uses --decoder {args.decoder!r}; it would be silently ignored.")
+        if is_a:
+            ap.error("--beam-prop-mu needs a steered property and Exp A has none.")
+        try:
+            beam_prop_weights = resolve_beam_prop_weights_by_key(args.property)
+        except ValueError as exc:
+            ap.error(f"--beam-prop-mu: {exc}")
     if args.mask_prescreen is not None:
         if args.mask_selection not in GAIN_RULES:
             ap.error(f"--mask-prescreen is only read by {sorted(GAIN_RULES)}, and this run "
@@ -2745,6 +2849,9 @@ def main():
         directions = ["up"]   # bidirectional is a diff-of-means (Exp B) construct
 
     steerer = ESMSteerer(cfg.data.model_name, cfg.data.layer, device)
+    # GPS-S: reorder the parse-time-validated weights into the beam's own column order.
+    if beam_prop_weights is not None:
+        beam_prop_weights = order_beam_prop_weights(steerer, beam_prop_weights)
 
     def b_for(alpha: float) -> float:
         """[A, scale_shift only] the anchor (alpha==neutral_alpha) always uses b=0 (the
@@ -3379,7 +3486,16 @@ def main():
                                             model, scaler, a, n_repeats=args.n_repeats,
                                             device=device, generator=g_dens),
                                         density_lambda=float(args.beam_density_lambda),
-                                        density_mode=args.beam_density_mode)
+                                        density_mode=args.beam_density_mode,
+                                        # GPS-S (§53). Per-SUBSTITUTION, so unlike every
+                                        # other term it re-ranks WHICH residue to write.
+                                        # Resolved once per run and lru_cached; inert at
+                                        # the default mu=0, and free even when active.
+                                        prop_weights=beam_prop_weights,
+                                        prop_mu=float(args.beam_prop_mu),
+                                        # Same convention as score_vec below: steering up
+                                        # wants high-w residues, down wants low-w.
+                                        prop_sign=float(sign))
                                 return masked_gibbs_generate(
                                     steerer, init_tokens, steer_fn, correct_fn, args.mask_fraction,
                                     args.n_rounds, args.stabilize_tol, args.sample_mode,

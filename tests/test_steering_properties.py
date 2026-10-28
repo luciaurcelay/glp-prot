@@ -7,9 +7,10 @@ back to the change they are decomposing.
 import numpy as np
 import pytest
 
-from glp_plm.eval.steering_properties import (PROPERTY_KEYS, charge_score, get_property,
+from glp_plm.eval.steering_properties import (CHARGE_PH, PROPERTY_KEYS, charge_score, get_property,
                                               gravy_score, instability_score, row_delta,
-                                              run_property, score_all)
+                                              run_property, score_all,
+                                              substitution_delta_check, substitution_weights)
 
 UBIQUITIN = ("MQIFVKTLTGKTITLEVEPSDTIENVKAKIQDKEGIPPDQQRLIFAGKQLEDGRTLSDYNIQKESTLHLVLRLRGG")
 LYSOZYME = ("KVFGRCELAAAMKRHGLDNYRGYSLGNWVCAAKFESNFNTQATNRNTDGSTDYGILQINSRWWCNDGRTPGSRNLC"
@@ -271,3 +272,75 @@ def test_gate_row_form_falls_back_when_the_counts_are_missing():
     assert not is_degenerate_row({"sequence": LYSOZYME})
     assert not is_degenerate_row({"sequence": LYSOZYME, "unique_aa_count": "",
                                   "max_homopolymer_run": ""})
+
+
+# --------------------------------------------------------------------------- #
+#  Per-substitution weights (GPS-S, §53)
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize("key", ["gravy", "thermostability", "solubility"])
+def test_substitution_weights_predict_the_delta_exactly(key):
+    """The whole justification for deriving the weights from the registry's own `score`
+    instead of tabulating them is that the prediction can be checked. So check it."""
+    assert substitution_delta_check(key, [UBIQUITIN, LYSOZYME], n_probe=24) < 1e-12
+
+
+def test_substitution_weights_are_exact_for_charge_inside_the_sequence():
+    """`charge_at_pH` adds N/C-terminal terms keyed on the TERMINAL residue's identity, so
+    a substitution delta is exact in the interior and off only at the two ends. The bound
+    matters because `gain`'s GRAVY-only restriction was justified by those terms not
+    distributing over positions; for a *delta* they cancel everywhere but the termini."""
+    w = substitution_weights("charge")
+    prop = get_property("charge")
+    worst_interior = worst_terminal = 0.0
+    for s in (UBIQUITIN, LYSOZYME):
+        for k in range(len(s)):
+            for a in ("R", "D", "A"):
+                pred = (w[a] - w[s[k]]) / len(s)
+                got = prop.score(s[:k] + a + s[k + 1:]) - prop.score(s)
+                err = abs(pred - got)
+                if k in (0, len(s) - 1):
+                    worst_terminal = max(worst_terminal, err)
+                else:
+                    worst_interior = max(worst_interior, err)
+    assert worst_interior < 1e-12
+    assert worst_terminal < 1e-2        # measured 4.4e-3; bounded, documented, not modelled
+
+
+def test_substitution_weights_recover_kyte_doolittle_up_to_a_constant():
+    """GRAVY's weights must BE the Kyte-Doolittle scale BioPython uses, since that is what
+    `gravy_score` computes; a drifted second copy is the failure this derivation avoids."""
+    w = substitution_weights("gravy")
+    # differences are the invariant part (the function returns w(a) - w(G))
+    assert w["I"] - w["V"] == pytest.approx(4.5 - 4.2, abs=1e-9)
+    assert w["R"] - w["K"] == pytest.approx(-4.5 - (-3.9), abs=1e-9)
+    assert w["G"] == pytest.approx(0.0, abs=1e-12)
+
+
+def test_substitution_weights_refuse_a_non_compositional_property():
+    """`instability` is a dipeptide sum, so no per-residue weight exists. It must raise
+    rather than return something plausible: GPS-S's guard turns this into a parse-time
+    error, and a silent fallback would make the cell a second mu=0 control."""
+    with pytest.raises(ValueError, match="not compositional"):
+        substitution_weights("instability")
+
+
+def test_substitution_weights_probe_an_interior_position():
+    """Regression: probing index 0 contaminated every weight with the N-terminal pKa and
+    gave charge weights for two UNCHARGED residues (P +0.198, T -0.362). Uncharged
+    residues must sit at zero."""
+    w = substitution_weights("charge")
+    for a in ("P", "T", "A", "G", "L", "V", "I", "F", "S", "N", "Q", "M", "W"):
+        assert abs(w[a]) < 1e-6, f"{a} is uncharged but has weight {w[a]}"
+    # Charged residues sit at their Henderson-Hasselbalch occupancy at pH 7, NOT at +-1:
+    # Asp is -0.9989. The pKas come from BioPython itself rather than being written out
+    # here, so the assertion cannot drift from the library `charge_score` actually calls
+    # (which is the same reason `substitution_weights` derives the scale instead of
+    # tabulating it). Arg is 12.0 there, not the 12.5 some tables use.
+    from Bio.SeqUtils.IsoelectricPoint import negative_pKs, positive_pKs
+
+    for a in ("R", "K"):
+        assert w[a] == pytest.approx(1.0 / (1.0 + 10 ** (CHARGE_PH - positive_pKs[a])),
+                                     abs=1e-9), a
+    for a in ("D", "E"):
+        assert w[a] == pytest.approx(-1.0 / (1.0 + 10 ** (negative_pKs[a] - CHARGE_PH)),
+                                     abs=1e-9), a

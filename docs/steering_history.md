@@ -3804,6 +3804,7 @@ discarded — none of those verdicts says anything about GPS-0 itself.
 | **GPS-I** | rank by `interaction` = how much MORE the correction buys because the push happened | `--mask-selection interaction` | measured (§45) — on the line |
 | **GPS-B** | beam decoder, not Gibbs; score `ΔPLL + λ·Δrepair` | not implemented | **condition failed** (§45) — stays unbuilt, §44.1 |
 | **GPS-D** | beam decoder at λ=0: steered-PLL edits, correction inside the marginal | `--decoder beam --n-edits E` | **measured (§52) — BLOCKED on its own precondition**: the beam's efficacy envelope is ~9× below Gibbs's and saturates in α, so §47.1's matched-efficacy comparison does not exist. Cells are n40, not n10 |
+| **GPS-S** | **per-SUBSTITUTION** property gain on the edit score (not a site rule) | `--decoder beam --beam-prop-mu μ` | **built + preregistered (§53), unmeasured** — attacks the acceptance, which is where §52 located the beam's ceiling; costs no extra forward |
 | **GPS-M** | GPS-D + `λ·z(density)` on the edit score | not implemented | designed, §47.2 — argued near-redundant with `ΔPLL` |
 | **GPS-O** | GPS-D + `λ·resid(density \| pppl)`, the orthogonal part | not implemented | designed, §47.3 — needs §21.5 preregistered first |
 | **GPS-G** | not a selector: steering fused into the sampler (step 4) | `docs/PLAN_steps_3_4.md` | designed elsewhere, §47.4 |
@@ -4555,3 +4556,117 @@ is a different method and would need its own registry entry.
 0.48 beam vs 0.29 Gibbs), which is a statement about two operating points and is confirmed
 here at every alpha. It was never a matched-efficacy claim, and it remains the honest
 finding — as §17.6 itself concluded before the registry re-opened the question.
+
+## §53 PREREGISTRATION — GPS-S, the per-substitution property term (2026-10-28, written before any cell runs)
+
+§52 did not just fail GPS-D, it **localised the failure**: the beam's efficacy ceiling is in
+the **acceptance**, not the push. α saturates by α=3 (20× buys +0.08), so the steered
+marginals are proposing hydrophobic substitutions and `ΔPLL` is vetoing them. Nothing tried
+on this branch can act there. Every term so far — all fifteen Gibbs selection rules (§42.1,
+§45) and both beam density modes (§47.2-3) — is **per-position**, and
+`steered_beam_search_generate`'s own docstring says so of the density term: *"this re-ranks
+WHERE to edit and never WHICH substitution to make."* That is the axis §45.1 found
+saturated. The axis §52 points at is untouched.
+
+**GPS-S** adds the first per-SUBSTITUTION term:
+
+> `score[k,a] = ΔPLL[k,a]/T + λ·z(term_k) + μ·z(σ·(w[a] − w[x_k])) + Gumbel`
+
+with `w = substitution_weights(property)` and σ = +1 up / −1 down. Flag:
+`--beam-prop-mu`. It costs **zero extra forward passes** — for a compositional property the
+per-residue weight is exact, so the (L, 20) matrix is a table lookup, against the density
+term's measured +18.3% per cell (§50).
+
+**The weights are derived from the registry's own `score`, not tabulated** (one definition
+per thing): `substitution_weights` probes `prop.score` with 21 calls and
+`substitution_delta_check` verifies the predicted delta against a recomputed score. That
+verification earned its place immediately — probing index 0 contaminated every weight with
+the N-terminal pKa, which BioPython keys on the terminal residue's identity, and `charge`
+came back with **P +0.198 and T −0.362**, weights for two uncharged residues. Interior
+probing fixes it: gravy/thermostability/solubility are exact to 1e-16, charge to 7e-17 in
+the interior and 4.4e-3 at the two termini only (the terminal term cancels in a delta
+everywhere else). `instability` is refused at parse time — a dipeptide sum has no
+per-residue weight. Note this makes **charge available to GPS-S where it is not available
+to `gain`**, whose GRAVY-only restriction was argued from those same terminal terms; for a
+*delta* they cancel.
+
+### 53.1 The arithmetic that changes the design, done before the GPU
+
+A hard bound, not a behavioural prediction (§42.3's m/L argument was the latter and §43
+refuted it): E single-residue edits can move GRAVY by at most `9.0·E/L`, the Kyte-Doolittle
+span, with perfect substitutions and no regard for likelihood. On the 40 held-out starts
+(mean L = 140):
+
+| E | hard ceiling | Gibbs is +2.27 | beam measured (α=1, naive) | **% of its own ceiling** |
+|---|---|---|---|---|
+| 5 | 0.321 | unreachable | +0.030 | **9.4%** |
+| 10 | 0.642 | unreachable | +0.060 | **9.4%** |
+| 25 | 1.604 | unreachable | +0.150 | **9.4%** |
+| 50 | 3.208 | reachable | +0.210 | 6.5% |
+
+Two consequences, and the first one would have wasted a sweep:
+
+1. **E=10 cannot reach Gibbs's efficacy no matter what μ does** — ceiling 0.642 against
+   +2.27. Reaching it needs **E ≥ 35** even from a pure property optimiser. A μ sweep at
+   E=10 aimed at the matched-efficacy comparison would have been ~2.5 h of GPU that could
+   not have succeeded. §52's conclusion stands independently of GPS-S: no affordable E
+   reaches Gibbs.
+2. **The beam sits at a constant 9.4% of its own ceiling across E=5/10/25** — three
+   independent cells agreeing to the digit, dropping to 6.5% at E=50. A fixed fraction is
+   the signature of a multiplicative veto (compare §35's fixed-fraction corrector), and it
+   is the quantity that **isolates the acceptance from the edit budget** — which is exactly
+   the confound §47.1 named as GPS-D's kill condition.
+
+So the primary measurement is **fraction-of-ceiling, not absolute efficacy**, and it is
+measurable at cheap E. This is the design change: stage 1 tests the mechanism at E=10;
+stage 2 is only run if stage 1 passes.
+
+### 53.2 What is registered, and what would kill it
+
+**Stage 1 (E=10, B=5, α ∈ {0, 0.257, 1} relative, both arms, 40 inits, μ ∈ {1, 2, 4, 8}).**
+μ=0 is **not re-run**: `steering_diffmean_hydro_beam_e10_gpso_identity` is byte-identical to
+the §17.4 pilot (§50, 480/480) and was folded today alongside the λ cells, so it is a
+fresh-fold μ=0 arm already on disk.
+
+- **Primary:** does μ raise the fraction-of-ceiling above the beam's 9.4%? Preregistered
+  baseline, three E cells agreeing.
+- **Primary two-axis bar (§41):** at matched efficacy **against the plain beam**, GPS-S must
+  cost less foldability per unit efficacy than the **E axis's 37 pLDDT per unit** (§52.3,
+  measured E=5→50). Below 37 → the acceptance is a cheaper lever than the budget, which is
+  the claim. At or above 37 → GPS-S lands on the same curve and dies exactly as the
+  composite λ (§39.1), ν (§40), GPS-2 (§43), GPS-R and GPS-I (§45) did, against the chord
+  between its own parents.
+- **Secondary, and the one that is actually about the prior:** with μ holding efficacy,
+  corrected-vs-naive becomes a test of the correction at matched efficacy — which **no cell
+  on this branch has had**, because everywhere else the correction was also the efficacy
+  source (§14.5, §51). Per-alpha, never pooled (§51.1).
+
+**Kill conditions, all three stated now:**
+
+1. μ buys efficacy only through degenerate composition. GPS-S is a property optimiser with
+   no prior in it, so poly-Leu is its failure mode, and `is_degenerate_row` is calibrated
+   against real proteins (§13 finding 6, 3.8% of natural sequences). Report the gate as an
+   **outcome**, gated and ungated both, never as a filter (§13 finding 4).
+2. μ lands on the 37 pLDDT/unit line → same curve, discarded.
+3. corrected == naive at matched efficacy → the prior is decoration here and only the
+   decoder matters. **This one is a real possibility and must be reported if it happens**:
+   μ does not use the GLP at all, so if μ alone moved both axes the prior would be
+   unnecessary. That is the point of the design, not a risk to be managed.
+
+**Stage 2 runs only if stage 1 passes the 37 pLDDT/unit bar:** one E=50 cell at the best μ,
+where the ceiling (3.208) finally admits Gibbs's +2.27, to ask whether the frontier passes
+above the Gibbs point. §52.3 predicts it arrives with no foldability left (71% of ceiling
+needed against 6.5% measured, an 11× gap), so the honest prior expectation is that GPS-S
+improves the frontier's *shape* without reaching Gibbs's operating point.
+
+**Identity smoke, required before the sweep is believed** (§43's lesson: GPS-2's first
+version passed every property-mean sanity check while diverging from round 1, because the
+candidate set was right and its *order* was not): μ=0 must reproduce the pilot
+byte-for-byte, 480/480, via `scripts/check_beam_identity.py`. By construction it should —
+`use_prop` is False at μ=0 and the term is added after the Gumbel draw, touching no RNG —
+but §50 is the precedent for checking rather than arguing.
+
+Unit guards committed with the term (`tests/test_steering_properties.py`): exactness of the
+predicted delta, the interior-probe regression with its two uncharged-residue symptoms, the
+Henderson-Hasselbalch occupancies read from BioPython rather than written out, and the
+refusal of `instability`.
