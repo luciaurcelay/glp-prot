@@ -253,8 +253,16 @@ headings and implied the second was an addendum to the first.
 |---|---|---|
 | the method | `\subsection{Generative Prior Steering}` (`sec:method-gps`) | four numbered steps; `sec:method-steering` kept as an alias label |
 | the algorithm | Algorithm 1 (`alg:steer`) | a `\textsc{select}` flag chooses which $k$ positions move, never how many |
-| selection evidence | `\paragraph{The same ranking, used inside the loop…}` in **As a selector** | added 2026-10-28 — see below |
-| correction evidence | **As a density corrector** (`sec:steering-results`) | the three-property divergence table |
+| **the conjunction** | `\section{GPS results}` (`sec:gps-results`) | the 2×2 ablation, the round-count range, the scope disclaimer |
+| correction component | **As a density corrector** (`sec:steering-results`) | the three-property divergence table |
+| post-hoc ranking | **As a selector** (`sec:parity`) | ranks finished generations; parity vs a fitted Gaussian |
+
+`GPS results` sits **after** `Three roles for one prior`, which is what lets it open with
+"the two roles that pay are the two components of GPS": the reader has met the ranking and
+the correction separately by then, so the section is about what they do together rather
+than a re-introduction. `As a selector` keeps one sentence pointing forward — the post-hoc
+bound is about *when* the ranking is applied, not about the ranking — and the evidence
+itself lives in `GPS results`, not in both.
 
 **The consolidation exposed a real gap, which is the useful part.** Making GPS the only
 steering section meant its two components had to point at their evidence, and the

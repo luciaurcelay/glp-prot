@@ -498,26 +498,10 @@ decoder already produced. A comparison against a fitted Gaussian, the cheapest
 statistic that could replace the ranking, is in
 Appendix~\ref{app:mahalanobis}.
 
-\paragraph{The same ranking, used inside the loop, chooses where to edit.}
-\label{sec:site-selection}
-The post-hoc bound is a bound on \emph{when} the ranking is applied, not on the
-ranking. Scoring positions rather than finished sequences --- step 1 of GPS ---
-spends a fixed edit budget on the residues the prior finds least typical. On
-hydrophobicity at 30 rounds this buys $+10.5$ points of fold confidence
-($p{=}1.2\times10^{-8}$) at an indistinguishable property change ($+1.328$
-against uniform masking's $+1.308$), and the gain survives the correction
-($+6.4$, $p{=}9.6\times10^{-5}$), giving the $2\times2$ that separates the two
-components: uniform/naive $53.4$, selection only $63.9$, correction only $56.5$,
-GPS $62.9$ pLDDT, at property changes $+1.308$, $+1.328$, $+2.818$, $+3.113$.
-Selection therefore buys the fold-confidence axis and the correction buys the
-property axis, which is why GPS needs both and why the two do not add.
-
-This effect is a function of the decoding budget and we state its range rather
-than its best cell: against uniform masking it is $-0.2$ pLDDT at one round,
-$+6.0$ at ten and $+8.5$ at thirty, and at one round the pTM difference is
-\emph{negative} ($-0.009$, $p{=}4\times10^{-3}$). It is measured on
-hydrophobicity only. We make no claim that a site-selection rule helps at an
-arbitrary decoding budget, and none for the other two properties.
+The post-hoc bound, though, is a bound on \emph{when} the ranking is applied and
+not on the ranking itself: the same score computed over positions instead of
+over finished sequences chooses where an edit should go, which is step 1 of GPS
+and is reported in Section~\ref{sec:gps-results}.
 
 \subsection{As a density corrector}
 \label{sec:steering-results}
@@ -687,6 +671,73 @@ guide delivers in activation space and not at the output. Where the edit lands
 matters and how it gets there does not, which also means chord-plus-retraction is
 not an approximation waiting to be upgraded: it already captures what the
 geometry offers at this operating point.
+
+\section{GPS results}
+\label{sec:gps-results}
+
+The two roles that pay --- the ranking and the correction --- are the two
+components of GPS, and this section is what they do together. The baseline
+throughout is the standard recipe the method departs from: uniform masking, no
+correction. Everything here is hydrophobicity at 30 rounds, on clean rows, paired
+on starting proteins.
+
+\begin{table}[t]
+\centering
+\caption{Component ablation. ``Select'' masks the $k$ positions the prior scores
+as least typical instead of $k$ uniform; ``correct'' is the SDEdit pass. Both
+columns are differenced against each arm's own $\alpha{=}0$ run. The last row is
+GPS.}
+\label{tab:gps-ablation}
+\small
+\begin{tabular}{llrr}
+\toprule
+select & correct & pLDDT & property change \\
+\midrule
+--     & --      & $53.4$ & $+1.308$ \\
+\checkmark & --  & $\mathbf{63.9}$ & $+1.328$ \\
+--     & \checkmark & $56.5$ & $+2.818$ \\
+\checkmark & \checkmark & $62.9$ & $\mathbf{+3.113}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{The two components move different axes.} Selection buys $+10.5$ points of
+fold confidence ($p{=}1.2\times10^{-8}$) at an indistinguishable property change
+($+1.328$ against $+1.308$); the correction buys $+1.51$ of property change and no
+fold confidence. Against the standard recipe, GPS improves both at once ---
+$53.4 \rightarrow 62.9$ pLDDT and $+1.308 \rightarrow +3.113$ --- which neither
+component does alone, and which is the result the method is for.
+
+\textbf{It is a conjunction and we do not claim it is more.} The selection effect
+survives the corrector ($+6.4$, $p{=}9.6\times10^{-5}$), so each component keeps
+its effect under the other; but they do not stack, since selection alone reaches
+$63.9$ pLDDT and the pair $62.9$. A third quantity does accumulate, and we report
+it rather than leave it out: compositional distance from natural amino-acid usage
+rises monotonically across the four rows of
+Table~\ref{tab:gps-ablation}, $42.1 \rightarrow 48.9 \rightarrow 51.2
+\rightarrow 56.6$ percentage points. Two axes is a choice of what to report, not
+a complete accounting of what the method costs.
+
+\textbf{The selection component depends on the decoding budget, and we state its
+range rather than its best cell.} Against uniform masking it is $-0.2$ pLDDT at
+one round, $+6.0$ at ten and $+8.5$ at thirty; at one round the pTM difference is
+\emph{negative} ($-0.009$, $p{=}4\times10^{-3}$). The correction component carries
+no such dependence --- it is measured at every round count and on all three
+properties --- but its own fold-confidence effect changes sign with steering
+strength, so we quote it per strength and never pooled across the grid
+(Appendix~\ref{app:steering}).
+
+\textbf{What GPS does not fix.} It does not make the generations fold like real
+proteins. The decoding loop converges to a fold confidence that is independent of
+how well the starting protein folded, and both arms land there, so the gap to
+natural structure is a property of the decoder rather than of the prior
+(Section~\ref{sec:steering-results}). GPS improves fold confidence relative to the
+standard recipe; it does not close that gap.
+
+\textbf{Scope.} The ablation and the round-count grid are hydrophobicity only, at
+20 held-out starting proteins per direction. The correction component alone is
+measured on all three properties; the conjunction is not, and we make no claim
+for it on charge or instability.
 
 \section{Limitations}
 \label{sec:limitations}
