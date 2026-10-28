@@ -261,58 +261,48 @@ fraction. Each label is computed directly from the amino acid sequence. In this
 case, we report test Spearman $\rho$ instead of AUC, since a continuous property
 has no positive/negative split to define.
 
-\subsection{On-manifold property steering}
+\subsection{Generative Prior Steering}
+\label{sec:method-gps}
 \label{sec:method-steering}
 
 Editing an activation to bias generation can push it off-manifold, degrading the
 sequences subsequently decoded from it. A GLP that has learned the distribution
-of real activations offers a way to address this: project the edit back onto the
-manifold before decoding. This raises two questions we measure separately: does
-the correction restore \emph{on-manifold-ness}, by the GLP's own diffusion loss?
-And does an on-manifold activation decode into a structurally plausible protein,
-by ESMFold pTM \cite{lin2023esm2}? We evaluate both under one mechanism
-(Algorithm~\ref{alg:steer}): a masked-Gibbs resampling with the correction
-applied at every step or not at all (``naive''). All steering experiments
-reported use ESM-2-8M.
+of real activations can be used against this twice over: it can \emph{repair} an
+edited activation before decoding, and it can \emph{choose where} to edit at
+all. We call the conjunction of the two \textbf{Generative Prior Steering}
+(GPS). Each round of a masked-Gibbs decoding loop
+(Algorithm~\ref{alg:steer}) performs four steps:
 
-Following Huang et al.\ \cite{huang2025diffmean}, the steering direction $v$ is
-the mean-activation difference between the top and bottom UniRef50 quartiles of a
-whole-sequence property. We add it to the hooked activation and renormalise,
-$\tilde h = (h + \alpha v)\,\lVert h\rVert/\lVert h + \alpha v \rVert$, so
-$\alpha{=}0$ is an exact identity, then regenerate the sequence over 30 rounds
-that each resample 10\% of positions from the steered activation. We steer three
-properties (hydrophobicity, charge, instability \cite{banerjee2025labelling}) in
-two directions: ``up'' from held-out low-scoring proteins and ``down'' from
-high-scoring ones. Each property uses 40 starting proteins per direction and 7
-steering strengths, with and without the correction, for 1{,}120 generations. We
-report the \textbf{divergence} (up minus down): a genuine direction pushes the
-two apart, while an artifact shifts both alike and cancels. Each direction is
-first differenced against its own $\alpha{=}0$ generations, because the
-correction moves the property score even at zero steering
-(Appendix~\ref{app:steering}).
+\begin{enumerate}\itemsep0pt
+\item \textbf{Select.} Score every position by the GLP's per-position
+  flow-matching loss on the clean activations and mask the $k$ \emph{least}
+  typical, rather than $k$ drawn uniformly. The budget $k$ is unchanged, so this
+  swaps \emph{which} positions move, never how many.
+\item \textbf{Push.} Following Huang et al.\ \cite{huang2025diffmean}, the
+  steering direction $v$ is the mean-activation difference between the top and
+  bottom UniRef50 quartiles of a whole-sequence property; we add it to the
+  hooked activation and renormalise, $\tilde h = (h + \alpha v)\,\lVert
+  h\rVert/\lVert h + \alpha v \rVert$, so $\alpha{=}0$ is an exact identity.
+\item \textbf{Correct.} Project $\tilde h$ back onto the manifold by SDEdit
+  through the GLP.
+\item \textbf{Decode.} Resample the masked positions from ESM's marginals
+  computed with the corrected activations substituted.
+\end{enumerate}
 
-This edit is linear: it adds $\alpha v$ and lets the correction repair whatever
-that costs, which treats activation space as flat. Section~\ref{sec:geodesic}
-drops that assumption and uses the same prior as a geometry instead.
-
-\subsection{Generative Prior Steering}
-\label{sec:method-gps}
-
-The procedure above uses the prior once, to repair the edit. It can also be used
-to choose \emph{where} to edit: scoring every position by the GLP's
-per-position flow-matching loss on the clean activations and masking the $k$
-\emph{least} typical ones, rather than $k$ drawn uniformly. We call the
-conjunction of the two \textbf{Generative Prior Steering} (GPS) --- push,
-correct, select, decode --- which is Algorithm~\ref{alg:steer} with
-line~\ref{line:select} replacing the uniform draw and line~\ref{line:correct}
-executing.
+Dropping steps 1 and 3 recovers the standard recipe --- uniform masking and no
+correction --- which is our baseline. We ask two questions of the result
+separately: does the correction restore \emph{on-manifold-ness}, by the GLP's
+own diffusion loss, and does an on-manifold activation decode into a
+structurally plausible protein, by ESMFold pTM \cite{lin2023esm2}? All steering
+experiments use ESM-2-8M.
 
 GPS is a conjunction, not a blended objective, and the distinction is
 load-bearing: the two uses buy different things and do \emph{not} stack.
 Selection buys fold confidence at indistinguishable steering efficacy,
 correction buys efficacy at no cost in fold confidence, and the pair is no
-better on the first axis than selection alone
-(Section~\ref{sec:steering-results}). We therefore report it as two components
+better on the first axis than selection alone (Section~\ref{sec:parity} for
+the selection component, Section~\ref{sec:steering-results} for the
+correction). We therefore report it as two components
 that each retain their effect under the other, and we do not claim additivity.
 
 That the density enters as a \emph{ranking} over positions rather than as a term
@@ -322,6 +312,26 @@ pseudo-likelihood --- to the edit score of a likelihood-based decoder leaves
 efficacy, fold confidence and degeneracy all unchanged
 (Appendix~\ref{app:steering}). The prior ranks well and intervenes poorly, and
 GPS is built to use it in the mode that works.
+
+\paragraph{Protocol.} The two components are measured on different sweeps and we
+keep them distinct. For the \emph{correction}, we steer three properties
+(hydrophobicity, charge, instability \cite{banerjee2025labelling}) in two
+directions --- ``up'' from held-out low-scoring proteins and ``down'' from
+high-scoring ones --- with 40 starting proteins per direction and 7 steering
+strengths, with and without the correction, for 1{,}120 generations per
+property. We report the \textbf{divergence} (up minus down): a genuine direction
+pushes the two apart, while an artifact shifts both alike and cancels. Each
+direction is first differenced against its own $\alpha{=}0$ generations, because
+the correction moves the property score even at zero steering
+(Appendix~\ref{app:steering}). For \emph{selection}, and hence for the
+conjunction, the cells are hydrophobicity only, at 20 starts per direction and
+three strengths, over a grid of round counts; the component ablation of
+Section~\ref{sec:steering-results} is on those cells, and we do not claim the
+2$\times$2 for the other two properties.
+
+This edit is linear: it adds $\alpha v$ and lets the correction repair whatever
+that costs, which treats activation space as flat. Section~\ref{sec:geodesic}
+drops that assumption and uses the same prior as a geometry instead.
 
 \section{Results}
 
@@ -484,10 +494,30 @@ structure: judged on fold confidence rather than on the composition gate the
 same ordering does not help, which is consistent with the account in
 Section~\ref{sec:steering-results} in which the decoder, not the prior, sets
 foldability. And selection is post hoc, so it can only choose among samples the
-decoder already produced. The prior's distinctive capability is that it can
-also be sampled from and corrected toward, which the next two roles test. A
-comparison against a fitted Gaussian, the cheapest statistic that could replace
-the ranking, is in Appendix~\ref{app:mahalanobis}.
+decoder already produced. A comparison against a fitted Gaussian, the cheapest
+statistic that could replace the ranking, is in
+Appendix~\ref{app:mahalanobis}.
+
+\paragraph{The same ranking, used inside the loop, chooses where to edit.}
+\label{sec:site-selection}
+The post-hoc bound is a bound on \emph{when} the ranking is applied, not on the
+ranking. Scoring positions rather than finished sequences --- step 1 of GPS ---
+spends a fixed edit budget on the residues the prior finds least typical. On
+hydrophobicity at 30 rounds this buys $+10.5$ points of fold confidence
+($p{=}1.2\times10^{-8}$) at an indistinguishable property change ($+1.328$
+against uniform masking's $+1.308$), and the gain survives the correction
+($+6.4$, $p{=}9.6\times10^{-5}$), giving the $2\times2$ that separates the two
+components: uniform/naive $53.4$, selection only $63.9$, correction only $56.5$,
+GPS $62.9$ pLDDT, at property changes $+1.308$, $+1.328$, $+2.818$, $+3.113$.
+Selection therefore buys the fold-confidence axis and the correction buys the
+property axis, which is why GPS needs both and why the two do not add.
+
+This effect is a function of the decoding budget and we state its range rather
+than its best cell: against uniform masking it is $-0.2$ pLDDT at one round,
+$+6.0$ at ten and $+8.5$ at thirty, and at one round the pTM difference is
+\emph{negative} ($-0.009$, $p{=}4\times10^{-3}$). It is measured on
+hydrophobicity only. We make no claim that a site-selection rule helps at an
+arbitrary decoding budget, and none for the other two properties.
 
 \subsection{As a density corrector}
 \label{sec:steering-results}

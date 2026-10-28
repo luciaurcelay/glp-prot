@@ -239,3 +239,47 @@ of their verdicts touches GPS-0.** Two structural findings explain most of the f
 - **The beam decoder cannot be compared at matched efficacy.** Its efficacy envelope is ~9×
   below Gibbs's and saturates in α (§52), so the natural "fix the decoder" route is blocked
   at the entrance.
+
+---
+
+## 7. Where GPS lives in the paper
+
+`docs/glp-prot_icml.tex`, consolidated 2026-10-28 so that **one section covers on-manifold
+steering**. Before that, `\subsection{On-manifold property steering}` and
+`\subsection{Generative Prior Steering}` sat side by side, which split one method across two
+headings and implied the second was an addendum to the first.
+
+| | where | note |
+|---|---|---|
+| the method | `\subsection{Generative Prior Steering}` (`sec:method-gps`) | four numbered steps; `sec:method-steering` kept as an alias label |
+| the algorithm | Algorithm 1 (`alg:steer`) | a `\textsc{select}` flag chooses which $k$ positions move, never how many |
+| selection evidence | `\paragraph{The same ranking, used inside the loop…}` in **As a selector** | added 2026-10-28 — see below |
+| correction evidence | **As a density corrector** (`sec:steering-results`) | the three-property divergence table |
+
+**The consolidation exposed a real gap, which is the useful part.** Making GPS the only
+steering section meant its two components had to point at their evidence, and the
+site-selection half **was reported nowhere in the paper** — not in Results, not in the
+appendix, only in the algorithm. The Method's forward reference was therefore pointing at a
+section that did not contain the claim.
+
+It was added to **As a selector** rather than to the corrector section, because that is
+where it belongs argumentatively: that section's own stated bound is that "selection is post
+hoc, so it can only choose among samples the decoder already produced". Site selection is
+the *same ranking applied inside the loop*, so it converts that bound from a limit on the
+ranking into a limit on *when the ranking was applied* — which is a stronger claim for that
+section than the one it replaced, and it is the paper-side statement of §5's "the prior
+ranks, it does not act".
+
+**Two protocol facts the merge forced into the open.** The correction is measured on three
+properties (40 starts/direction, 7 strengths, 1,120 generations each); the selection and
+hence the conjunction are measured on **hydrophobicity only** (20 starts/direction, three
+strengths, over a grid of round counts). The old single section described only the first
+sweep, so a merged section that said nothing would have implied the 2×2 ran on all three.
+The `\paragraph{Protocol.}` now states both and disclaims the other two properties, and the
+selection paragraph quotes its round-count *range* (−0.2 / +6.0 / +8.5 pLDDT at r1/r10/r30,
+with pTM negative at r1) rather than its best cell.
+
+**Not compiled.** The cluster's texlive lacks `microtype` and `subfigure`. The
+`algorithmic` block's `\If/\Else/\EndIf`, `\For/\EndFor` and `\Function/\EndFunction` were
+checked by hand and a label/ref audit reports no dangling references and no duplicate
+labels, but the PDF has not been built.
