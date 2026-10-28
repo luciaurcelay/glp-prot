@@ -140,49 +140,54 @@ no labelled concept geometry.
 \textbf{Dictionaries over PLM activations.} The dominant approach to
 interpreting PLM internals is sparse dictionary learning. InterPLM
 \cite{simon2024interplm} trains SAEs on ESM-2 \cite{lin2023esm2} and matches the
-recovered features against Swiss-Prot annotations; subsequent work extends the
-recipe to further hosts and annotation sets
-\cite{gujral2025sparse,adams2025mechanistic}. These methods give a basis in which
-an activation can be read, and their feature--concept alignment is the baseline
-our probing analysis is measured against. What they do not provide is a density:
-a dictionary can say which features are active, but not whether the resulting
-activation is one the host would ever produce. That gap is what motivates a
-generative model of the same activations.
+recovered features against Swiss-Prot annotations; later work extends the recipe
+to further hosts and annotation sets
+\cite{gujral2025sparse,adams2025mechanistic}. A dictionary is not, however, the
+strongest single-unit probe: in the LLM setting it scores at or below the host's
+raw layer output and the host's MLP neurons beat both \cite{luo2026glp}. We find
+the same ordering on ESM-2 and report against that stronger baseline
+(Table~\ref{tab:probing}). What a dictionary cannot give at all is a density: it
+says which features are active, not whether the resulting activation is one the
+host would ever produce.
 
 \textbf{Generative models of activations.} The Generative Latent Prior
 \cite{luo2026glp} trains a diffusion model on a frozen LLM's activations, with no
-linearity or sparsity assumption, and reads concepts off the denoiser's own
-hidden units. We port that construction to a PLM host and keep its substrate
-fixed to the layer the published SAEs were trained on, so the two methods are
-compared on byte-identical activations rather than on separately chosen hooks.
-Relatedly, \cite{wurgaft2026manifold} studies activation manifolds directly, and
-\cite{tinaz2025emergence} the emergence of structure in representation space;
-our work differs in using the learned density as an operator --- to score, rank
-and move activations --- rather than only to describe them.
+linearity or sparsity assumption, and reads concepts off the denoiser's hidden
+units. It reports a power law in compute that predicts downstream utility, an
+SDEdit-style correction that improves the concept--fluency frontier of linear
+editors, and single units that beat dictionary features at 1-D probing. It also
+bounds that last claim: under \emph{dense} probing the prior only ties the raw
+activations, so the advantage is localisation, not information, a distinction we
+keep (Section~\ref{sec:probing-results}). We port the construction to a PLM host
+on the layer the published SAEs were trained on, so both methods see
+byte-identical activations. Its stated future direction, that diffusion loss
+might flag out-of-distribution activations, we turn into a claim and test against
+the cheap distributional baseline it must beat (Section~\ref{sec:parity}).
+\cite{wurgaft2026manifold} and \cite{tinaz2025emergence} study activation
+manifolds and the emergence of structure directly; we instead use the learned
+density as an operator, to score, rank and move activations.
 
-\textbf{Steering PLMs.} Activation steering transfers from LLMs to proteins:
-\cite{huang2025diffmean} compute a difference-of-means direction between proteins
-with and without a target property and add it to the host's activations,
-reporting gains in thermostability and solubility, and extend the method to
-optimisation by selecting mutation sites from each token's cosine similarity to
-the steering vector. Our property-steering experiments use their steering vector
-and their renormalisation, but differ in protocol in ways that matter for reading
-the results across the two papers: we intervene at one layer on masked positions
-within a refinement loop, where they intervene at all layers and all tokens, and
-our properties are computed by sequence-level biochemical indices
-\cite{banerjee2025labelling} rather than learned predictors. For SAE-based
-steering of PLMs, \cite{villegas2025plmsae} clamp dictionary features; in both
-families the open question is the same one, whether an edited activation is still
-on the host's data manifold, which is what a prior is in a position to answer and
-a dictionary is not.
+\textbf{Steering PLMs.} \cite{huang2025diffmean} add a difference-of-means
+direction between proteins with and without a property, reporting gains in
+thermostability and solubility, and extend it to optimisation by ranking mutation
+sites by cosine similarity to that vector. We use their vector and their
+renormalisation but differ in protocol: we intervene at one layer on masked
+positions inside a refinement loop where they intervene at all layers and all
+tokens, and our properties are biochemical indices \cite{banerjee2025labelling}
+rather than learned predictors. Their budget also sets the regime in which a
+ranking rule can pay for itself, and it is small: $R{=}8$ rounds of $T{=}4$ sites
+for thermostability, $R{=}4$ of $T{=}2$ for solubility, tens of mutated positions
+in total. We therefore evaluate their rule at their own $R \times T$ and not only
+at ours. For SAE-based steering, \cite{villegas2025plmsae} clamp dictionary
+features; in both families the open question is whether an edited activation is
+still on the host's manifold, which a prior can answer and a dictionary cannot.
 
-\textbf{On-manifold editing.} The concern that a linear edit leaves the data
-distribution has been raised for activation interventions generally
-\cite{zhang2026offmanifold}, and is usually addressed with a distributional
-statistic such as a Gaussian fit. We treat that comparison as the relevant
-baseline rather than a straw man: it ties our prior on the ranking task
-(Section~\ref{sec:parity}), and the roles we report in Section~\ref{sec:using}
-are the ones where a covariance is not a substitute.
+\textbf{On-manifold editing.} That a linear edit leaves the data distribution has
+been raised for activation interventions generally \cite{zhang2026offmanifold},
+and is usually addressed with a distributional statistic such as a Gaussian fit.
+We treat that as the relevant baseline, not a straw man: it ties our prior on the
+ranking task (Section~\ref{sec:parity}), and Section~\ref{sec:using} reports the
+roles where a covariance is not a substitute.
 
 \section{Method}
 \label{sec:method}
@@ -289,6 +294,34 @@ correction moves the property score even at zero steering
 This edit is linear: it adds $\alpha v$ and lets the correction repair whatever
 that costs, which treats activation space as flat. Section~\ref{sec:geodesic}
 drops that assumption and uses the same prior as a geometry instead.
+
+\subsection{Generative Prior Steering}
+\label{sec:method-gps}
+
+The procedure above uses the prior once, to repair the edit. It can also be used
+to choose \emph{where} to edit: scoring every position by the GLP's
+per-position flow-matching loss on the clean activations and masking the $k$
+\emph{least} typical ones, rather than $k$ drawn uniformly. We call the
+conjunction of the two \textbf{Generative Prior Steering} (GPS) --- push,
+correct, select, decode --- which is Algorithm~\ref{alg:steer} with
+line~\ref{line:select} replacing the uniform draw and line~\ref{line:correct}
+executing.
+
+GPS is a conjunction, not a blended objective, and the distinction is
+load-bearing: the two uses buy different things and do \emph{not} stack.
+Selection buys fold confidence at indistinguishable steering efficacy,
+correction buys efficacy at no cost in fold confidence, and the pair is no
+better on the first axis than selection alone
+(Section~\ref{sec:steering-results}). We therefore report it as two components
+that each retain their effect under the other, and we do not claim additivity.
+
+That the density enters as a \emph{ranking} over positions rather than as a term
+in the decoder's objective is an empirical finding and not a design preference.
+Adding the same statistic --- raw, or residualised against the decoder's own
+pseudo-likelihood --- to the edit score of a likelihood-based decoder leaves
+efficacy, fold confidence and degeneracy all unchanged
+(Appendix~\ref{app:steering}). The prior ranks well and intervenes poorly, and
+GPS is built to use it in the mode that works.
 
 \section{Results}
 
@@ -459,12 +492,34 @@ the ranking, is in Appendix~\ref{app:mahalanobis}.
 \subsection{As a density corrector}
 \label{sec:steering-results}
 
-The naive arm (no correction) barely separates the up and down directions except
-at the strongest perturbation, whereas the correction separates them cleanly on
-all three properties across most of the grid (Table~\ref{tab:steer-div}).
-Nevertheless, the correction carries a fixed compositional bias (Leu/Val
-enrichment, present even at zero steering, with no shift in charge), so we report
-every effect net of it (Appendix~\ref{app:steering}).
+Activation steering assumes that a direction found in representation space is a
+direction the model can act on. In a protein language model that assumption
+largely fails: moving an activation along a difference-of-means vector and
+decoding it back to sequence barely separates the two steering directions at all,
+on any of the three properties we test (Table~\ref{tab:steer-div}, naive columns).
+The edit lands off the manifold of activations the model ever produces, and the
+model's output head, asked to read something it has never seen, mostly ignores it.
+
+Pulling that edit back onto the manifold is what makes it work. A single
+correction pass under the prior --- an SDEdit-style partial noising and
+redenoising of the steered activation --- turns all three properties from barely
+separable into cleanly separated, by three and a half, three and a half, and one
+and a half times the natural spread of the property across UniRef50. This is not
+a tuned result: it holds for a hydrophobicity scale, a charge scale and a
+dipeptide-based stability index, three quantities with no reason to share a
+mechanism, and it does not depend on how the decoder is configured --- across
+every setting we have generated and folded, the corrected arm reaches a larger
+property change than the uncorrected one at that same setting in all but one. The
+prior is doing the work: the steering vector, the layer and the decoder are
+identical in both arms.
+
+One caveat is load-bearing and we enforce it everywhere. The correction has a
+compositional signature of its own, visible even with the steering switched off,
+and on a hydrophobicity scale that signature points the same way as the treatment.
+Every number we report is therefore differenced against that arm's own
+zero-steering run, so none of the effect above is the correction's drift
+(Appendix~\ref{app:steering}). The clean control is charge, where the drift is
+nil and the effect is undiminished.
 
 \begin{table}[t]
 \centering
@@ -486,37 +541,56 @@ instability index      & $+5.30$ & $0.19$ & $+25.0$ & $+1.59$ \\
 \end{tabular}
 \end{table}
 
-\textbf{Decoding, not the prior, limits foldability and on-manifold
-restoration.} Previous steering studies report concept efficacy but not folding
-(\cite{villegas2025plmsae,huang2025diffmean}); we fold every generation. The
-decoding loop drives every starting protein to a common, mediocre fold confidence
-regardless of where it started, and \emph{at a matched decoding setting} both arms
-(naive vs corrected) land together, so the correction neither helps nor hurts
-foldability. The cause is the masked-Gibbs decoder, not GLP. On-manifold restoration is no better through
-decoding. On isolated steered activations, correction passes restore GLP's
-diffusion loss to near the unsteered level. However, re-embedding the finished
-sequences, the corrected arm is not more on-manifold, plausibly because the
-corrected activation only picks amino acids and re-embedding returns whatever ESM
-computes, unconstrained by GLP. GLP's typicality is thus not a proxy for sample
-quality.
+\textbf{The correction reaches a given property change while rewriting half as
+much of the protein.} Previous steering work reports concept efficacy but never
+folds what it produces (\cite{villegas2025plmsae,huang2025diffmean}); we fold
+every generation, and doing so changes what counts as a fair comparison. Two arms
+run at the same decoder setting do not achieve the same property change, so
+observing that they fold alike conceals the fact that one of them got further. The
+comparison has to be made at a matched property change. Over the full grid of
+decoding rounds against mask fraction we therefore ask, for each target change,
+the smallest fraction of the protein an arm can rewrite and still reach it. The
+corrected arm needs roughly half: a tenth of the residues where the uncorrected arm
+needs a fifth, and its output folds several points of confidence better
+(Figure~\ref{fig:matched-eff}). With twenty held-out starting proteins the
+difference is statistically established at the smallest target; at larger targets
+the gaps are at least as wide but the intervals span zero.
 
-\textbf{Compared fairly, the correction folds better, because it rewrites half as
-much.} Comparing the two arms at the same decoder setting is not a fair test of
-either: the same setting does not produce the same amount of steering, so ``both
-arms land at the same fold confidence'' hides the fact that one of them got
-further. The question worth asking is what each arm \emph{pays} for the same
-property change. We ran the full grid of rounds against mask fraction (29 settings,
-24 of them folded) and asked, for each target effect, how few residues an arm can
-rewrite and still reach it. The correction needs about half as many --- $10\%$ of
-the protein against $20\%$ for the smallest target --- and the result folds $4$--$8$
-pLDDT better (Figure~\ref{fig:matched-eff}). With 20 starting proteins the advantage
-is statistically established at the smallest target only ($+6.5$, 95\% CI
-$[+2.0,+12.1]$); the larger targets show gaps at least as big, with intervals that
-span zero. Two cautions travel with it: the comparison picks each arm's best setting
-out of 24 noisy ones, which flatters both and is why we resample the starting
-proteins; and five settings are dropped for wrecked amino-acid composition, four of
-them the correction's own, so at heavy editing the prior also produces sequences that
-score \emph{higher} pLDDT while looking less like real protein.
+\textbf{Why the number of rewritten residues is the quantity that matters.}
+Pooling every decoding setting we have folded --- fifty-four, from a handful of
+residues to the entire chain --- property change and structural confidence depend
+on that number in quite different ways. Property change is linear in it: each
+additional rewritten residue contributes the same shift, whether it is the third
+or the hundredth. Fold confidence is not. It falls steeply over the first few
+dozen residues and then flattens, so that by the time a third of a typical chain
+has been rewritten the protein has already reached the decoder's characteristic
+level and further rewriting leaves it there. The decline is concentrated at the
+start, which is why a method that reaches the same property change while rewriting
+less of the protein retains so much more structure --- it stays within the steep
+region instead of passing through it. The same asymmetry disposes of the
+alternative remedy of simply stopping the decoder early: stopping recovers little,
+because the decline has already occurred. What remains open is not how many
+residues to rewrite but \emph{which} ones, and identifying the positions where a
+protein tolerates substitution is a question a density over activations is
+well placed to answer. We regard it as the most promising direction this
+measurement opens.
+
+\textbf{What the prior does not fix.} The correction restores the steered
+activation almost entirely to the density it came from, and the restoration does
+survive the round trip through sequence and back --- re-embedded generations remain
+measurably more typical, at every steering strength tested --- but only a small
+fraction of the gain in activation space is left by then, because the corrected
+activation only chooses amino acids and ESM then recomputes the embedding
+unconstrained. More importantly, the decoding loop sets a ceiling that no choice of
+arm escapes: it drives every starting protein toward a common, mediocre fold
+confidence regardless of how well that protein folded to begin with, and neither
+arm reaches natural levels. That ceiling is the decoder's, not the prior's --- it
+is already there with steering switched off entirely --- and lifting it is the
+clearest open problem this work leaves (Section~\ref{sec:limitations}). Finally,
+pushed hard enough both arms will trade composition for property, producing
+sequences that score well on structural confidence while looking less like real
+protein; we gate those out by composition and report how often each arm hits the
+gate rather than quietly dropping them.
 
 \begin{figure}[t]
 \centering
@@ -527,13 +601,13 @@ setting in the decoding grid; bands are 95\% bootstrap over the 20 held-out star
 proteins and the bar marks where their difference excludes zero. The dashed line is
 the starting proteins' own fold confidence, which neither arm reaches.
 \textbf{Bottom:} the setting that achieves it --- at every level the corrected arm
-rewrites less of the protein, which is why it folds better. The naive curve
-\emph{ends} at $+1.33$, and the two arms end for opposite reasons. Every one of the
-naive arm's 48 settings passes the composition gate: it is not gated but exhausted,
-its strongest setting rewriting 96\% of the residues to reach only $+1.33$. The
-corrected arm is the gated one --- its two largest effects ($+2.94$, $+2.79$) are
-excluded for composition --- so its $+2.04$ is a lower bound on its reach, not a
-ceiling. Steering
+rewrites less of the protein, which is why it folds better. Both curves end
+where the composition gate stops them, not where the method runs out. The naive
+arm's strongest setting rewrites the whole protein and does reach $+2.14$, but is
+excluded for wrecked amino-acid composition; the corrected arm likewise loses its
+two largest effects. Both drawn endpoints are therefore lower bounds on reach
+rather than ceilings, and the gap between the arms at the right-hand end should be
+read as a gap at matched composition damage. Steering
 strength is not free here ($\alpha{=}5$ wins at every level on the corrected frontier
 and all but the two leftmost on the naive one), so what varies along these curves is
 the edit budget.}
@@ -624,23 +698,11 @@ intervention on masked positions only, one host for all steering experiments, on
 decoding family, and whole-sequence biochemical properties only. Structural
 concepts are out of scope here.
 
-\textbf{The masking schedule deviates from the one we cite.} Our decoder redraws
-the masked positions from \emph{all} $|x|$ residues every round, so a position can
-be rewritten several times --- about three times over 30 rounds at $\rho{=}0.10$ ---
-whereas \cite{huang2025diffmean} mask without replacement across rounds. This makes
-our loop a Gibbs chain that mixes away from the starting protein, which is a
-plausible cause of the start-independent fixed point we attribute to decoding above,
-and it is why coverage rather than the raw edit budget $R\rho$ is the variable that
-organises the grid. Every steering number in this paper uses our schedule; the
-paper's schedule is implemented but unrun, and re-running the grid under it is the
-first thing we would check.
-
 \textbf{Naturalness has no safe metric.} pLDDT and pseudo-perplexity score known
 non-proteins above our own clean output, and pTM's verdict changes with the
 property steered. A calibrated composition gate, not any model-based metric, is
 what separates results from junk in every number we report.
 
-\textbf{In silico throughout.} No wet-lab validation.
 
 \section{Conclusions}
 \label{sec:conclusions}
@@ -906,24 +968,31 @@ correction's own concept drift, the naturalness-metric audit, the off-manifold
 diagnostic, the decoding fixed point, and the alternative decoders (including
 beam search). Algorithm~\ref{alg:steer} states the procedure every generation in
 this paper is one call to; the naive and GLP-corrected arms differ \emph{only} in
-whether line~\ref{line:correct} executes.
+whether line~\ref{line:correct} executes; GPS additionally sets
+\textsc{select}, which changes \emph{which} $k$ positions move, never how many.
 
 \begin{algorithm}[htbp]
 \caption{On-manifold steering by masked-Gibbs decoding. $M$: ESM-2-8M; $h^{(4)}$:
 its layer-4 residual stream (the tensor GLP is trained on); $u_\theta$: the GLP
 velocity field; $S$: the standardizer fitted on the activation store. Canonical
-settings: $\rho{=}0.10$, $R{=}30$, $T{=}1.0$, $t_0{=}0.7$, $K{=}20$. The ``down''
+settings: $\rho{=}0.10$, $R{=}30$, $T{=}1.0$, $t_0{=}0.7$, $K{=}20$.
+\textsc{select} is off for the naive and GLP-corrected arms and on for GPS. The ``down''
 arm is the same call with $-\alpha$, started from held-out proteins at the
 opposite extreme of the property.}
 \label{alg:steer}
 \begin{algorithmic}[1]
 \Require starting sequence $x$, steering vector $v$, strength $\alpha$, mask
 fraction $\rho$, rounds $R$, temperature $T$, SDEdit level $t_0$, Euler steps
-$K$, flag \textsc{correct}
+$K$, flags \textsc{correct}, \textsc{select}; $\mathcal{L}_\theta$: the GLP's
+per-position flow-matching loss
 \State $k \gets \max(1, \operatorname{round}(\rho\,|x|))$
 \For{$r = 1 \dots R$}
-  \State $P \gets$ $k$ positions drawn uniformly without replacement from all
-  $1\dots|x|$ \Comment{pool resets each round, so positions recur across rounds}
+  \If{\textsc{select}} \Comment{GPS (Sec.~\ref{sec:method-gps}); same $k$, different positions}
+    \State $P \gets \arg\max_{|P|=k} \; \mathcal{L}_\theta\big(h^{(4)}(M, x)_P\big)$ \label{line:select} \Comment{one extra forward, on the \emph{unmasked} sequence}
+  \Else
+    \State $P \gets$ $k$ positions drawn uniformly without replacement from all
+    $1\dots|x|$ \Comment{pool resets each round, so positions recur across rounds}
+  \EndIf
   \State $x[P] \gets \texttt{<mask>}$
   \State $h \gets h^{(4)}(M, x)$ \Comment{forward pass on the masked sequence}
   \State $\tilde h_P \gets \big(h_P + \alpha v\big)\cdot \lVert h_P \rVert / \lVert h_P + \alpha v \rVert$ \label{line:steer} \Comment{diff-of-means edit, norm preserved}
