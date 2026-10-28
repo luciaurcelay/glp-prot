@@ -4310,14 +4310,46 @@ Three things this bought beyond the stated precondition:
    (`run_steering.py:2694`); see the launcher fix `0aa0a33`. The intended check was a
    2-init subset; the delivered one covers every cell.
 
-**Timing, measured — the first beam cell at E=10 ever timed.** §17.4 only recorded that
-E≥50 blows the 2 h wall at n10. One full cell (40 inits × 3 alphas × 2 arms = 480 rows,
-E=10, B=5) is **38 min 31 s** (`config.yaml` 23:40:51 → CSV 00:19:22). So four cells is
-~2 h 34 against the 2 h wall and the last arm is cut by arithmetic, not by accident: this
-job (48158634, started 23:40:40) gets the identity cell, λ=0.5 and λ=1, and λ=2 needs a
-resubmission into the same leaves. **This number replaces the ~38 min estimate inferred
-from the pilot's file timestamps** — §43's untimed ~4× cost claim is still untimed and
-still must not go in a paper, but this one no longer is.
+**Timing, measured — the first beam cells at E=10 ever timed, and the density forward has
+a price.** §17.4 only recorded that E≥50 blows the 2 h wall at n10. Two complete cells of
+480 rows each (40 inits × 3 alphas × 2 arms, E=10, B=5), both in job 48158634:
+
+| cell | density forward | wall |
+|---|---|---|
+| λ=0 (identity) | skipped | **38 m 31 s** |
+| λ=0.5 | runs | **45 m 33 s** |
+
+So scoring candidates with the prior's residual costs **+7 m 02 s, or +18.3%, per cell** —
+measured end to end on a finished cell, not extrapolated from a partial one. The sweep is
+therefore 38.5 + 3×45.5 ≈ **2 h 55** against a 2 h wall, so **λ=1 is cut partway and λ=2
+never starts**; both finish on one resubmission into the same leaves (~51 min).
+
+Two corrections to earlier numbers in this section rather than new claims:
+
+- An earlier version of this paragraph projected the sweep at ~2 h 34 by applying the
+  identity cell's 38 m 31 s to all four cells. That is wrong in a predictable direction:
+  λ=0 is the *cheapest* cell because it is the one that skips the density forward, so the
+  cheapest cell is exactly the wrong one to extrapolate from. It also mis-scheduled the
+  job — it had λ=1 completing.
+- A mid-run reading of λ=0.5 at 286/480 rows suggested ~2× slower than λ=0, which would
+  have been a much more interesting result. It was a misread clock, and the completed
+  cell says +18%. Rate estimates from a partial cell are not reliable here: sequence
+  lengths vary, so the rows are not interchangeable units of work.
+
+§43's untimed ~4× prescreen cost claim is **still untimed** and must not go in a paper; the
+two numbers above are unrelated to it and do not license it by proximity.
+
+**Fold provenance, decided deliberately.** The identity cell is byte-identical to the
+pilot, which already carries a complete `fold_confidence.csv` — same sample_ids, same
+sequences, same join keys, 480/480 — so the λ=0 arm could be folded for free by reusing
+it. It will be **folded fresh anyway**, with the λ cells, in one `submit_fold_many.sh`
+job. Reusing the August sidecar would put the λ=0 arm on a two-month-older fold than
+every arm it is differenced against, and any drift in the fold stage — venv, weights,
+kernels — would land directly on the λ=0 vs λ>0 contrast, which is the whole of GPS-O.
+~19 min of GPU is cheap against that. It also buys a check otherwise never run: the same
+480 sequences folded twice two months apart. If pLDDT diverges materially there, reusing
+old fold numbers anywhere in this project is unsafe, which is worth knowing independently
+of GPS-O.
 
 **What is NOT established:** nothing about whether the density term helps. The λ sweep is
 in flight and only its no-op arm has been read.
