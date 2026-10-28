@@ -2470,6 +2470,17 @@ def main():
                          "where that script writes it (so a launcher does not have to "
                          "reconstruct a $GLP_RUNS_ROOT path it cannot expand). Given alone "
                          "it only RECORDS d_M per generation; the flags below make it act.")
+    ap.add_argument("--density-source", choices=["glp", "mahalanobis"], default="glp",
+                    help="where the PER-POSITION density that --mask-selection "
+                         "off_manifold/typical ranks by comes from. 'glp' (default): the "
+                         "trained prior's flow-matching loss. 'mahalanobis': the distance "
+                         "under a Gaussian fitted to the same activations, which is the "
+                         "control that decides whether the SELECTION half of GPS needs a "
+                         "generative model at all -- the two tie as post-hoc sequence "
+                         "rankers (Spearman ~0.95), and whether that parity extends to "
+                         "ranking SITES has never been measured. Requires --mahalanobis. "
+                         "Nothing else changes, so a cell differs from its GLP parent in "
+                         "exactly this one callback.")
     ap.add_argument("--mahalanobis-tau", default=None,
                     help="in-loop trust region: shrink each steering edit until the edited "
                          "activation sits at this distance. A quantile name calibrated by "
@@ -2600,6 +2611,16 @@ def main():
     if args.selection_nu and args.mask_selection not in GAIN_RULES:
         ap.error(f"--selection-nu is only read by {sorted(GAIN_RULES)}, and this run uses "
                  f"{args.mask_selection!r}; it would be silently ignored.")
+    if args.density_source == "mahalanobis":
+        if not args.mahalanobis:
+            ap.error("--density-source mahalanobis needs --mahalanobis (the fitted "
+                     "covariance); without it the selector would silently fall back to "
+                     "the GLP and the cell would look like the control while being a "
+                     "second copy of its parent.")
+        if args.mask_selection not in ("off_manifold", "typical"):
+            ap.error(f"--density-source is only read by the density selectors "
+                     f"(off_manifold/typical) and this run uses "
+                     f"{args.mask_selection!r}; it would be silently ignored.")
     # GPS-L, refused at parse time for the same reason as the two guards above: the beam
     # decoder gets no site rule at all, so a price rule under --decoder beam would run a
     # plain beam cell that LOOKS like GPS-L in its summary.json.
@@ -3523,6 +3544,18 @@ def main():
                             def _record_ranks(round_idx, r_prop, r_dens, _r=_ranks):
                                 _r.append((r_prop, r_dens))
 
+                            if args.density_source == "mahalanobis":
+                                # Per-position distance under the fitted covariance.
+                                # Returned on CPU like per_sample_loss, so the selector
+                                # branch needs no change at all.
+                                def density_fn(a, _m=maha):
+                                    return _m.distance(a.float().to(device)).cpu()
+                            else:
+                                def density_fn(a):
+                                    return fm.per_sample_loss(
+                                        model, scaler, a, n_repeats=args.n_repeats,
+                                        device=device, generator=g_dens)
+
                             def generate_once(_sel=select_fn, _s=_sites):
                                 _s.clear()
                                 if args.decoder == "beam":
@@ -3572,9 +3605,13 @@ def main():
                                     # statistic the selector ranked whole sequences by,
                                     # applied per position. Built unconditionally; inert for
                                     # the selection modes that ignore it.
-                                    density_fn=lambda a: fm.per_sample_loss(
-                                        model, scaler, a, n_repeats=args.n_repeats,
-                                        device=device, generator=g_dens),
+                                    # The density the site selector ranks by. Default is
+                                    # the trained prior; --density-source mahalanobis
+                                    # swaps in the Gaussian's distance on the SAME
+                                    # activations, which is the control for whether the
+                                    # selection half needs a generative model. Only this
+                                    # callback differs between the two cells.
+                                    density_fn=density_fn,
                                     # GPS-L's per-position signal (§55): the price of the
                                     # edit, not the state of the residue. `_sf=steer_fn`
                                     # binds THIS alpha's and THIS direction's operator, so
