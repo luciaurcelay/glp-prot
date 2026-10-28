@@ -622,6 +622,7 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
                           no_revisit: bool = False,
                           score_vec: Optional[torch.Tensor] = None,
                           density_fn: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
+                          price_fn: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
                           diag_fn: Optional[Callable[[int, torch.Tensor, torch.Tensor], None]] = None,
                           select_fn: Optional[Callable[[int, str], float]] = None,
                           log_fn: Optional[Callable[[int, str], None]] = None,
@@ -784,6 +785,40 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
             # descending for off_manifold (highest loss first), ascending for typical
             keys = -dens if selection == "off_manifold" else dens
             order = torch.argsort(keys[cand])[:kk].cpu()
+        elif selection in PRICE_RULES and price_fn is not None:
+            # GPS-L (§55): rank by what the EDIT COSTS in typicality, which is a different
+            # quantity from where the activation already sits. `price_fn` returns the
+            # per-position paired delta
+            #     dL_i = L(steer(h_i)) - L(h_i)
+            # under the run's OWN steer_fn, so the operator is `diffmean_clamp` including
+            # the renormalisation and this round's own alpha and sign -- not `h + alpha*v`.
+            # That distinction is the reason this rule is worth a cell at all: §38.5
+            # screened the quantity on the raw un-renormalised operator with independent
+            # noise per term, and §55 measures both of those choices to matter.
+            #
+            #   edit_price    -- mask where the edit is CHEAPEST in typicality, the
+            #                    "where the property and the prior agree" hypothesis;
+            #   edit_price_hi -- its mirror, the expensive end, which exists because a
+            #                    one-sided rule cannot distinguish "the cheap end helps"
+            #                    from "this axis orders residues at all" (§28's mirror).
+            with torch.no_grad():
+                _, h_clean = steerer.forward(tokens, attn, override=None)
+            dl = price_fn(h_clean[0, 1:L + 1, :]).to(cand.device).float()
+            keys = dl if selection == "edit_price" else -dl
+            # STRUCTURAL DEGENERACY, same shape as the gain rules' below and hitting the
+            # same arms: at alpha=0 steer_fn IS the identity, so both terms of the paired
+            # delta are the same forward on the same (t, eps) and every key is EXACTLY 0.
+            # Common random numbers are what make it exactly rather than approximately
+            # zero, which would otherwise leave the rule ranking pure MC noise. argsort on
+            # a constant returns 0,1,2,..., so without this the alpha=0 control arm would
+            # mask the N-terminal T residues every round and be a position artefact. Same
+            # numeric test, same uniform fallback, same bookkeeping.
+            if float(keys[cand].std()) < 1e-9:
+                if degen_fn is not None:
+                    degen_fn(round_idx)
+                order = torch.randperm(cand.numel(), generator=generator)[:kk]
+            else:
+                order = torch.argsort(keys[cand])[:kk].cpu()
         elif selection in ("gain", "repair", "interaction") and gain_aa is not None:
             # Rank by what the edit BUYS, which is the quantity every other rule is a
             # proxy for and none of them ranks. `_steered_marginal_matrix` gives the
@@ -1537,6 +1572,13 @@ SITE_COLUMNS: List[str] = ["sites_edits", "sites_unique", "sites_coverage",
 #: `--selection-nu`.
 GAIN_RULES = frozenset({"gain", "repair", "interaction"})
 
+#: GPS-L (§55). Selection rules that rank by the EDIT'S PRICE under the prior — the paired
+#: delta `L(steer(h_i)) - L(h_i)` — rather than by the residue's own typicality. Two
+#: directions of one axis, so they share the price callback and the alpha=0 degeneracy
+#: fallback. Unlike `GAIN_RULES` they need no per-residue property decomposition (the
+#: property enters only through `steer_fn`), so they are defined for every property.
+PRICE_RULES = frozenset({"edit_price", "edit_price_hi"})
+
 
 def property_aa_scores(prop: str) -> Optional[torch.Tensor]:
     """Per-amino-acid contribution to `prop`, in AA20 order, or None if it has none.
@@ -2234,7 +2276,7 @@ def main():
     ap.add_argument("--mask-selection",
                     choices=["random", "relatedness", "confidence", "off_manifold",
                              "typical", "composite", "gain", "repair",
-                             "interaction"],
+                             "interaction", "edit_price", "edit_price_hi"],
                     default="random",
                     help="[B] how each round picks positions to mutate. 'random': a uniform "
                          "mask_fraction subset (what this repo has always done). "
@@ -2258,7 +2300,14 @@ def main():
                          "'composite': a weighted sum of the normalised ranks of the first "
                          "two — edit where the property is wrong AND the prior finds the "
                          "residue odd. See --selection-lambda, whose endpoints ARE the two "
-                         "rules it combines.")
+                         "rules it combines. "
+                         "'edit_price'/'edit_price_hi' (GPS-L, §55): rank by what the EDIT "
+                         "costs the prior — the paired delta L(steer(h_i))-L(h_i) under this "
+                         "run's own steer_fn, cheapest first or most expensive first. Not "
+                         "the same quantity as off_manifold/typical, which score where the "
+                         "residue already is. Both fall back to a uniform draw at alpha=0, "
+                         "where the delta is structurally zero (recorded in "
+                         "sel_degenerate_rounds).")
     ap.add_argument("--mask-prescreen", type=float, default=None,
                     help="[--mask-selection gain/repair/interaction] GPS-2 (§42.2): keep "
                          "only the top-m candidates by the prior's density BEFORE running "
@@ -2551,6 +2600,13 @@ def main():
     if args.selection_nu and args.mask_selection not in GAIN_RULES:
         ap.error(f"--selection-nu is only read by {sorted(GAIN_RULES)}, and this run uses "
                  f"{args.mask_selection!r}; it would be silently ignored.")
+    # GPS-L, refused at parse time for the same reason as the two guards above: the beam
+    # decoder gets no site rule at all, so a price rule under --decoder beam would run a
+    # plain beam cell that LOOKS like GPS-L in its summary.json.
+    if args.mask_selection in PRICE_RULES and args.decoder != "gibbs":
+        ap.error(f"--mask-selection {args.mask_selection} is a masking rule for the Gibbs "
+                 f"decoder and this run uses --decoder {args.decoder!r}, which picks its "
+                 f"own edit sites; it would be silently ignored.")
 
     if is_a and args.concept_detector == "feature_activation":
         if args.concept_threshold is None:
@@ -3518,6 +3574,18 @@ def main():
                                     # the selection modes that ignore it.
                                     density_fn=lambda a: fm.per_sample_loss(
                                         model, scaler, a, n_repeats=args.n_repeats,
+                                        device=device, generator=g_dens),
+                                    # GPS-L's per-position signal (§55): the price of the
+                                    # edit, not the state of the residue. `_sf=steer_fn`
+                                    # binds THIS alpha's and THIS direction's operator, so
+                                    # the rule scores the edit the run would actually make
+                                    # — including diffmean_clamp's renormalisation, whose
+                                    # omission is what makes §38.5's screen of the same
+                                    # quantity not a measurement of this rule. Inert for
+                                    # every other selection mode (one extra paired forward
+                                    # per round only when PRICE_RULES is in use).
+                                    price_fn=lambda a, _sf=steer_fn: fm.paired_loss_delta(
+                                        model, scaler, a, _sf(a), n_repeats=args.n_repeats,
                                         device=device, generator=g_dens),
                                     # Step 3B's per-sequence stopping policy; None unless
                                     # --stop-criterion is set, so the fixed-round arm runs

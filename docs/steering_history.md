@@ -3811,6 +3811,7 @@ discarded — none of those verdicts says anything about GPS-0 itself.
 | **GPS-W** | not a selector: steer ALL layers and ALL tokens (Huang §3.2) | not implemented | designed, §47.5 — closes a known deviation |
 | **GPS-P** | not a selector: partial correction strength, naive↔corrected as a knob | not implemented | designed, §47.6 — may BE step 4's η |
 | **GPS-A** | not a selector: anneal α over rounds | not implemented | **discarded by argument** (§47.7), never run |
+| **GPS-L** | rank by the EDIT'S PRICE under the prior, `dL = L(steer(h))−L(h)`, cheapest first — or its mirror, most expensive first | `--mask-selection edit_price` / `edit_price_hi` | **built + preregistered (§55), unmeasured** — its premise already fails on CPU (the cheap end is empty at every alpha the grid runs; charge and instability sit on their norm-matched nulls), so the cell exists to make the discard a measured one rather than an argued one, per §43. **L is for dL, not lambda.** Not GPS-A: that annealed α over rounds, this ranks positions at fixed α. Degenerates to a uniform draw at α=0 by construction (`sel_degenerate_rounds`), like GPS-R/-I |
 
 **GPS-1 — the sum.** ν walks from pure `gain` (ν=0) to `off_manifold` (ν→∞), both existing
 rules. Verdict (§40): the ν axis buys no foldability at all — non-monotone, every interval
@@ -4759,3 +4760,123 @@ doubt; what is missing is the baseline's validity, and it is one cell.
 match the parent's row count and row ORDER exactly. Any flag that changes how many rows a
 (direction, alpha, arm) block contains — `--max-heldout`, a restricted `--alphas`, a single
 direction — renumbers `sample_id` and breaks the comparison by construction.
+
+## §55 The edit's price under the prior: `dL` on the operator that actually runs (2026-10-28)
+
+Two CPU jobs, no generation and no folding: 48191069 (the sweep) and 48191708 (the trap
+check), both into `runs/dl_sign/`. The question is the one §42.3 screened and dismissed in
+a paragraph — rank residues by what the EDIT costs the prior,
+
+    dL_i = L(steer(h_i)) - L(h_i),
+
+and mask where it is cheapest, i.e. where installing the property and staying on the
+manifold agree. Such a rule would move both axes of §41's criterion by construction, which
+is why it is worth measuring properly rather than screening.
+
+### 55.1 Three things §38.5's screen got wrong, and only one of them was cosmetic
+
+1. **Independent noise.** `per_sample_loss` draws fresh (t, eps) per call, so measuring the
+   two terms separately gives a difference whose MC noise is ~sqrt(2)x a single estimate's
+   standard error. At the measured magnitudes (mean dL ~0.03 at alpha=0.25) that noise sets
+   the SIGN, which is the entire quantity of interest. Common random numbers cancel it
+   exactly; `scripts/adhoc_dl_sign.py --independent-noise` reproduces the bad version.
+2. **The wrong operator.** §42.3 computed `h + alpha*v`. The pipeline runs
+   `diffmean_clamp` — that, renormalised to ||h|| (Huang et al. Eq. 1). Un-renormalised,
+   `||edit||/||h||` reaches **1.24** at alpha=5, so a residue can read as off-manifold for
+   a reason that has nothing to do with direction. It matters: gravy at alpha=0.25 gives
+   **0.51% dL<0 raw against 1.79% renormalised**.
+3. **No null.** "x% of positions move toward the manifold" means nothing beside ~50% for a
+   direction that does nothing. Each contrast is therefore run against two norm-matched
+   nulls: `shuffle` (v's coordinates permuted) and `gauss` (isotropic, same norm).
+
+### 55.2 The premise fails: the cheap positions do not exist
+
+% of residues with dL<0, `renorm`, n_rep=16, t=0.1, real against its two nulls:
+
+| property | alpha=0.25 | shuffle | gauss | alpha=1 | alpha=5 |
+|---|---|---|---|---|---|
+| gravy (n=1176) | **1.79%** | 0.17% | 0.26% | 0.0% | 0.0% |
+| charge (n=1107) | 2.98% | 3.25% | 3.07% | 0.09% | 0.0% |
+| instability (n=1242) | 2.82% | 2.98% | 2.42% | 0.0% | 0.0% |
+
+Charge and instability sit **on their nulls**. Only gravy shows an excess, ~7-10x, and it
+is 21 residues out of 1176 at the smallest alpha on the grid; by alpha=1 the fraction is
+zero in all three. A selection rule needs a populated cheap end at the alpha it runs at,
+and there is none.
+
+The trap check (job 48191708) closes the other half — whether such positions, where they
+exist, carry any property gain. Spearman(dL, `gain`) at alpha=1: **-0.094** for gravy
+(n_neg=0) and **+0.645** for charge (n_neg=1). The positive sign is the trap: the positions
+that gain the most property are the ones that lose the most typicality, so ranking by low
+dL ranks by low gain and "where the property fits" is "where nothing happens".
+
+**One real finding, and it is about the direction, not the position.** Mean dL for the real
+contrast is BELOW both nulls at alpha<=1 — gravy 0.231 vs 0.412/0.470, charge 0.113 vs
+0.194/0.227, instability 0.158 vs 0.213/0.235 at alpha=1 — so a property direction is
+cheaper in typicality than a random direction of the same norm. It **reverses at alpha=5**
+for charge (1.009 vs 0.470/0.672) and instability (1.442 vs 0.439/0.667) while gravy stays
+below (0.634 vs 0.729/0.835). Do not build on that reversal yet: under `renorm` at alpha=5
+the edited point is nearly independent of `h` (`h+5v` renormalised ~ ||h||*v_hat), so it
+may be a statement about one fixed point in space rather than a per-residue price. The
+crossover's location in (1, 5] is unmeasured.
+
+### 55.3 PREREGISTRATION — GPS-L, the dL rule as a measured cell (written before it runs)
+
+§55.2 is an argument for not running it. §43 is the standing reason to run it anyway: the
+prediction that GPS-2 "could not be cheap" was argued from measured orthogonality, read
+convincing, and was **wrong when measured**. An argued discard and a measured one are not
+the same object, and every other entry in §44 is the latter.
+
+**Definition.** `--mask-selection edit_price` masks the T positions with the lowest dL;
+`--mask-selection edit_price_hi` the T highest. The price comes from the run's OWN
+`steer_fn`, so the operator is `diffmean_clamp` at this cell's alpha and direction — §55.1
+item 2 is not repeatable by construction. `PRICE_RULES` in `run_steering.py`;
+`flow_matching.paired_loss_delta` is the CRN estimator, one definition shared with nothing
+else; `tests/test_edit_price_selection.py` pins both ends of the axis, the alpha=0
+fallback, and the estimator's exact zero.
+
+**Two deliberate deviations from the ad-hoc script, stated so neither is later read as a
+bug.** The selector samples `t` (the statistic `off_manifold` ranks by, via
+`per_sample_loss`) where `adhoc_dl_sign.py` fixes t=0.1 (the statistic the geodesic arm's
+energy uses); with CRN the variance argument for fixing it largely goes away, and
+comparability with the parent cell is worth more. And the mirror arm is included because a
+one-sided rule cannot separate "the cheap end helps" from "this axis orders residues at
+all" (§28).
+
+**Degeneracy, handled not hidden.** At alpha=0 `steer_fn` IS the identity, so under CRN
+every key is EXACTLY zero and `argsort` would return 0,1,2,...,T — the control arm would
+become an N-terminus artefact. Both rules fall back to a uniform draw and record the round
+in `sel_degenerate_rounds`, the same mechanism and the same numeric test (`std < 1e-9`) as
+`repair`/`interaction` (§45). So **a corrected-vs-naive gap at alpha=0 in these cells is
+not a selection effect**, exactly as in those two.
+
+**The prediction.** Under the raw operator §38.5 measured Pearson(dL, L) = **-0.740**, i.e.
+the cheap end of dL is approximately the `off_manifold` end and the expensive end
+approximately `typical`. If that survives renormalisation, `edit_price` lands ON GPS-0's
+cell (not beyond it) and `edit_price_hi` near `typical`, a measured loser (§28) — and the
+cell is a noisy re-run of the baseline rather than a new axis. **rho(dL, L) under
+`renorm` + CRN is NOT measured**: the trap check reports dL against `gain`, not against L.
+That rank-overlap measurement is §38.5's protocol, 3 CPU minutes, and must run beside the
+cell, because it is what decides whether the cell is interpretable as a new rule at all.
+
+**Kill condition**, fixed now: §41's criterion — both axes of `ablation_2x3.png` against
+`corrected + random` at matched T and matched rounds — at §29's preregistered **p<0.01**.
+Either axis alone, or p in [0.01, 0.05], is a discard. Landing on the chord between
+`off_manifold` and `random` is a discard (§43's standard).
+
+**Protocol, per §53.3.** Full n, **no `--max-heldout`, no restricted `--alphas`, no single
+direction**: `sample_id` is a counter over rows written and the per-generation seed keys on
+it, so any flag that changes a block's row count renumbers every seed and breaks pairing
+against the parent cell by construction. r10 is the operating point (§38.4), gravy, both
+arms, `--alpha-mode relative`, both directions. Shape:
+
+```
+sbatch scripts/cluster/submit_steering.sh B gpsl_price_r10 \
+  configs/configs_lucia/esm8m_500m_4096_d24.yaml "" "" \
+  --property gravy --alpha-mode relative --n-rounds 10 --n-mutations 4 \
+  --mask-selection edit_price
+```
+
+Cost: one extra paired forward per round (two model evaluations sharing one draw), so ~2x
+`off_manifold`'s selector cost and far under `gain`'s O(L) forward. The mirror arm is a
+second cell with `edit_price_hi`.

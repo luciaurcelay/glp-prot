@@ -209,21 +209,29 @@ def main() -> None:
                                    for s in seqs])
             dn = d.cpu().numpy()
             neg, pos = dn < 0, dn >= 0
+            rho = spearman(dn, gain)
             print(f"\n  TRAP CHECK at alpha={alpha} ({operators[0]}): expected property "
-                  f"change of the edit, by sign of dL")
+                  f"change of the edit, against dL")
+            # The CORRELATION is the test and is always defined; the sign cross-tab needs
+            # dL<0 positions to exist and usually they do not, which is itself the answer.
+            # An earlier version printed rho only inside the cross-tab branch, so the one
+            # number that decides the question was silently skipped for gravy.
+            print(f"    Spearman(dL, gain) = {rho:+.3f}   (n={dn.size})")
+            print("    POSITIVE means the positions that gain the most property are the "
+                  "ones that\n    lose the most typicality -- i.e. ranking by low dL ranks "
+                  "by low gain, and\n    'where the property fits' is 'where nothing "
+                  "happens'.")
+            entry = {"property": prop, "alpha": alpha, "operator": operators[0],
+                     "n": int(dn.size), "n_neg": int(neg.sum()),
+                     "spearman_dL_gain": rho}
             if neg.sum() and pos.sum():
                 print(f"    dL < 0  (n={int(neg.sum()):>5}):  mean gain {gain[neg].mean():+.5f}")
                 print(f"    dL >= 0 (n={int(pos.sum()):>5}):  mean gain {gain[pos].mean():+.5f}")
-                print(f"    Spearman(dL, gain) = {spearman(dn, gain):+.3f}")
-                print("    A rule needs dL<0 positions to carry gain. If their mean gain is "
-                      "~0,\n    'where the property fits' is 'where nothing happens'.")
-                report["trap_check"] = {
-                    "property": prop, "alpha": alpha, "operator": operators[0],
-                    "n_neg": int(neg.sum()), "n_pos": int(pos.sum()),
-                    "gain_neg": float(gain[neg].mean()), "gain_pos": float(gain[pos].mean()),
-                    "spearman_dL_gain": spearman(dn, gain)}
+                entry.update(gain_neg=float(gain[neg].mean()),
+                             gain_pos=float(gain[pos].mean()))
             else:
-                print("    one side is empty; no cross-tab")
+                print(f"    (no dL<0 positions at this alpha: n_neg={int(neg.sum())})")
+            report.setdefault("trap_check", []).append(entry)
 
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     json.dump(report, open(args.out, "w"), indent=2)
