@@ -47,12 +47,22 @@
 # mu=0 IS NOT RE-RUN AT FULL n. `steering_diffmean_hydro_beam_e10_gpso_identity` is
 # byte-identical to §17.4's pilot (§50, 480/480) and was folded 2026-10-28 alongside the
 # lambda cells, so a fresh-fold mu=0 arm is already on disk at these exact settings. What
-# this script DOES run is a cheap 2-init identity smoke (~4 min), because §43/§50 are the
-# precedent for checking an inertness argument instead of making it: GPS-2's first version
-# passed every property-mean sanity check while diverging from round 1, since the candidate
-# set was right and its ORDER was not. By construction mu=0 cannot leak (use_prop is False
-# and the term is added after the Gumbel draw, touching no RNG) -- which is precisely the
-# kind of claim that gets checked here rather than asserted.
+# this script DOES run is a mu=0 identity cell AT FULL n, because §43/§50 are the precedent
+# for checking an inertness argument instead of making it: GPS-2's first version passed
+# every property-mean sanity check while diverging from round 1, since the candidate set
+# was right and its ORDER was not. By construction mu=0 cannot leak (use_prop is False and
+# the term is added after the Gumbel draw, touching no RNG) -- precisely the kind of claim
+# that gets checked rather than asserted.
+#
+# IT MUST BE FULL n, AND --max-heldout CANNOT BE USED TO MAKE IT CHEAP. Learned the
+# expensive way: the first version of this script ran the smoke with --max-heldout 2 and
+# the check failed on 22 of 24 cells, which looked like a leak and was not. `sample_id` is
+# a running counter over rows written (`run_steering.py:3126`) and the per-generation seed
+# is `seed * 1_000_003 + sample_id`, so the seed depends on a row's POSITION IN THE OUTPUT
+# ORDER, not on which protein it is. Shrinking the held-out set renumbers every row and
+# the sequences cannot match a full-n parent however inert the new term is. This is also
+# why §50's identity cell worked: `--n-sequences` was a no-op, so it ran at full n by
+# accident.
 #
 # COST, from §50's measured 38m31s for one E=10 cell with no density forward (GPS-S adds no
 # forward either, so the same number applies): identity smoke ~4 min + 4 cells ~2h34 =
@@ -66,7 +76,7 @@
 #                    instability is refused at parse time -- a dipeptide sum has no
 #                    per-residue weight. charge IS allowed here even though `gain` refuses
 #                    it: the terminal terms cancel in a substitution delta (§53).
-#   GLP_SKIP_SMOKE=1 skip the 2-init mu=0 identity smoke
+#   GLP_SKIP_IDENTITY=1  skip the mu=0 identity cell (full n; it is the blocking check)
 #   GLP_MAX_HELDOUT  cap starts per direction (default: unset = all 20, 40 inits, 480 rows)
 #   GLP_EDITS        edit budget E (default 10 = stage 1; stage 2 is 50)
 #
@@ -123,11 +133,11 @@ run_arm () {   # $1 = mu, $2 = exp-name, $3 = max-heldout override ("" = use MAX
     --scaler "$TRAINED/checkpoints/rep_statistics.pt"
 }
 
-# The identity smoke, deliberately 2 inits rather than 40: it answers "does mu=0 touch
-# anything" and that question does not need power, only exactness. ~4 min against the
-# ~38 min a full cell costs, which is budget the mu arms need.
-if [ "${GLP_SKIP_SMOKE:-0}" != "1" ]; then
-  run_arm 0 "beam_e${EDITS}_gpss_identity_h2" 2
+# The identity cell, at FULL n and with MAX_HELDOUT explicitly overridden to empty: see
+# the header. A subset cannot reproduce a full-n parent, because the seed is keyed on row
+# order. It costs a full cell (~38 min) and that is not optional.
+if [ "${GLP_SKIP_IDENTITY:-0}" != "1" ]; then
+  run_arm 0 "beam_e${EDITS}_gpss_identity" ""
 fi
 
 for MU in $(echo "$MUS" | tr ',' ' '); do
