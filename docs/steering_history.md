@@ -4425,3 +4425,33 @@ attached — it is not "the correction helps at r30", it is "the correction help
 large alpha*". And CLAUDE.md's framing of §19.2 as a trade-off at matched decoding budget
 needs a second axis: the trade-off also moves with how hard you steer, and at α=0 — the
 control everything else is differenced against — the correction is purely a cost.
+
+### 51.1 What §51 forbids in GPS-O's analysis, written before its λ cells are read
+
+Recorded now, with λ=1 mid-resume and λ=2 unrun, so it cannot be fitted to the answer.
+
+GPS-O's grid is **α ∈ {0, 0.257, 1} relative** (§50). §51 puts the correction's
+foldability sign change at **α≈0.25–0.39 relative** — so this grid has one point below the
+crossover, one essentially on it, and one above. Three consequences for how the λ sweep may
+be read:
+
+1. **Do not pool GPS-O over alpha.** That is the exact error §51 found in two different
+   sections, and this grid is worse placed for it than either: a mean over {0, 0.257, 1} of
+   a sign-changing quantity is a weighted average of a cost and a benefit, and its value is
+   set by the grid rather than by λ. Report per-alpha, and if a summary is needed, report
+   the endpoints.
+2. **α=0 is the cell to read first, not to skip.** It is the one place where the λ term
+   acts with no steering to assist: any λ effect at α=0 is the density term's own
+   contribution, the same way §14.5's α=0 arm isolated the correction's own drift. It is
+   also where §51 says the correction is purely a cost, so a λ that helps *there* is a
+   different and stronger claim than one that only helps at α=1.
+3. **Corrected-vs-naive contrasts inside GPS-O inherit §51 directly** and must carry their
+   alpha. The beam applies both the steering and the correction inside the marginal matrix
+   (§17.4), so its arms are not exempt.
+
+What this does *not* say: that λ interacts with alpha. That is unmeasured and plausible
+only because λ modulates a term the correction supplies. The point is that pooling would
+make an interaction invisible either way, so the analysis should not start by averaging it
+out.
+
+Matching rule unchanged from §47.1: compare at **matched efficacy, not matched budget**.
