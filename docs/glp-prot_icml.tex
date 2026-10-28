@@ -134,6 +134,13 @@ decoded, a failure we localise to the discrete decoder; and as an unsupervised
 density guide it defines a geodesic edit, the first such construction that needs
 no labelled concept geometry.
 
+\textbf{(v) Evidence that the roles compose} (Section~\ref{sec:gps-results}):
+using the density both to choose where to edit and to repair the edit improves
+the property change \emph{and} the fold confidence of the output over the
+standard steering recipe, where neither use does alone --- on one property, and
+with the component in which the density is read doing more work than the
+component in which it is applied.
+
 \section{Related work}
 \label{sec:related}
 
@@ -675,11 +682,14 @@ geometry offers at this operating point.
 \section{GPS results}
 \label{sec:gps-results}
 
-The two roles that pay --- the ranking and the correction --- are the two
-components of GPS, and this section is what they do together. The baseline
-throughout is the standard recipe the method departs from: uniform masking, no
-correction. Everything here is hydrophobicity at 30 rounds, on clean rows, paired
-on starting proteins.
+The preceding sections ask what one trained prior is good for and answer a role
+at a time. This section asks whether the answers compose: the two roles that pay
+--- ranking and correction --- are used together in a single steering procedure
+(GPS, Section~\ref{sec:method-gps}), against the standard recipe they depart
+from, uniform masking with no correction. It is the strongest positive case we
+can make for the prior as a practical tool, and it is also where the asymmetry
+running through the other roles reappears. Everything here is hydrophobicity at
+30 rounds, on clean rows, paired on starting proteins.
 
 \begin{table}[t]
 \centering
@@ -706,7 +716,10 @@ fold confidence ($p{=}1.2\times10^{-8}$) at an indistinguishable property change
 ($+1.328$ against $+1.308$); the correction buys $+1.51$ of property change and no
 fold confidence. Against the standard recipe, GPS improves both at once ---
 $53.4 \rightarrow 62.9$ pLDDT and $+1.308 \rightarrow +3.113$ --- which neither
-component does alone, and which is the result the method is for.
+component does alone. The prior is the only thing that changes between the first
+and last rows: the steering vector, the layer, the edit budget and the decoder
+are identical, and the two uses of the density --- to choose a position and to
+repair an activation --- account for the whole difference.
 
 \textbf{It is a conjunction and we do not claim it is more.} The selection effect
 survives the corrector ($+6.4$, $p{=}9.6\times10^{-5}$), so each component keeps
@@ -727,12 +740,17 @@ properties --- but its own fold-confidence effect changes sign with steering
 strength, so we quote it per strength and never pooled across the grid
 (Appendix~\ref{app:steering}).
 
-\textbf{What GPS does not fix.} It does not make the generations fold like real
-proteins. The decoding loop converges to a fold confidence that is independent of
-how well the starting protein folded, and both arms land there, so the gap to
-natural structure is a property of the decoder rather than of the prior
-(Section~\ref{sec:steering-results}). GPS improves fold confidence relative to the
-standard recipe; it does not close that gap.
+\textbf{Where the asymmetry reappears.} GPS does not make the generations fold
+like real proteins: the decoding loop converges to a fold confidence independent
+of how well the starting protein folded, and both arms land there, so the gap to
+natural structure belongs to the decoder and not to the prior
+(Section~\ref{sec:steering-results}). The same boundary bounds the method. Of its
+two components the larger and more robust is the one in which the prior is
+\emph{read} --- ranking positions costs no extra generation and transfers across
+the grid --- while the component in which it \emph{acts} is the one whose sign
+depends on steering strength. A density over activations is, on this evidence, a
+better instrument than it is an actuator, and GPS is what it buys when used
+accordingly.
 
 \textbf{Scope.} The ablation and the round-count grid are hydrophobicity only, at
 20 held-out starting proteins per direction. The correction component alone is
@@ -811,6 +829,15 @@ density guide it supplies the energy a density metric needs, which puts geodesic
 steering within reach with no labelled concept geometry; the geodesic reaches
 denser activations on $40/40$ starts and, at matched perturbation, writes the
 protein the chord writes.
+
+The two roles that pay also compose. Used together --- the density choosing
+which positions to rewrite and correcting the activation once rewritten --- they
+improve both the property change and the fold confidence of the output over the
+standard recipe, where neither does alone, with the steering vector, layer, edit
+budget and decoder held fixed. That is the clearest demonstration we have that
+the prior is usable rather than merely informative, and it is bounded: we show
+it on one property, and its larger component is the one in which the density is
+read rather than applied.
 
 The thread connecting the rest is that reading and acting are different
 operations on the same object, and the GLP is currently much better at the first.

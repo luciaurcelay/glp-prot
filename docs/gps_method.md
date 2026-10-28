@@ -291,3 +291,31 @@ with pTM negative at r1) rather than its best cell.
 `algorithmic` block's `\If/\Else/\EndIf`, `\For/\EndFor` and `\Function/\EndFunction` were
 checked by hand and a label/ref audit reports no dangling references and no duplicate
 labels, but the PDF has not been built.
+
+### 7.1 Framing: the paper sells the prior, not the method
+
+Recorded because it was nearly got wrong. The paper's thesis is **the GLP as a tool for
+interpretability and steering** — the abstract's "what is it good for?" and its closing
+line, *"the prior reads an activation far better than it acts on the output."* GPS is
+**evidence for that thesis, not the product**. Three consequences for anything written
+about GPS in the paper:
+
+- **The prior is the subject of the sentence, GPS is the demonstration.** `GPS results`
+  opens by asking whether the role-by-role answers *compose*, and its ablation paragraph
+  says what is held fixed (vector, layer, budget, decoder) so that the two uses of the
+  density account for the whole difference. An earlier draft said the 2×2 "is the result
+  the method is for", which centres the method and was cut.
+- **Do not remove the three-roles framing.** It was briefly considered — two of the three
+  roles are steering findings, so the section looks redundant next to GPS. But it is the
+  device that sells the prior as a general-purpose tool, and it is what lets `GPS results`
+  open on "the two roles that pay". GPS results sits *after* it for that reason.
+- **GPS inherits the paper's asymmetry and should say so.** Its larger, more robust
+  component is the one where the density is *read* (ranking positions); the component where
+  it *acts* is the one whose sign depends on steering strength. That is the same asymmetry
+  the abstract and conclusions close on, which is why GPS strengthens the thesis instead of
+  competing with it.
+
+Placed in the paper at: contribution **(v)** in the introduction, `\section{GPS results}`,
+and one paragraph in the conclusions after the three-roles paragraph. The abstract is
+**unchanged** — it already ends on the asymmetry, and adding GPS there is a call for the
+author, not a mechanical edit.
