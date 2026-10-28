@@ -64,6 +64,7 @@ GAIN = "gain + nu*density"
 GPS2 = "GPS-2: density prescreen, then gain"
 COMP = "property + lambda*density"
 RPR = "GPS-R / GPS-I: repair contrasts"
+GPSL = "GPS-L: edit price"
 SOLO = "standalone"
 
 ARMS = [
@@ -86,6 +87,10 @@ ARMS = [
     (r"composite $\lambda$=1",  f"{RUNS}/steering_diffmean_hydro_hre_composite_gravy_{CELL}",       COMP),
     (r"composite $\lambda$=3",  f"{RUNS}/steering_diffmean_hydro_hre_composite_gravy_{CELL}_lam3",  COMP),
     (r"composite $\lambda$=10", f"{RUNS}/steering_diffmean_hydro_hre_composite_gravy_{CELL}_lam10", COMP),
+    # GPS-L (§55): ranks by the EDIT'S price dL, not by where the residue already is, so it
+    # is not on either family's path and is not joined to anything. Its own mirror arm
+    # (edit_price_hi) is a separate cell and is listed here once it runs.
+    ("GPS-L edit price", f"{RUNS}/steering_diffmean_hydro_hre_edit_price_gravy_{CELL}", GPSL),
     # standalone: the control, the published rule, and the shared endpoint of both families
     ("random",       f"{RUNS}/steering_diffmean_hydro_hre_random_gravy_{CELL}",       SOLO),
     ("relatedness",  f"{RUNS}/steering_diffmean_hydro_hre_relatedness_gravy_{CELL}",  SOLO),
@@ -97,6 +102,7 @@ FAMILY_STYLE = {
     GPS2: (style.ORANGE_LIGHT, "v"),
     COMP: (style.PURPLE_LIGHT, "^"),
     RPR: (style.PURPLE_MID, "P"),
+    GPSL: (style.ORANGE_MID, "X"),
     SOLO: (style.PURPLE_DARK, "D"),
 }
 
@@ -115,6 +121,7 @@ LABEL_OFFSET = {
     r"GPS-2 m=0.25": (2, 16, "left"),
     "GPS-R repair": (0, -18, "center"),
     "GPS-I interaction": (16, 9, "left"),
+    "GPS-L edit price": (0, -18, "center"),
     "random": (-11, 6, "right"),
     "relatedness": (13, 0, "left"),
     "off-manifold": (-15, 7, "right"),

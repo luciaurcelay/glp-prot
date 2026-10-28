@@ -3811,7 +3811,7 @@ discarded — none of those verdicts says anything about GPS-0 itself.
 | **GPS-W** | not a selector: steer ALL layers and ALL tokens (Huang §3.2) | not implemented | designed, §47.5 — closes a known deviation |
 | **GPS-P** | not a selector: partial correction strength, naive↔corrected as a knob | not implemented | designed, §47.6 — may BE step 4's η |
 | **GPS-A** | not a selector: anneal α over rounds | not implemented | **discarded by argument** (§47.7), never run |
-| **GPS-L** | rank by the EDIT'S PRICE under the prior, `dL = L(steer(h))−L(h)`, cheapest first — or its mirror, most expensive first | `--mask-selection edit_price` / `edit_price_hi` | **built + preregistered (§55), unmeasured** — its premise already fails on CPU (the cheap end is empty at every alpha the grid runs; charge and instability sit on their norm-matched nulls), so the cell exists to make the discard a measured one rather than an argued one, per §43. **L is for dL, not lambda.** Not GPS-A: that annealed α over rounds, this ranks positions at fixed α. Degenerates to a uniform draw at α=0 by construction (`sel_degenerate_rounds`), like GPS-R/-I |
+| **GPS-L** | rank by the EDIT'S PRICE under the prior, `dL = L(steer(h))−L(h)`, cheapest first — or its mirror, most expensive first | `--mask-selection edit_price` / `edit_price_hi` | **measured (§55.4) — DISCARDED**: efficacy null vs random (+0.033 [−0.024, +0.090]) and foldability significantly worse (−3.19 pLDDT [−6.57, −0.14]), one of only two rules on the plane whose fold interval excludes zero and both on the wrong side. Its preregistered prediction is also refuted: it is 3.85 pLDDT from `off_manifold`, so the price axis is NOT the state axis in disguise. Mirror arm `edit_price_hi` never run. Earlier status: built + preregistered (§55.3) — its premise already fails on CPU (the cheap end is empty at every alpha the grid runs; charge and instability sit on their norm-matched nulls), so the cell exists to make the discard a measured one rather than an argued one, per §43. **L is for dL, not lambda.** Not GPS-A: that annealed α over rounds, this ranks positions at fixed α. Degenerates to a uniform draw at α=0 by construction (`sel_degenerate_rounds`), like GPS-R/-I |
 
 **GPS-1 — the sum.** ν walks from pure `gain` (ν=0) to `off_manifold` (ν→∞), both existing
 rules. Verdict (§40): the ν axis buys no foldability at all — non-monotone, every interval
@@ -4789,7 +4789,7 @@ is why it is worth measuring properly rather than screening.
    direction that does nothing. Each contrast is therefore run against two norm-matched
    nulls: `shuffle` (v's coordinates permuted) and `gauss` (isotropic, same norm).
 
-### 55.2 The premise fails: the cheap positions do not exist
+### 55.2 No free lunch: the cheap end is empty
 
 % of residues with dL<0, `renorm`, n_rep=16, t=0.1, real against its two nulls:
 
@@ -4801,8 +4801,14 @@ is why it is worth measuring properly rather than screening.
 
 Charge and instability sit **on their nulls**. Only gravy shows an excess, ~7-10x, and it
 is 21 residues out of 1176 at the smallest alpha on the grid; by alpha=1 the fraction is
-zero in all three. A selection rule needs a populated cheap end at the alpha it runs at,
-and there is none.
+zero in all three.
+
+**What this does and does not establish**, corrected after the fact because the first
+version of this section overreached: a `dL<0` fraction of zero kills the FREE LUNCH
+hypothesis — there are no positions where installing the property makes the activation more
+typical — and nothing more. A selector does not need `dL<0`; it only needs `dL` to ORDER
+positions, and "mask the four cheapest" is well defined with every price positive. The sign
+is the wrong statistic for the rule. §55.4's cell is what decides it.
 
 The trap check (job 48191708) closes the other half — whether such positions, where they
 exist, carry any property gain. Spearman(dL, `gain`) at alpha=1: **-0.094** for gravy
@@ -4880,3 +4886,63 @@ sbatch scripts/cluster/submit_steering.sh B gpsl_price_r10 \
 Cost: one extra paired forward per round (two model evaluations sharing one draw), so ~2x
 `off_manifold`'s selector cost and far under `gain`'s O(L) forward. The mirror arm is a
 second cell with `edit_price_hi`.
+
+### 55.4 MEASURED — GPS-L is discarded, and it is not `off_manifold` in disguise (2026-10-28)
+
+One cell, `steering_diffmean_hydro_hre_edit_price_gravy_r8_t4_n20`, at the fifteen-rule
+plane of `selector_landscape.png`: gravy, R8xT4, 20 held-out starts per direction, alphas
+0/1/5, both arms, 240 rows, folded (job 48198381). Gated, paired per init protein, 4000
+coherent resamples:
+
+| rule | efficacy | d(eff) vs random | pLDDT | d(pLDDT) vs random |
+|---|---|---|---|---|
+| **GPS-L `edit_price`** | +0.232 | +0.033 [−0.024, +0.090] | 64.21 | **−3.19 [−6.57, −0.14]** |
+| random | +0.200 | — | 67.41 | — |
+| off_manifold | +0.225 | +0.025 | 68.05 | +0.67 |
+| gain | +0.323 | +0.122 | 65.66 | −1.75 |
+
+**Discarded under §41's criterion.** Efficacy is indistinguishable from a uniform draw and
+foldability is significantly WORSE: with `relatedness` (−6.33) it is one of only two rules
+on that plane whose pLDDT interval excludes zero, and both exclude it on the wrong side.
+pTM agrees in sign (−0.028 [−0.068, +0.014]) without reaching significance.
+
+**§55.3's own prediction is refuted, and that is the useful part.** It said the cheap end of
+`dL` would approximate `off_manifold` (from §38.5's Pearson(dL, L) = −0.740) and the cell
+would be a noisy re-run of the baseline. It is not: the two sit **3.85 pLDDT apart** (64.21
+vs 68.05) with efficacy equal. So the price axis is a genuinely different ordering from the
+state axis — and it is worse than it on both. That also defuses the §55.3 precondition:
+rho(dL, L) under `renorm` cannot be near −1, or these two cells would coincide. The
+quantity is still unmeasured; it is no longer load-bearing.
+
+Read against §38.4: `off_manifold` spends the budget on residues the prior finds bad and
+buys foldability; `edit_price` spends it on residues whose edit is cheap, which — because
+the energy flattens away from the mode (dL +0.323/+0.244/+0.157 by typicality quartile) —
+is largely the same population reached through a noisier statistic, and the noise costs
+3.85 pLDDT. "Repair the worst residue" and "make the cheapest edit" are not the same
+instruction, and only the first one works.
+
+**Do not quote the run log's divergence number.** `stdout.log` reports attributable
+divergence pooled over directions, ungated and not paired per init: it gives **+0.468** at
+alpha=5 corrected, which reads as beating `gain`'s +0.323 and is how this cell was first
+(wrongly) summarised in conversation. The landscape statistic on the same rows is +0.232.
+The gap is the gate plus per-init pairing, i.e. exactly the two things §13 finding 4 and
+§38's bootstrap exist for. This is a general warning about the Exp B log, not about GPS-L.
+
+**Not run:** the mirror arm `edit_price_hi` (the expensive end — the one the hydrophobic-core
+intuition actually points at, since typical residues are the expensive ones). It stays
+unrun: its nearest measured relative is `typical`, a loser in §28, and the cheap arm's
+failure mode is not informative about it either way. **GPS-X**, the exchange-rate rule
+`z(gain) − κ·z(dL)` sketched in conversation, loses its premise here: κ was meant to buy
+foldability with the price term, and the price term costs foldability on its own. It is not
+written down as a §44 entry because it was never built.
+
+**Two mechanical gotchas this cell cost two jobs to find**, both now fixed or documented:
+- `sel_degenerate_rounds` was written only for `GAIN_RULES`, so GPS-L's alpha=0 fallback
+  happened and could not be verified from the CSV — the exact failure the column's own
+  comment warns about. Fixed; the cell now records **8/8 rounds degenerate at alpha=0 in
+  both arms and 0 everywhere else**, which is the predicted pattern exactly.
+- A re-run without `--restart` is a **no-op re-analysis**: it found the complete CSV,
+  regenerated nothing, and in 22 s printed a full analysis including "wrote ... CSV" while
+  leaving the file's mtime untouched (job 48196200). With `--restart` the regenerated 240
+  rows are **byte-identical** to the first pass on every shared column — an unplanned but
+  clean identity check of the §53.3 kind, since the flags, n and row order all matched.

@@ -3665,7 +3665,13 @@ def main():
                             # Written for every gain-family row, zero included: "0 of 8
                             # rounds fell back" and "this column is empty because the rule
                             # does not have it" must not look the same.
-                            if args.mask_selection in GAIN_RULES:
+                            # GPS-L is in this list too (§55.3): its price is structurally
+                            # zero at alpha=0, which is the condition that makes the column
+                            # load-bearing rather than decorative. Gating it on GAIN_RULES
+                            # alone silently dropped it for the first GPS-L cell (48195414),
+                            # so the fallback happened and could not be verified from the
+                            # CSV — the exact failure the comment above describes.
+                            if args.mask_selection in GAIN_RULES | PRICE_RULES:
                                 site_cols["sel_degenerate_rounds"] = len(_degen)
 
                             stop_cols = {}
