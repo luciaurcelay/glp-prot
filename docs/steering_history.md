@@ -3806,7 +3806,7 @@ discarded — none of those verdicts says anything about GPS-0 itself.
 | **GPS-D** | beam decoder at λ=0: steered-PLL edits, correction inside the marginal | `--decoder beam --n-edits E` | **measured (§52) — BLOCKED on its own precondition**: the beam's efficacy envelope is ~9× below Gibbs's and saturates in α, so §47.1's matched-efficacy comparison does not exist. Cells are n40, not n10 |
 | **GPS-S** | **per-SUBSTITUTION** property gain on the edit score (not a site rule) | `--decoder beam --beam-prop-mu μ` | **built + preregistered (§53), unmeasured** — attacks the acceptance, which is where §52 located the beam's ceiling; costs no extra forward |
 | **GPS-M** | GPS-D + `λ·z(density)` on the edit score | not implemented | designed, §47.2 — argued near-redundant with `ΔPLL` |
-| **GPS-O** | GPS-D + `λ·resid(density \| pppl)`, the orthogonal part | not implemented | designed, §47.3 — needs §21.5 preregistered first |
+| **GPS-O** | GPS-D + `λ·resid(density \| pppl)`, the orthogonal part | `--decoder beam --beam-density-lambda λ --beam-density-mode resid` | **measured (§54) — DISCARDED**: null on efficacy (18 cells, p≥0.095) and on foldability (36 cells, all intervals cover zero); removes no junk as an edit-score term where it did as a post-hoc selector |
 | **GPS-G** | not a selector: steering fused into the sampler (step 4) | `docs/PLAN_steps_3_4.md` | designed elsewhere, §47.4 |
 | **GPS-W** | not a selector: steer ALL layers and ALL tokens (Huang §3.2) | not implemented | designed, §47.5 — closes a known deviation |
 | **GPS-P** | not a selector: partial correction strength, naive↔corrected as a knob | not implemented | designed, §47.6 — may BE step 4's η |
@@ -4670,3 +4670,60 @@ Unit guards committed with the term (`tests/test_steering_properties.py`): exact
 predicted delta, the interior-probe regression with its two uncharged-residue symptoms, the
 Henderson-Hasselbalch occupancies read from BioPython rather than written out, and the
 refusal of `instability`.
+
+## §54 GPS-O, post-fold: null on both axes, and a sign pattern that is not a result (2026-10-28)
+
+The λ sweep's fold sidecars landed 03:21–04:19 today, after `85790af` wrote the analysis
+blind. Running it on them settles GPS-O. Figure: `docs/figures/beam_score_landscape.png`
+(new, `scripts/plot_beam_score_landscape.py`); numbers: `runs/gpso_beam/gpso_beam.json`.
+
+**Efficacy: inert.** All 18 contrasts (3 λ × 3 α × 2 arms) give p ≥ 0.095 with
+|effect| ≤ 0.019, against steering effects of +0.3 to +1.8 in the same units. Known
+pre-fold and unchanged.
+
+**Foldability: inert too.** All 36 contrasts (pLDDT and pTM) have intervals covering zero.
+The largest is α=0 / naive / λ=0.5 at **+2.08 pLDDT**, which does not survive ungating
+(p 0.039 → 0.06). No dose-response in λ, no consistency between arms.
+
+**Degenerate fraction: flat.** 2.50% at λ=0 against 2.92 / 2.50 / 2.50%.
+
+**Verdict: discarded under §41's criterion** — a method must move both axes, and GPS-O
+moves neither. Appended to §44; GPS-0 is untouched.
+
+### 54.1 Two things not to misread
+
+**The sign pattern.** 17 of the 18 pLDDT cells are positive, mean **+0.80**, range −0.03 to
++2.08. That is visible in the figure and someone will notice it, so: the cells **share
+their init proteins and share the reference arm**, so they are not 18 independent draws and
+a sign test over them is invalid. There is no valid pooled test available either — pooling
+over α is exactly what §51 banned, and pooling λ within an α still shares inits. Treat it
+as a pattern to note. It also **cannot rescue GPS-O**: efficacy is null, so even a real
++0.8 pLDDT moves one axis, which is the bar every selector in §42.1/§45 already failed.
+
+**It half-contradicts §48's prediction, in the informative direction.** §48 advertised the
+residual as "junk removal with a small, k-dependent foldability gain". As a beam
+**edit-score term** the residual removes **no junk at all** (2.50% vs 2.50%), where as a
+**post-hoc selector** it removed junk reliably (0.5–0.8%, p down to 1.7e-05). Same
+statistic, same runs, opposite outcome depending on whether it ranks finished sequences or
+chooses edits. That is the §28–§31 shape again — **the prior ranks, it does not act** — now
+measured inside a decoder rather than on a masking rule.
+
+### 54.2 Why the figure is separate from `selector_landscape.png`
+
+Asked for as "the landscape with the new ones on it", and it cannot be that, for a reason
+that is arithmetic rather than taste: `plot_nu_tradeoff.load` computes efficacy as the
+**α=5** row differenced against α=0, and every beam cell runs α ∈ {0, 0.257, 1}. There is
+no α=5 row, so that figure's own statistic is not computable here. The decoder differs
+(Gibbs vs beam) and the axis differs (where to mask vs the edit score) as well, and its
+docstring already states that a single scatter is legitimate *because* the fifteen rules
+share one cell and "would not be across cells".
+
+So the beam terms get their own plane, with **λ=0 / μ=0 as the origin** rather than
+`random` as the reference — which is stronger than the selector landscape can manage, since
+that reference arm is byte-identical to §17.4's pilot over all 480 rows (§50) rather than
+merely co-run. The §41 criterion is then literally the upper-right quadrant of the origin.
+GPS-S's μ cells (§53) are already wired into it and appear when they fold; the script says
+which arms are missing rather than quietly drawing a partial figure.
+
+Nothing new exists on the selector axis: the fifteen `r8_t4_n20` cells on disk are exactly
+the fifteen in that figure, all folded, so it is current and was left alone.
