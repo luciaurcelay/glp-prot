@@ -3,9 +3,9 @@
 
 Grouped bars — color = method identity (glp_plm.experiments.style.method_color), texture =
 host (8M solid, 650M hatched). Error bars are 95% bootstrap CIs. The two hosts are probed on
-different concept sets (8M: 104, from paper_draft.tex Tab. 2, 24-block/500M; 650M: 166, d24,
-metrics/probing.json 2026-08-23), so absolute AUCs are not directly comparable across hosts —
-the within-host GLP-over-baseline ordering is the readable quantity. Data inlined; runs
+the SAME 110 concepts, frozen at 8M and reused at 650M (8M: probing_full4shards.json,
+24-block/500M; 650M: esm650m_100m_4096_d24/metrics/probing_frozen110.json), so the columns
+are directly comparable across hosts. Data inlined; runs
 anywhere. Saves docs/figures/probing_auc_8m_vs_650m.png.
 """
 import _bootstrap  # noqa: F401
@@ -19,10 +19,10 @@ METHODS = ["glp", "sae", "raw_mlp", "raw_layer"]
 LABELS = {"glp": "GLP\nmeta-neurons", "sae": "SAE\n(InterPLM)",
           "raw_mlp": "ESM FFN\nneurons", "raw_layer": "Raw\nresidual"}
 # mean, ci_low, ci_high
-AUC_8M = {"glp": (0.897, 0.879, 0.914), "sae": (0.842, 0.821, 0.862),
-          "raw_mlp": (0.876, 0.858, 0.894), "raw_layer": (0.827, 0.808, 0.846)}
-AUC_650M = {"glp": (0.9379, 0.9247, 0.9500), "sae": (0.8899, 0.8716, 0.9073),
-            "raw_mlp": (0.8415, 0.8244, 0.8583), "raw_layer": (0.8509, 0.8334, 0.8677)}
+AUC_8M = {"glp": (0.903, 0.887, 0.918), "sae": (0.845, 0.826, 0.865),
+          "raw_mlp": (0.877, 0.859, 0.894), "raw_layer": (0.833, 0.815, 0.850)}
+AUC_650M = {"glp": (0.932, 0.917, 0.946), "sae": (0.872, 0.850, 0.893),
+            "raw_mlp": (0.850, 0.829, 0.871), "raw_layer": (0.872, 0.852, 0.891)}
 
 style.apply_style()
 import matplotlib.pyplot as plt
@@ -53,9 +53,9 @@ ax.set_ylabel("mean test AUC")
 ax.set_title("1-D probing: mean test AUC by method and host")
 
 # texture legend (host); color already carries method on the x-axis
-host_legend = [Patch(facecolor=style.MUTED, edgecolor=style.SURFACE, label="ESM-2-8M  (104 concepts)"),
+host_legend = [Patch(facecolor=style.MUTED, edgecolor=style.SURFACE, label="ESM-2-8M  (110 concepts)"),
                Patch(facecolor=style.MUTED, edgecolor=style.SURFACE, hatch="///",
-                     label="ESM-2-650M  (166 concepts)")]
+                     label="ESM-2-650M  (110 concepts)")]
 ax.legend(handles=host_legend, loc="upper right", fontsize=9)
 
 out = style.save_fig(fig, "docs/figures/probing_auc_8m_vs_650m.png")

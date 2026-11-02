@@ -53,7 +53,7 @@ at two host scales (ESM-2-8M and -650M), both as a lens for PLMs representations
 as a prior for editing them. Generation quality scales smoothly with depth and compute. As a
 \emph{lens}, single GLP ``meta-neurons'' are the strongest probes of discrete
 Swiss-Prot concepts at both hosts, beating InterPLM's released SAE features, and lead on
-continuous properties at 8M though not at 650M; falsification tests show this is mostly concentration, not new information, though a handful of concepts resist every sparse dictionary combination. As an \emph{editing prior}, the on-manifold
+continuous properties at 8M though not at 650M; falsification tests show this is mostly concentration, not new information, with a single concept resisting every sparse dictionary combination we try. As an \emph{editing prior}, the on-manifold
 correction makes diff-of-means steering of three biochemical properties effective and restores on-manifoldness, but only in isolation: re-embedding the sequences actually
 produced, the correction no longer helps and buys no structural plausibility. This is mainly reproduced in additional SAE-based clamping structural steering experiments, where only Helix motif succeeds. The naturalness failure
 is traced to the discrete decoder rather than the prior, highlighting what the method must clear
@@ -121,9 +121,9 @@ activations against a real-versus-real lower bound
 \subsection{Concept probing: what do meta-neurons isolate?}
 \label{sec:method-probing}
 
-We study whether GLP's meta-neurons acting as \emph{single} units isolate biological and biochemical concepts. We test  104/166 \footnote{Frozen before probing: concepts must pass InterPLM's frequency filter
+We study whether GLP's meta-neurons acting as \emph{single} units isolate biological and biochemical concepts. We test 110\footnote{Frozen before probing: concepts must pass InterPLM's frequency filter
 ($>$25 domain instances or $>$1{,}500 AAs) and a min-positives threshold on
-the test split, then span easy-to-hard SAE tractability per category, scored by the SAE. Yields 104 concepts at 8M, 166 at 650M (Section~\ref{sec:probing-results}).} discrete residue-level
+the test split, then span easy-to-hard SAE tractability per category, scored by the SAE. Yields 110 concepts, frozen at 8M and reused unchanged at 650M (Section~\ref{sec:probing-results}).} discrete residue-level
 Swiss-Prot annotations and 10 continuous whole-sequence properties across four unit representations: GLP meta-neurons, InterPLM's SAE features, ESM's own
 feedforward neurons, and the raw residual stream.
 
@@ -210,8 +210,9 @@ its own real-versus-real floor (Fig.~\ref{fig:scaling}b).
 \centering
 \caption{1-D probing, select-on-valid/report-on-test. Discrete: mean test AUC,
 95\% bootstrap CI. Continuous: mean test Spearman $\rho$ over 10 properties. Both
-column pairs are on the complete evaluation split (9{,}664 test proteins; the 8M
-discrete column covers all four shards, $n{=}110$). The CI is a bootstrap over
+column pairs are on the complete evaluation split (9{,}664 test proteins, all four
+shards). The two hosts are probed on the \emph{same} 110 concepts, frozen at 8M and
+reused at 650M, so the columns are directly comparable. The CI is a bootstrap over
 concepts (discrete) or properties (continuous), so the continuous intervals do not
 narrow as the protein count grows. No arm is bolded in the 650M continuous column:
 GLP and the SAE are indistinguishable there (paired Wilcoxon $p{=}0.92$).}
@@ -221,12 +222,12 @@ GLP and the SAE are indistinguishable there (paired Wilcoxon $p{=}0.92$).}
 \toprule
  & \multicolumn{2}{c}{Discrete AUC} & \multicolumn{2}{c}{Continuous $\rho$} \\
 \cmidrule(lr){2-3}\cmidrule(lr){4-5}
-Representation & 8M ($n{=}110$) & 650M ($n{=}166$) & 8M ($n{=}10$) & 650M ($n{=}10$) \\
+Representation & 8M ($n{=}110$) & 650M ($n{=}110$) & 8M ($n{=}10$) & 650M ($n{=}10$) \\
 \midrule
-GLP  & \textbf{0.903} [0.887, 0.918] & \textbf{0.938} [0.925, 0.950] & \textbf{0.669} [0.617, 0.725] & 0.555 [0.498, 0.613] \\
-SAE \cite{simon2024interplm}      & 0.845 [0.826, 0.865]          & 0.890 [0.872, 0.907]          & 0.602 [0.557, 0.650]          & 0.569 [0.498, 0.648] \\
-ESM FFN     & 0.877 [0.859, 0.894]          & 0.841 [0.824, 0.858]          & 0.564 [0.525, 0.600]          & 0.373 [0.325, 0.420] \\
-Res. Stream & 0.833 [0.815, 0.850]          & 0.851 [0.833, 0.868]          & 0.478 [0.413, 0.549]          & 0.373 [0.317, 0.424] \\
+GLP  & \textbf{0.903} [0.887, 0.918] & \textbf{0.932} [0.917, 0.946] & \textbf{0.669} [0.617, 0.725] & 0.555 [0.498, 0.613] \\
+SAE \cite{simon2024interplm}      & 0.845 [0.826, 0.865]          & 0.872 [0.850, 0.893]          & 0.602 [0.557, 0.650]          & 0.569 [0.498, 0.648] \\
+ESM FFN     & 0.877 [0.859, 0.894]          & 0.850 [0.829, 0.871]          & 0.564 [0.525, 0.600]          & 0.373 [0.325, 0.420] \\
+Res. Stream & 0.833 [0.815, 0.850]          & 0.872 [0.852, 0.891]          & 0.478 [0.413, 0.549]          & 0.373 [0.317, 0.424] \\
 \bottomrule
 \end{tabular}%
 }
@@ -238,37 +239,40 @@ Res. Stream & 0.833 [0.815, 0.850]          & 0.851 [0.833, 0.868]          & 0.
 \subsection{Concept information concentrates in single meta-neurons}
 \label{sec:probing-results}
 
-\textbf{Meta-neurons are the best unit probes on most concepts.} Table~\ref{tab:probing} reports mean test AUC over each host's own qualifying Swiss-Prot
-concepts and mean test Spearman $\rho$ over 10 continuous properties; GLP meta-neurons lead
-every baseline in every column. We test each GLP-vs-baseline margin as a matched pair and a paired
-bootstrap over these differences (10,000 resamples) gives the 95\% CIs. At 8M, GLP wins on the majority of individual items against each baseline (104/110 concepts vs.\ the SAE, 92/110 vs.\ ESM's own feedforward neurons, 106/110 vs.\ the raw
-residual stream, all paired $p{<}10^{-14}$, and 8/10, 8/10, 10/10 respectively on the continuous properties). GLP also
-leads four of five concept categories at 8M (per-concept and per-category numbers in Appendix~\ref{app:tables}).
+\textbf{Meta-neurons are the best unit probes on most concepts.} Table~\ref{tab:probing}
+reports mean test AUC over the 110 qualifying Swiss-Prot concepts and mean test Spearman
+$\rho$ over ten continuous properties. We test each GLP-vs-baseline margin as a matched pair and a paired
+bootstrap over these differences (10,000 resamples) gives the 95\% CIs. At 8M, GLP meta-neurons lead every baseline on
+both. The margins are small in absolute terms but consistent concept by concept, which is
+what the paired intervals in the table reflect: a meta-neuron is the better single unit on
+104 of 110 concepts against the SAE, 92 against ESM's feedforward neurons and 106 against
+the raw residual stream, and on 8, 8 and 10 of the ten continuous properties, respectively
+(Appendix~\ref{app:tables}).
 
+\textbf{The discrete lead holds at scale.} The same 110 concepts probed on ESM-2-650M
+(24-block GLP, layer~18) give the same ordering: a meta-neuron isolates concepts better
+than every baseline, winning 105 concepts against the SAE, 109 against the feedforward
+neurons and 102 against the residual stream (all paired $p{<}10^{-17}$). Absolute AUCs rise
+with the host ($0.903 \rightarrow 0.932$ for GLP) and the GLP-over-SAE margin barely moves
+($+0.060$ at 650M against $+0.058$ at 8M), so the advantage is not something the larger
+host erodes. The lead is specific to discrete concepts: on the ten continuous properties
+GLP leads at 8M but not at 650M, where the SAE nominally edges it with overlapping CIs.
 
+\textbf{Meta-neurons concentrate what the sparse dictionary spreads.} Winning on a single
+unit could just mean GLP found a better rotation of a subspace the SAE already spans, and
+at 8M two tests say it largely does. Regressing each of the 104 winning meta-neurons on the
+full SAE dictionary recovers it moderately (median $R^2 = 0.76$, IQR $[0.71, 0.84]$; 8
+below $0.6$), so a meta-neuron is mostly a linear read-out of features the dictionary
+already carries. A joint probe over up to 20 highest-AUC SAE features then closes the AUC
+gap for 94 of those 104 concepts, and needs $k{\ge}10$ features to do it for 64 of them:
+what one meta-neuron reads, the dictionary holds too, but spread over several atoms.
 
-
-\textbf{The discrete lead holds at scale.} Repeating the single-unit comparison on ESM-2-650M
-(24-block GLP, layer~18) reproduces the discrete result (Table~\ref{tab:probing}): a GLP
-meta-neuron again isolates concepts better than every baseline, winning 152/166 concepts against
-the SAE, 160/166 against ESM's feedforward neurons, and 158/166 against the raw residual stream
-(all $p{<}10^{-25}$). The two hosts use different concept pools (166 vs 110), so absolute AUCs are
-not comparable across hosts, but the within-host GLP-over-SAE margin is: $+0.048$ AUC at 650M,
-matching $+0.058$ at 8M. The lead is specific to discrete concepts: on the ten continuous
-properties GLP leads at 8M ($0.669$ vs $0.602$, paired Wilcoxon $p{=}0.010$) but not at 650M,
-where the two are indistinguishable ($0.569$ for the SAE against $0.555$, $p{=}0.92$).
-
-\textbf{Meta-neurons concentrate what the sparse dictionary spreads.} Winning on a single unit
-could just mean GLP found a better rotation of a subspace the SAE already spans, and at 8M two
-tests say it largely does. Regressing each of the 104 winning meta-neurons on the full SAE
-dictionary recovers it moderately (median $R^2 = 0.76$, IQR $[0.71, 0.84]$; 8 below $0.6$), and a
-joint probe over up to 20 highest-AUC SAE features closes the gap for 94 of 104 concepts, so
-single meta-neurons hold the capacity of several dictionary atoms. The two tests disagree on
-\emph{which} concepts are the exception: of the 8 units with $R^2 < 0.6$, only one is among the 10
-the joint probe never reaches, so $R^2$ predicts neither membership nor margin
-(Appendix~\ref{app:tables}). Of those 10, 9 fall short by noise-level margins (median $+0.004$
-AUC), leaving Active site\_Proton acceptor ($+0.17$) as the only candidate for concept-level
-structure the dictionary does not jointly span.
+\textbf{Ten concepts resist the dictionary, and only one by a real margin.} The two tests
+disagree on \emph{which} concepts are the exception: of the 8 units with $R^2 < 0.6$, only
+one is among the 10 the joint probe never reaches, so $R^2$ predicts neither membership nor
+margin (Appendix~\ref{app:tables}). Of those 10, 9 fall short by noise-level margins
+(median $+0.004$ AUC), leaving Active site\_Proton acceptor ($+0.17$) as the only candidate
+for concept-level structure the dictionary does not jointly span.
 
 
 \subsection{Correction succeeds but naturalness is compromised by decoding}
@@ -1261,7 +1265,7 @@ frequency filter ($>$25 domain instances or $>$1{,}500 positive residues) and ha
 positive residues in the test shards, tag each into one of five biological buckets, and within
 each bucket keep concepts spanning the SAE's single-feature tractability (its best per-feature
 validation AUC), so a GLP win cannot be a cherry-pick of SAE-hard concepts. The rule uses only
-the annotations and the SAE, never GLP, and yields 104 concepts at ESM-2-8M and 166 at 650M,
+the annotations and the SAE, never GLP, and yields 110 concepts, reused unchanged at 650M,
 dominated by the domain / motif bucket (a coverage limit noted in
 Section~\ref{sec:limitations}).
 
@@ -1283,8 +1287,8 @@ Table~\ref{tab:app-falsification}.
 
 \textbf{ESM-2-650M.} The scaling point repeats this on the larger host ($d{=}1280$) at layer 18,
 against the released \texttt{Elana/InterPLM-esm2-650m} SAE, with the GLP trained on 100M
-activations. The selection procedure is unchanged and retains 166 concepts, a different pool
-from the 110 at 8M, so only the within-host ordering is comparable (Fig.~\ref{fig:probing650m}).
+activations. The concept pool is the one frozen at 8M, reused without reselection, so the
+two hosts are compared on the same 110 concepts (Fig.~\ref{fig:probing650m}).
 
 \subsection{Continuous properties: definition and probe}
 \label{app:probe-continuous}
@@ -1315,10 +1319,8 @@ candidate bank across $u\in\{0.1,0.5,0.9\}$.
 \centering
 \includegraphics[width=0.72\textwidth]{figures/probing_auc_8m_vs_650m.png}
 \caption{1-D probing mean test AUC by method and host (ESM-2-8M solid, ESM-2-650M hatched;
-95\% bootstrap CI). GLP meta-neurons lead at both host sizes. The two hosts use different
-concept pools (104 vs 166), so absolute AUCs are not comparable across hosts; the
-within-host ordering is. ESM's FFN neurons drop from second (8M) to last (650M) as the SAE
-strengthens.}
+95\% bootstrap CI). GLP meta-neurons lead at both host sizes, on the same 110 concepts.
+ESM's FFN neurons drop from second (8M) to last (650M) as the SAE strengthens.}
 \label{fig:probing650m}
 \end{figure}
 
@@ -1328,7 +1330,7 @@ strengthens.}
 \caption{Per-concept/property GLP vs.\ SAE. Left: discrete concepts, colored by
 Swiss-Prot category, most points sit above the diagonal (GLP wins), across
 categories, not concentrated in one bucket (the pool is dominated by
-domain/motif, 86/104, so a category-balanced re-run remains future work, 
+domain/motif, 92/110, so a category-balanced re-run remains future work, 
 Section~\ref{sec:limitations}). Right: continuous properties, direct-labeled, 
 GLP wins 8/10, led by gravy and sheet fraction.}
 \label{fig:probingscatter}
@@ -1339,7 +1341,7 @@ Full per-concept/property numbers behind Table~\ref{tab:probing} and
 Fig.~\ref{fig:probingscatter} (Section~\ref{sec:probing-results}).
 
 \begin{longtable}{p{6.0cm}rrrr}
-\caption{Per-concept test AUC, all 104 discrete Swiss-Prot concepts (24-block/500M model). Bold = best of the four representations.} \label{tab:app-discrete} \\
+\caption{Per-concept test AUC, all 110 discrete Swiss-Prot concepts (24-block/500M model). Bold = best of the four representations.} \label{tab:app-discrete} \\
 \toprule
 Concept & GLP & SAE & Raw-layer & Raw-MLP \\
 \midrule
@@ -1353,115 +1355,121 @@ Concept & GLP & SAE & Raw-layer & Raw-MLP \\
 \endfoot
 \bottomrule
 \endlastfoot
-\multicolumn{5}{l}{\textbf{Domain / motif (n=86)}} \\
-Compositional bias\_Acidic residues & \textbf{0.973} & 0.966 & 0.922 & 0.910 \\
-Compositional bias\_Basic and acidic residues & \textbf{0.827} & 0.716 & 0.786 & 0.759 \\
-Compositional bias\_Basic residues & \textbf{0.946} & 0.926 & 0.794 & 0.891 \\
-Compositional bias\_Gly residues & \textbf{0.935} & 0.874 & 0.899 & 0.902 \\
-Compositional bias\_Low complexity & \textbf{0.866} & 0.808 & 0.849 & 0.861 \\
-Compositional bias\_Polar residues & 0.869 & 0.820 & 0.795 & \textbf{0.876} \\
-Compositional bias\_Pro residues & \textbf{0.948} & 0.889 & 0.907 & 0.908 \\
-Domain\_C-type lectin & \textbf{0.954} & 0.891 & 0.834 & 0.932 \\
-Domain\_C1q & \textbf{0.962} & 0.843 & 0.829 & 0.941 \\
-Domain\_CTCK & \textbf{0.757} & 0.657 & 0.704 & 0.751 \\
-Domain\_Collagen-like & \textbf{0.987} & 0.965 & 0.978 & 0.980 \\
-Domain\_DHHC & \textbf{0.871} & 0.855 & 0.813 & 0.780 \\
-Domain\_EF-hand 1 & \textbf{0.662} & 0.601 & 0.582 & 0.615 \\
-Domain\_EF-hand 2 & \textbf{0.748} & 0.747 & 0.677 & 0.745 \\
-Domain\_EF-hand 3 & \textbf{0.734} & 0.714 & 0.666 & 0.712 \\
-Domain\_EF-hand 4 & 0.675 & 0.649 & 0.645 & \textbf{0.696} \\
-Domain\_EGF-like & \textbf{0.948} & 0.925 & 0.919 & 0.913 \\
-Domain\_F-box & \textbf{0.995} & 0.966 & 0.894 & 0.916 \\
-Domain\_Fe2OG dioxygenase & \textbf{0.950} & 0.806 & 0.879 & 0.871 \\
-Domain\_G-alpha & \textbf{0.939} & 0.850 & 0.782 & 0.881 \\
-Domain\_GST C-terminal & \textbf{0.903} & 0.737 & 0.757 & 0.812 \\
-Domain\_GST N-terminal & \textbf{0.980} & 0.942 & 0.873 & 0.953 \\
-Domain\_Globin & \textbf{0.912} & 0.772 & 0.700 & 0.864 \\
-Domain\_H15 & \textbf{0.990} & 0.932 & 0.962 & 0.959 \\
-Domain\_HTH myb-type 1 & \textbf{0.963} & 0.911 & 0.939 & 0.942 \\
-Domain\_HTH myb-type 2 & \textbf{0.938} & 0.852 & 0.879 & 0.915 \\
-Domain\_IGFBP N-terminal & \textbf{0.759} & 0.752 & 0.670 & 0.758 \\
-Domain\_Ig-like & 0.917 & 0.868 & 0.847 & \textbf{0.935} \\
-Domain\_Ig-like C1-type & \textbf{0.952} & 0.884 & 0.788 & 0.942 \\
-Domain\_Ig-like C2-type & \textbf{0.812} & 0.704 & 0.658 & 0.758 \\
-Domain\_Ig-like C2-type 1 & \textbf{0.752} & 0.740 & 0.712 & 0.736 \\
-Domain\_Ig-like C2-type 2 & 0.772 & 0.721 & 0.737 & \textbf{0.794} \\
-Domain\_Ig-like V-type & \textbf{0.904} & 0.875 & 0.808 & 0.876 \\
-Domain\_J & \textbf{0.971} & 0.964 & 0.873 & 0.950 \\
-Domain\_K-box & \textbf{0.941} & 0.839 & 0.783 & 0.893 \\
-Domain\_LIM zinc-binding 1 & \textbf{0.829} & 0.791 & 0.777 & 0.773 \\
-Domain\_LIM zinc-binding 2 & \textbf{0.775} & 0.679 & 0.718 & 0.771 \\
-Domain\_MADS-box & 0.909 & 0.871 & 0.754 & \textbf{0.919} \\
-Domain\_MARVEL & \textbf{0.975} & 0.817 & 0.910 & 0.967 \\
-Domain\_MPN & 0.763 & \textbf{0.763} & 0.636 & 0.748 \\
-Domain\_N-acetyltransferase & \textbf{0.979} & 0.920 & 0.849 & 0.925 \\
-Domain\_Nudix hydrolase & \textbf{0.970} & 0.882 & 0.860 & 0.945 \\
-Domain\_PB1 & 0.902 & 0.676 & 0.908 & \textbf{0.980} \\
-Domain\_PDZ & 0.967 & 0.883 & 0.855 & \textbf{0.974} \\
-Domain\_PH & \textbf{0.885} & 0.799 & 0.840 & 0.867 \\
-Domain\_PPIase cyclophilin-type & 0.908 & 0.793 & 0.907 & \textbf{0.923} \\
-Domain\_Peptidase S1 & 0.981 & 0.940 & 0.917 & \textbf{0.986} \\
-Domain\_Protein kinase & 0.964 & 0.941 & 0.962 & \textbf{0.968} \\
-Domain\_RRM & \textbf{0.994} & 0.963 & 0.974 & 0.987 \\
-Domain\_RRM 1 & \textbf{0.856} & 0.826 & 0.786 & 0.853 \\
-Domain\_RRM 2 & \textbf{0.833} & 0.818 & 0.820 & 0.822 \\
-Domain\_SH2 & \textbf{0.845} & 0.687 & 0.751 & 0.748 \\
-Domain\_SH3 & \textbf{0.996} & 0.974 & 0.914 & 0.982 \\
-Domain\_Sm & 0.888 & 0.742 & 0.842 & \textbf{0.926} \\
-Domain\_THD & \textbf{0.916} & 0.801 & 0.778 & 0.893 \\
-Domain\_TSP type-1 & 0.677 & 0.681 & 0.657 & \textbf{0.781} \\
-Domain\_Thioredoxin & \textbf{0.959} & 0.861 & 0.867 & 0.941 \\
-Domain\_Tyrosine-protein phosphatase & \textbf{0.880} & 0.819 & 0.835 & 0.816 \\
-Domain\_UBC core & \textbf{0.866} & 0.625 & 0.680 & 0.816 \\
-Domain\_UPAR/Ly6 & 0.857 & 0.910 & 0.810 & \textbf{0.915} \\
-Domain\_Ubiquitin-like & \textbf{0.994} & 0.892 & 0.879 & 0.970 \\
-Domain\_bHLH & 0.914 & 0.811 & 0.866 & \textbf{0.918} \\
-Domain\_bZIP & \textbf{0.982} & 0.934 & 0.961 & 0.981 \\
-Domain\_sHSP & \textbf{0.992} & 0.986 & 0.976 & 0.992 \\
-Domain\_t-SNARE coiled-coil homology & \textbf{0.886} & 0.843 & 0.786 & 0.841 \\
-Domain\_v-SNARE coiled-coil homology & \textbf{0.971} & 0.964 & 0.893 & 0.957 \\
-Motif\_Nuclear localization signal & 0.826 & \textbf{0.881} & 0.741 & 0.837 \\
-Motif\_Nudix box & \textbf{0.996} & 0.978 & 0.956 & 0.991 \\
-Motif\_Switch 1 & \textbf{0.990} & 0.971 & 0.938 & 0.984 \\
-Motif\_Switch 2 & \textbf{0.980} & 0.946 & 0.931 & 0.969 \\
-Region\_Alpha-1 & \textbf{0.865} & 0.740 & 0.753 & 0.848 \\
-Region\_Alpha-2 & 0.811 & 0.700 & \textbf{0.847} & 0.810 \\
-Region\_Alpha-3 & \textbf{0.994} & 0.959 & 0.830 & 0.985 \\
-Region\_Basic motif & 0.983 & 0.986 & 0.954 & \textbf{0.988} \\
-Region\_Disordered & 0.884 & 0.776 & \textbf{0.885} & 0.878 \\
-Region\_Helix-loop-helix motif & \textbf{0.942} & 0.891 & 0.936 & 0.930 \\
-Region\_LID & \textbf{0.886} & 0.799 & 0.839 & 0.827 \\
-Region\_Leucine-zipper & \textbf{0.936} & 0.905 & 0.883 & 0.933 \\
-Region\_NMP & 0.937 & 0.935 & 0.911 & \textbf{0.959} \\
-Region\_Switch-II & \textbf{0.973} & 0.963 & 0.942 & 0.934 \\
-Zinc finger\_C2H2-type 1 & 0.850 & 0.806 & 0.804 & \textbf{0.871} \\
-Zinc finger\_C2H2-type 2 & \textbf{0.821} & 0.790 & 0.773 & 0.788 \\
-Zinc finger\_C2H2-type 3 & \textbf{0.844} & 0.743 & 0.787 & 0.834 \\
-Zinc finger\_C4-type & 0.713 & \textbf{0.721} & 0.619 & 0.567 \\
-Zinc finger\_RING-type & \textbf{0.966} & 0.948 & 0.888 & 0.961 \\
-Zinc finger\_any & \textbf{0.927} & 0.873 & 0.835 & 0.923 \\
+\multicolumn{5}{l}{\textbf{Domain / motif (n=92)}} \\
+Compositional bias\_Acidic residues & \textbf{0.974} & 0.972 & 0.920 & 0.920 \\
+Compositional bias\_Basic and acidic residues & \textbf{0.818} & 0.718 & 0.783 & 0.745 \\
+Compositional bias\_Basic residues & \textbf{0.955} & 0.935 & 0.807 & 0.918 \\
+Compositional bias\_Gly residues & \textbf{0.939} & 0.890 & 0.916 & 0.891 \\
+Compositional bias\_Low complexity & \textbf{0.872} & 0.801 & 0.848 & 0.852 \\
+Compositional bias\_Polar residues & 0.856 & 0.809 & 0.793 & \textbf{0.867} \\
+Compositional bias\_Pro residues & \textbf{0.944} & 0.891 & 0.901 & 0.903 \\
+Domain\_C-type lectin & \textbf{0.961} & 0.896 & 0.851 & 0.932 \\
+Domain\_C1q & \textbf{0.950} & 0.832 & 0.834 & 0.898 \\
+Domain\_CTCK & \textbf{0.796} & 0.652 & 0.723 & 0.749 \\
+Domain\_Collagen-like & 0.985 & 0.976 & 0.976 & \textbf{0.988} \\
+Domain\_DHHC & \textbf{0.888} & 0.882 & 0.823 & 0.787 \\
+Domain\_EF-hand 1 & \textbf{0.688} & 0.601 & 0.625 & 0.621 \\
+Domain\_EF-hand 2 & 0.719 & \textbf{0.727} & 0.673 & 0.712 \\
+Domain\_EF-hand 3 & 0.702 & 0.702 & 0.662 & \textbf{0.703} \\
+Domain\_EF-hand 4 & \textbf{0.764} & 0.665 & 0.646 & 0.716 \\
+Domain\_EGF-like & 0.955 & 0.937 & 0.927 & \textbf{0.959} \\
+Domain\_F-box & \textbf{0.995} & 0.967 & 0.906 & 0.957 \\
+Domain\_Fe2OG dioxygenase & \textbf{0.934} & 0.912 & 0.899 & 0.926 \\
+Domain\_G-alpha & \textbf{0.925} & 0.858 & 0.802 & 0.876 \\
+Domain\_GOLD & \textbf{0.951} & 0.783 & 0.873 & 0.902 \\
+Domain\_GST C-terminal & \textbf{0.886} & 0.750 & 0.789 & 0.861 \\
+Domain\_GST N-terminal & \textbf{0.977} & 0.944 & 0.887 & 0.940 \\
+Domain\_Globin & \textbf{0.919} & 0.761 & 0.728 & 0.853 \\
+Domain\_H15 & 0.992 & 0.893 & 0.950 & \textbf{0.994} \\
+Domain\_HTH myb-type 1 & \textbf{0.965} & 0.895 & 0.893 & 0.921 \\
+Domain\_HTH myb-type 2 & \textbf{0.936} & 0.880 & 0.897 & 0.916 \\
+Domain\_IGFBP N-terminal & 0.752 & \textbf{0.764} & 0.726 & 0.757 \\
+Domain\_Ig-like & 0.954 & 0.902 & 0.872 & \textbf{0.959} \\
+Domain\_Ig-like C1-type & \textbf{0.943} & 0.867 & 0.816 & 0.925 \\
+Domain\_Ig-like C2-type & \textbf{0.820} & 0.767 & 0.725 & 0.807 \\
+Domain\_Ig-like C2-type 1 & 0.796 & 0.772 & 0.732 & \textbf{0.799} \\
+Domain\_Ig-like C2-type 2 & \textbf{0.815} & 0.705 & 0.733 & 0.759 \\
+Domain\_Ig-like V-type & \textbf{0.941} & 0.909 & 0.856 & 0.921 \\
+Domain\_J & \textbf{0.983} & 0.954 & 0.902 & 0.977 \\
+Domain\_K-box & \textbf{0.953} & 0.866 & 0.765 & 0.910 \\
+Domain\_LIM zinc-binding 1 & \textbf{0.796} & 0.741 & 0.724 & 0.743 \\
+Domain\_LIM zinc-binding 2 & \textbf{0.774} & 0.723 & 0.711 & 0.755 \\
+Domain\_MADS-box & \textbf{0.924} & 0.882 & 0.840 & 0.890 \\
+Domain\_MARVEL & \textbf{0.953} & 0.808 & 0.859 & 0.926 \\
+Domain\_MPN & \textbf{0.808} & 0.760 & 0.647 & 0.751 \\
+Domain\_N-acetyltransferase & \textbf{0.951} & 0.924 & 0.888 & 0.935 \\
+Domain\_Nudix hydrolase & \textbf{0.936} & 0.917 & 0.828 & 0.916 \\
+Domain\_Orange & \textbf{0.866} & 0.781 & 0.754 & 0.838 \\
+Domain\_PB1 & 0.906 & 0.814 & 0.914 & \textbf{0.947} \\
+Domain\_PDZ & \textbf{0.986} & 0.908 & 0.925 & 0.975 \\
+Domain\_PH & \textbf{0.905} & 0.754 & 0.823 & 0.870 \\
+Domain\_PPIase cyclophilin-type & \textbf{0.919} & 0.748 & 0.882 & 0.904 \\
+Domain\_Peptidase S1 & 0.969 & 0.952 & 0.925 & \textbf{0.987} \\
+Domain\_Protein kinase & 0.960 & 0.934 & 0.962 & \textbf{0.965} \\
+Domain\_RRM & \textbf{0.989} & 0.977 & 0.983 & 0.981 \\
+Domain\_RRM 1 & \textbf{0.858} & 0.816 & 0.804 & 0.828 \\
+Domain\_RRM 2 & \textbf{0.837} & 0.813 & 0.822 & 0.817 \\
+Domain\_SH2 & \textbf{0.834} & 0.668 & 0.746 & 0.786 \\
+Domain\_SH3 & \textbf{0.990} & 0.973 & 0.916 & 0.968 \\
+Domain\_SOCS box & \textbf{0.819} & 0.741 & 0.721 & 0.781 \\
+Domain\_Sm & \textbf{0.892} & 0.792 & 0.883 & 0.887 \\
+Domain\_THD & \textbf{0.939} & 0.768 & 0.811 & 0.918 \\
+Domain\_TSP type-1 & \textbf{0.723} & 0.672 & 0.684 & 0.658 \\
+Domain\_Thioredoxin & \textbf{0.922} & 0.823 & 0.740 & 0.908 \\
+Domain\_Tyrosine-protein phosphatase & \textbf{0.901} & 0.875 & 0.893 & 0.869 \\
+Domain\_UBC core & \textbf{0.845} & 0.718 & 0.689 & 0.809 \\
+Domain\_UPAR/Ly6 & \textbf{0.932} & 0.913 & 0.820 & 0.896 \\
+Domain\_Ubiquitin-like & 0.910 & 0.803 & 0.773 & \textbf{0.911} \\
+Domain\_bHLH & \textbf{0.934} & 0.849 & 0.883 & 0.931 \\
+Domain\_bZIP & \textbf{0.983} & 0.936 & 0.966 & 0.979 \\
+Domain\_sHSP & 0.970 & 0.964 & 0.956 & \textbf{0.973} \\
+Domain\_t-SNARE coiled-coil homology & \textbf{0.917} & 0.845 & 0.806 & 0.867 \\
+Domain\_v-SNARE coiled-coil homology & \textbf{0.967} & 0.946 & 0.910 & 0.939 \\
+Motif\_Effector region & 0.995 & \textbf{0.996} & 0.981 & 0.986 \\
+Motif\_Nuclear localization signal & \textbf{0.852} & 0.838 & 0.735 & 0.802 \\
+Motif\_Nudix box & 0.977 & 0.961 & 0.943 & \textbf{0.978} \\
+Motif\_Switch 1 & \textbf{0.988} & 0.968 & 0.933 & 0.987 \\
+Motif\_Switch 2 & \textbf{0.987} & 0.944 & 0.936 & 0.963 \\
+Region\_Alpha-1 & \textbf{0.887} & 0.769 & 0.796 & 0.860 \\
+Region\_Alpha-2 & \textbf{0.764} & 0.631 & 0.744 & 0.708 \\
+Region\_Alpha-3 & \textbf{0.994} & 0.938 & 0.842 & 0.988 \\
+Region\_Basic motif & \textbf{0.978} & 0.969 & 0.949 & 0.974 \\
+Region\_Disordered & 0.876 & 0.763 & \textbf{0.877} & 0.870 \\
+Region\_Helix-loop-helix motif & \textbf{0.948} & 0.869 & 0.856 & 0.877 \\
+Region\_LID & \textbf{0.881} & 0.775 & 0.816 & 0.807 \\
+Region\_Leucine-zipper & \textbf{0.943} & 0.903 & 0.869 & 0.913 \\
+Region\_NMP & \textbf{0.981} & 0.960 & 0.926 & 0.956 \\
+Region\_Switch-II & \textbf{0.989} & 0.969 & 0.940 & 0.967 \\
+Zinc finger\_C2H2-type & \textbf{0.980} & 0.932 & 0.930 & 0.927 \\
+Zinc finger\_C2H2-type 1 & \textbf{0.888} & 0.811 & 0.810 & 0.876 \\
+Zinc finger\_C2H2-type 2 & 0.867 & 0.812 & 0.825 & \textbf{0.880} \\
+Zinc finger\_C2H2-type 3 & 0.853 & 0.785 & 0.824 & \textbf{0.863} \\
+Zinc finger\_C2H2-type 4 & 0.803 & 0.747 & 0.766 & \textbf{0.837} \\
+Zinc finger\_C4-type & \textbf{0.829} & 0.812 & 0.693 & 0.739 \\
+Zinc finger\_RING-type & \textbf{0.967} & 0.941 & 0.872 & 0.960 \\
+Zinc finger\_any & \textbf{0.937} & 0.881 & 0.849 & 0.936 \\
 \multicolumn{5}{l}{\textbf{Chemical / PTM (n=9)}} \\
-Disulfide bond & \textbf{0.997} & 0.978 & 0.921 & 0.974 \\
-Glycosylation\_N-linked (GlcNAc\ldots{}) asparagine & \textbf{0.993} & 0.982 & 0.906 & 0.982 \\
-Glycosylation\_any & \textbf{0.960} & 0.925 & 0.881 & 0.935 \\
-Lipidation & 0.868 & 0.810 & \textbf{0.912} & 0.886 \\
-Modified residue\_N6-acetyllysine & 0.963 & \textbf{0.967} & 0.914 & 0.958 \\
-Modified residue\_N6-succinyllysine & 0.953 & \textbf{0.956} & 0.888 & 0.937 \\
-Modified residue\_Phosphoserine & \textbf{0.975} & 0.974 & 0.867 & 0.944 \\
-Modified residue\_Phosphothreonine & 0.980 & \textbf{0.987} & 0.896 & 0.839 \\
-Modified residue\_Phosphotyrosine & 0.976 & 0.979 & 0.922 & \textbf{0.981} \\
+Disulfide bond & \textbf{0.997} & 0.970 & 0.912 & 0.977 \\
+Glycosylation\_N-linked (GlcNAc...) asparagine & \textbf{0.989} & 0.985 & 0.925 & 0.985 \\
+Glycosylation\_any & \textbf{0.958} & 0.924 & 0.874 & 0.934 \\
+Lipidation & 0.902 & 0.842 & 0.890 & \textbf{0.919} \\
+Modified residue\_N6-acetyllysine & \textbf{0.958} & 0.958 & 0.916 & 0.950 \\
+Modified residue\_N6-succinyllysine & \textbf{0.977} & 0.977 & 0.925 & 0.968 \\
+Modified residue\_Phosphoserine & 0.976 & \textbf{0.976} & 0.867 & 0.947 \\
+Modified residue\_Phosphothreonine & 0.984 & \textbf{0.986} & 0.898 & 0.835 \\
+Modified residue\_Phosphotyrosine & \textbf{0.993} & 0.991 & 0.915 & 0.991 \\
 \multicolumn{5}{l}{\textbf{Structural (n=4)}} \\
-Beta strand & \textbf{0.768} & 0.629 & 0.616 & 0.668 \\
-Coiled coil & \textbf{0.878} & 0.837 & 0.759 & 0.826 \\
-Helix & \textbf{0.780} & 0.618 & 0.629 & 0.700 \\
-Turn & \textbf{0.604} & 0.556 & 0.553 & 0.594 \\
+Beta strand & \textbf{0.748} & 0.621 & 0.619 & 0.659 \\
+Coiled coil & \textbf{0.878} & 0.829 & 0.762 & 0.827 \\
+Helix & \textbf{0.782} & 0.615 & 0.624 & 0.692 \\
+Turn & \textbf{0.602} & 0.557 & 0.580 & 0.599 \\
 \multicolumn{5}{l}{\textbf{Topology / localization (n=3)}} \\
-Transit peptide\_Chloroplast & \textbf{0.978} & 0.975 & 0.875 & 0.959 \\
-Transit peptide\_Mitochondrion & \textbf{0.921} & 0.895 & 0.899 & 0.873 \\
-Transit peptide\_any & \textbf{0.944} & 0.929 & 0.904 & 0.907 \\
+Transit peptide\_Chloroplast & \textbf{0.961} & 0.951 & 0.885 & 0.945 \\
+Transit peptide\_Mitochondrion & \textbf{0.954} & 0.929 & 0.923 & 0.914 \\
+Transit peptide\_any & \textbf{0.955} & 0.938 & 0.905 & 0.928 \\
 \multicolumn{5}{l}{\textbf{Binding / catalytic (n=2)}} \\
-Active site\_Proton acceptor & 0.773 & 0.691 & 0.775 & \textbf{0.846} \\
-Active site\_any & 0.715 & 0.674 & \textbf{0.725} & 0.688 \\
+Active site\_Proton acceptor & 0.803 & 0.715 & \textbf{0.817} & 0.797 \\
+Active site\_any & \textbf{0.733} & 0.667 & 0.721 & 0.704 \\
 \end{longtable}
 
 \begin{table}[h]
@@ -1472,16 +1480,16 @@ Active site\_any & 0.715 & 0.674 & \textbf{0.725} & 0.688 \\
 \toprule
 Property & GLP & SAE & Raw-layer & Raw-MLP \\
 \midrule
-aliphatic index & \textbf{0.660} & 0.598 & 0.621 & 0.563 \\
-aromaticity & \textbf{0.724} & 0.720 & 0.479 & 0.507 \\
-charge at ph7 & 0.577 & 0.504 & 0.362 & \textbf{0.595} \\
-gravy & \textbf{0.815} & 0.628 & 0.519 & 0.646 \\
-helix fraction & \textbf{0.612} & 0.598 & 0.290 & 0.499 \\
-instability index & 0.546 & \textbf{0.556} & 0.465 & 0.545 \\
-isoelectric point & 0.582 & 0.535 & 0.380 & \textbf{0.599} \\
-molecular weight & 0.723 & \textbf{0.754} & 0.447 & 0.461 \\
-sheet fraction & \textbf{0.769} & 0.592 & 0.632 & 0.678 \\
-turn fraction & \textbf{0.620} & 0.560 & 0.491 & 0.535 \\
+aliphatic index & \textbf{0.697} & 0.601 & 0.651 & 0.585 \\
+aromaticity & \textbf{0.765} & 0.717 & 0.465 & 0.522 \\
+charge at ph7 & 0.582 & 0.495 & 0.339 & \textbf{0.585} \\
+gravy & \textbf{0.803} & 0.638 & 0.570 & 0.648 \\
+helix fraction & \textbf{0.594} & 0.563 & 0.341 & 0.500 \\
+instability index & 0.575 & \textbf{0.578} & 0.482 & 0.567 \\
+isoelectric point & 0.575 & 0.511 & 0.349 & \textbf{0.577} \\
+molecular weight & 0.723 & \textbf{0.739} & 0.439 & 0.448 \\
+sheet fraction & \textbf{0.764} & 0.610 & 0.646 & 0.656 \\
+turn fraction & \textbf{0.609} & 0.566 & 0.501 & 0.547 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1489,14 +1497,14 @@ turn fraction & \textbf{0.620} & 0.560 & 0.491 & 0.535 \\
 \begingroup
 \small
 \begin{longtable}{p{7.8cm}p{2.6cm}rl}
-\caption{Falsification check, all 94 concepts where a GLP meta-neuron beats every SAE feature:
+\caption{Falsification check, all 104 concepts where a GLP meta-neuron beats every SAE feature:
 the winning meta-neuron, the held-out $R^2$ of regressing its activation on the SAE's full
 10{,}240-feature dictionary, and $k^*$, the smallest $k \in \{2,5,10,20\}$ at which a joint
 logistic probe over the SAE's own top-$k$ features reaches GLP's test AUC (``never'' = no
-$k \le 20$ does). Sorted by $k^*$ (``never'' first, the 15-concept discovery list), then by
+$k \le 20$ does). Sorted by $k^*$ (``never'' first, the 10-concept discovery list), then by
 $R^2$ ascending within each $k^*$ group, deliberately not by $R^2$ alone, since
 Section~\ref{sec:probing-results} shows $R^2$ does not order this list the way it might
-suggest. $R^2$ distribution: mean 0.752, median 0.756, IQR [0.690, 0.841], 36\% above 0.8.}
+suggest. $R^2$ distribution: mean 0.756, median 0.756, IQR [0.706, 0.842], 35\% above 0.8.}
 \label{tab:app-falsification} \\
 \toprule
 Concept & Winning meta-neuron ($u$, unit) & $R^2$ & $k^*$ \\
@@ -1511,100 +1519,110 @@ Concept & Winning meta-neuron ($u$, unit) & $R^2$ & $k^*$ \\
 \endfoot
 \bottomrule
 \endlastfoot
-Domain\_Ubiquitin-like & $u{=}0.9$, unit 14140 & 0.522 & never \\
-Domain\_sHSP & $u{=}0.9$, unit 19309 & 0.688 & never \\
-Domain\_F-box & $u{=}0.9$, unit 15083 & 0.690 & never \\
-Motif\_Nudix box & $u{=}0.9$, unit 21801 & 0.695 & never \\
-Active site\_Proton acceptor & $u{=}0.5$, unit 26160 & 0.704 & never \\
-Domain\_EF-hand 3 & $u{=}0.9$, unit 20526 & 0.729 & never \\
-Domain\_Thioredoxin & $u{=}0.9$, unit 29393 & 0.743 & never \\
-Domain\_Nudix hydrolase & $u{=}0.9$, unit 16904 & 0.751 & never \\
-Beta strand & $u{=}0.9$, unit 16205 & 0.757 & never \\
-Domain\_MARVEL & $u{=}0.5$, unit 27041 & 0.788 & never \\
-Domain\_RRM 1 & $u{=}0.9$, unit 7843 & 0.833 & never \\
-Domain\_SH3 & $u{=}0.9$, unit 20077 & 0.843 & never \\
-Domain\_GST C-terminal & $u{=}0.9$, unit 30479 & 0.858 & never \\
-Domain\_N-acetyltransferase & $u{=}0.9$, unit 19170 & 0.896 & never \\
-Disulfide bond & $u{=}0.9$, unit 10335 & 0.963 & never \\
-Compositional bias\_Acidic residues & $u{=}0.9$, unit 8455 & 0.514 & 2 \\
-Domain\_EF-hand 4 & $u{=}0.9$, unit 12173 & 0.596 & 2 \\
-Domain\_IGFBP N-terminal & $u{=}0.9$, unit 22611 & 0.703 & 2 \\
-Domain\_J & $u{=}0.9$, unit 27480 & 0.730 & 2 \\
-Domain\_DHHC & $u{=}0.9$, unit 17455 & 0.765 & 2 \\
-Transit peptide\_Mitochondrion & $u{=}0.9$, unit 13498 & 0.819 & 2 \\
-Region\_NMP & $u{=}0.9$, unit 26894 & 0.831 & 2 \\
-Region\_Leucine-zipper & $u{=}0.9$, unit 6707 & 0.867 & 2 \\
-Transit peptide\_any & $u{=}0.9$, unit 13480 & 0.872 & 2 \\
-Compositional bias\_Basic residues & $u{=}0.9$, unit 1776 & 0.931 & 2 \\
-Active site\_any & $u{=}0.9$, unit 4948 & 0.953 & 2 \\
-Modified residue\_Phosphoserine & $u{=}0.9$, unit 4206 & 0.960 & 2 \\
-Domain\_PDZ & $u{=}0.9$, unit 23229 & 0.497 & 5 \\
-Domain\_THD & $u{=}0.9$, unit 4078 & 0.563 & 5 \\
-Domain\_PB1 & $u{=}0.9$, unit 13975 & 0.575 & 5 \\
-Domain\_t-SNARE coiled-coil homology & $u{=}0.9$, unit 16644 & 0.612 & 5 \\
-Region\_Switch-II & $u{=}0.9$, unit 25714 & 0.687 & 5 \\
-Domain\_bHLH & $u{=}0.9$, unit 19767 & 0.718 & 5 \\
-Domain\_EF-hand 1 & $u{=}0.9$, unit 23994 & 0.720 & 5 \\
-Coiled coil & $u{=}0.9$, unit 9432 & 0.750 & 5 \\
-Compositional bias\_Polar residues & $u{=}0.9$, unit 590 & 0.756 & 5 \\
-Domain\_bZIP & $u{=}0.9$, unit 20128 & 0.758 & 5 \\
-Compositional bias\_Pro residues & $u{=}0.9$, unit 21640 & 0.762 & 5 \\
-Zinc finger\_C2H2-type 2 & $u{=}0.9$, unit 25886 & 0.773 & 5 \\
-Domain\_Ig-like C2-type 1 & $u{=}0.9$, unit 26790 & 0.777 & 5 \\
-Domain\_Tyrosine-protein phosphatase & $u{=}0.9$, unit 14390 & 0.780 & 5 \\
-Domain\_v-SNARE coiled-coil homology & $u{=}0.9$, unit 21460 & 0.790 & 5 \\
-Compositional bias\_Low complexity & $u{=}0.9$, unit 30664 & 0.805 & 5 \\
-Domain\_Collagen-like & $u{=}0.9$, unit 10974 & 0.806 & 5 \\
-Region\_Alpha-1 & $u{=}0.9$, unit 9498 & 0.837 & 5 \\
-Zinc finger\_any & $u{=}0.9$, unit 22205 & 0.850 & 5 \\
-Zinc finger\_C2H2-type 1 & $u{=}0.9$, unit 27348 & 0.855 & 5 \\
-Domain\_K-box & $u{=}0.9$, unit 6707 & 0.867 & 5 \\
-Domain\_Peptidase S1 & $u{=}0.9$, unit 28973 & 0.870 & 5 \\
-Domain\_Ig-like V-type & $u{=}0.9$, unit 29950 & 0.879 & 5 \\
-Domain\_Ig-like & $u{=}0.9$, unit 29950 & 0.879 & 5 \\
-Domain\_Protein kinase & $u{=}0.9$, unit 4491 & 0.906 & 5 \\
-Lipidation & $u{=}0.9$, unit 6334 & 0.918 & 5 \\
-Domain\_MADS-box & $u{=}0.9$, unit 9776 & 0.945 & 5 \\
-Glycosylation\_N-linked (GlcNAc\ldots{}) asparagine & $u{=}0.5$, unit 4948 & 0.956 & 5 \\
-Domain\_Sm & $u{=}0.5$, unit 20914 & 0.332 & 10 \\
-Helix & $u{=}0.9$, unit 3472 & 0.546 & 10 \\
-Domain\_Globin & $u{=}0.9$, unit 13975 & 0.575 & 10 \\
-Domain\_PPIase cyclophilin-type & $u{=}0.9$, unit 18688 & 0.588 & 10 \\
-Region\_LID & $u{=}0.9$, unit 26724 & 0.601 & 10 \\
-Motif\_Switch 2 & $u{=}0.5$, unit 26521 & 0.619 & 10 \\
-Zinc finger\_RING-type & $u{=}0.5$, unit 24926 & 0.622 & 10 \\
-Domain\_EGF-like & $u{=}0.9$, unit 15026 & 0.644 & 10 \\
-Domain\_G-alpha & $u{=}0.9$, unit 18912 & 0.655 & 10 \\
-Domain\_CTCK & $u{=}0.9$, unit 12361 & 0.687 & 10 \\
-Compositional bias\_Basic and acidic residues & $u{=}0.9$, unit 8044 & 0.690 & 10 \\
-Turn & $u{=}0.9$, unit 6039 & 0.695 & 10 \\
-Domain\_EF-hand 2 & $u{=}0.9$, unit 7980 & 0.702 & 10 \\
-Domain\_RRM & $u{=}0.9$, unit 24887 & 0.731 & 10 \\
-Domain\_GST N-terminal & $u{=}0.5$, unit 30322 & 0.734 & 10 \\
-Domain\_Ig-like C2-type & $u{=}0.9$, unit 12319 & 0.737 & 10 \\
-Domain\_SH2 & $u{=}0.9$, unit 12698 & 0.739 & 10 \\
-Domain\_Fe2OG dioxygenase & $u{=}0.9$, unit 24008 & 0.786 & 10 \\
-Region\_Alpha-3 & $u{=}0.9$, unit 9122 & 0.801 & 10 \\
-Region\_Disordered & $u{=}0.9$, unit 29328 & 0.831 & 10 \\
-Domain\_H15 & $u{=}0.9$, unit 23219 & 0.851 & 10 \\
-Compositional bias\_Gly residues & $u{=}0.9$, unit 633 & 0.875 & 10 \\
-Glycosylation\_any & $u{=}0.9$, unit 5872 & 0.949 & 10 \\
-Domain\_LIM zinc-binding 2 & $u{=}0.9$, unit 23043 & 0.411 & 20 \\
-Domain\_LIM zinc-binding 1 & $u{=}0.9$, unit 19181 & 0.670 & 20 \\
-Domain\_C-type lectin & $u{=}0.9$, unit 12361 & 0.687 & 20 \\
-Region\_Alpha-2 & $u{=}0.9$, unit 12361 & 0.687 & 20 \\
-Domain\_C1q & $u{=}0.9$, unit 10286 & 0.706 & 20 \\
-Motif\_Switch 1 & $u{=}0.9$, unit 26867 & 0.730 & 20 \\
-Domain\_PH & $u{=}0.9$, unit 28698 & 0.733 & 20 \\
-Domain\_UBC core & $u{=}0.9$, unit 12698 & 0.739 & 20 \\
-Region\_Helix-loop-helix motif & $u{=}0.9$, unit 21956 & 0.751 & 20 \\
-Domain\_HTH myb-type 2 & $u{=}0.9$, unit 20184 & 0.762 & 20 \\
-Zinc finger\_C2H2-type 3 & $u{=}0.9$, unit 28162 & 0.765 & 20 \\
-Domain\_HTH myb-type 1 & $u{=}0.9$, unit 14786 & 0.798 & 20 \\
-Domain\_RRM 2 & $u{=}0.9$, unit 25236 & 0.804 & 20 \\
-Domain\_Ig-like C2-type 2 & $u{=}0.9$, unit 8105 & 0.818 & 20 \\
-Transit peptide\_Chloroplast & $u{=}0.9$, unit 13480 & 0.872 & 20 \\
-Domain\_Ig-like C1-type & $u{=}0.9$, unit 23547 & 0.892 & 20 \\
+Compositional bias\_Acidic residues & $u{=}0.9$, unit 8455 & 0.531 & 2 \\
+Active site\_any & $u{=}0.9$, unit 28497 & 0.651 & 2 \\
+Domain\_N-acetyltransferase & $u{=}0.5$, unit 28847 & 0.693 & 2 \\
+Domain\_MPN & $u{=}0.9$, unit 1785 & 0.746 & 2 \\
+Domain\_DHHC & $u{=}0.9$, unit 23753 & 0.748 & 2 \\
+Motif\_Nuclear localization signal & $u{=}0.9$, unit 13667 & 0.864 & 2 \\
+Transit peptide\_Chloroplast & $u{=}0.9$, unit 13480 & 0.880 & 2 \\
+Glycosylation\_N-linked (GlcNAc...) asparagine & $u{=}0.9$, unit 9286 & 0.546 & 5 \\
+Lipidation & $u{=}0.9$, unit 8740 & 0.646 & 5 \\
+Domain\_G-alpha & $u{=}0.9$, unit 22173 & 0.670 & 5 \\
+Domain\_PB1 & $u{=}0.9$, unit 13975 & 0.684 & 5 \\
+Domain\_Nudix hydrolase & $u{=}0.9$, unit 16904 & 0.707 & 5 \\
+Domain\_v-SNARE coiled-coil homology & $u{=}0.9$, unit 2448 & 0.749 & 5 \\
+Compositional bias\_Polar residues & $u{=}0.9$, unit 590 & 0.754 & 5 \\
+Domain\_GST N-terminal & $u{=}0.9$, unit 24386 & 0.755 & 5 \\
+Domain\_RRM & $u{=}0.9$, unit 24887 & 0.755 & 5 \\
+Compositional bias\_Pro residues & $u{=}0.9$, unit 21640 & 0.757 & 5 \\
+Domain\_MADS-box & $u{=}0.9$, unit 18137 & 0.782 & 5 \\
+Coiled coil & $u{=}0.9$, unit 14126 & 0.796 & 5 \\
+Domain\_Collagen-like & $u{=}0.9$, unit 10974 & 0.805 & 5 \\
+Domain\_bZIP & $u{=}0.9$, unit 20960 & 0.826 & 5 \\
+Domain\_t-SNARE coiled-coil homology & $u{=}0.9$, unit 8422 & 0.829 & 5 \\
+Zinc finger\_any & $u{=}0.9$, unit 22205 & 0.853 & 5 \\
+Compositional bias\_Low complexity & $u{=}0.9$, unit 936 & 0.859 & 5 \\
+Domain\_Peptidase S1 & $u{=}0.9$, unit 28973 & 0.871 & 5 \\
+Transit peptide\_any & $u{=}0.9$, unit 13480 & 0.880 & 5 \\
+Domain\_Protein kinase & $u{=}0.9$, unit 130 & 0.893 & 5 \\
+Transit peptide\_Mitochondrion & $u{=}0.9$, unit 5668 & 0.901 & 5 \\
+Modified residue\_N6-succinyllysine & $u{=}0.9$, unit 780 & 0.907 & 5 \\
+Compositional bias\_Basic residues & $u{=}0.9$, unit 1776 & 0.924 & 5 \\
+Domain\_SH2 & $u{=}0.9$, unit 14415 & 0.169 & 10 \\
+Domain\_CTCK & $u{=}0.9$, unit 1948 & 0.281 & 10 \\
+Helix & $u{=}0.9$, unit 3472 & 0.544 & 10 \\
+Domain\_EGF-like & $u{=}0.9$, unit 21873 & 0.570 & 10 \\
+Zinc finger\_RING-type & $u{=}0.5$, unit 18984 & 0.613 & 10 \\
+Domain\_THD & $u{=}0.9$, unit 25055 & 0.660 & 10 \\
+Compositional bias\_Basic and acidic residues & $u{=}0.9$, unit 8044 & 0.706 & 10 \\
+Region\_Switch-II & $u{=}0.9$, unit 26024 & 0.710 & 10 \\
+Domain\_PDZ & $u{=}0.9$, unit 21393 & 0.711 & 10 \\
+Domain\_bHLH & $u{=}0.9$, unit 19767 & 0.713 & 10 \\
+Motif\_Nudix box & $u{=}0.9$, unit 25782 & 0.719 & 10 \\
+Domain\_Tyrosine-protein phosphatase & $u{=}0.9$, unit 29580 & 0.722 & 10 \\
+Domain\_Ig-like C2-type & $u{=}0.9$, unit 12319 & 0.735 & 10 \\
+Domain\_SOCS box & $u{=}0.9$, unit 25892 & 0.747 & 10 \\
+Zinc finger\_C2H2-type 2 & $u{=}0.9$, unit 23885 & 0.749 & 10 \\
+Zinc finger\_C2H2-type & $u{=}0.9$, unit 28030 & 0.757 & 10 \\
+Region\_LID & $u{=}0.9$, unit 28442 & 0.758 & 10 \\
+Domain\_UPAR/Ly6 & $u{=}0.9$, unit 19599 & 0.767 & 10 \\
+Turn & $u{=}0.9$, unit 1494 & 0.772 & 10 \\
+Domain\_Ig-like C1-type & $u{=}0.9$, unit 23547 & 0.789 & 10 \\
+Domain\_Fe2OG dioxygenase & $u{=}0.9$, unit 24008 & 0.808 & 10 \\
+Domain\_C1q & $u{=}0.9$, unit 16362 & 0.816 & 10 \\
+Domain\_Sm & $u{=}0.9$, unit 401 & 0.821 & 10 \\
+Region\_Disordered & $u{=}0.9$, unit 29328 & 0.829 & 10 \\
+Region\_Alpha-1 & $u{=}0.9$, unit 9498 & 0.841 & 10 \\
+Zinc finger\_C4-type & $u{=}0.9$, unit 1337 & 0.842 & 10 \\
+Region\_Alpha-3 & $u{=}0.9$, unit 30479 & 0.847 & 10 \\
+Domain\_Ig-like & $u{=}0.9$, unit 29950 & 0.851 & 10 \\
+Domain\_Ig-like C2-type 1 & $u{=}0.9$, unit 29950 & 0.851 & 10 \\
+Domain\_K-box & $u{=}0.9$, unit 6707 & 0.872 & 10 \\
+Region\_Leucine-zipper & $u{=}0.9$, unit 6707 & 0.872 & 10 \\
+Compositional bias\_Gly residues & $u{=}0.9$, unit 633 & 0.873 & 10 \\
+Domain\_sHSP & $u{=}0.9$, unit 14050 & 0.902 & 10 \\
+Region\_Basic motif & $u{=}0.9$, unit 20675 & 0.925 & 10 \\
+Glycosylation\_any & $u{=}0.9$, unit 5872 & 0.951 & 10 \\
+Modified residue\_N6-acetyllysine & $u{=}0.9$, unit 1860 & 0.955 & 10 \\
+Domain\_MARVEL & $u{=}0.9$, unit 30360 & 0.590 & 20 \\
+Domain\_EF-hand 4 & $u{=}0.9$, unit 9858 & 0.644 & 20 \\
+Region\_Helix-loop-helix motif & $u{=}0.9$, unit 11151 & 0.649 & 20 \\
+Domain\_Orange & $u{=}0.9$, unit 22973 & 0.664 & 20 \\
+Domain\_LIM zinc-binding 1 & $u{=}0.9$, unit 19181 & 0.672 & 20 \\
+Region\_Alpha-2 & $u{=}0.9$, unit 12361 & 0.681 & 20 \\
+Domain\_Globin & $u{=}0.9$, unit 13975 & 0.684 & 20 \\
+Domain\_LIM zinc-binding 2 & $u{=}0.9$, unit 12429 & 0.696 & 20 \\
+Zinc finger\_C2H2-type 4 & $u{=}0.5$, unit 16453 & 0.708 & 20 \\
+Motif\_Switch 2 & $u{=}0.9$, unit 26024 & 0.710 & 20 \\
+Domain\_GOLD & $u{=}0.9$, unit 10286 & 0.715 & 20 \\
+Domain\_UBC core & $u{=}0.9$, unit 12698 & 0.731 & 20 \\
+Motif\_Switch 1 & $u{=}0.9$, unit 26867 & 0.743 & 20 \\
+Domain\_J & $u{=}0.9$, unit 27480 & 0.744 & 20 \\
+Zinc finger\_C2H2-type 3 & $u{=}0.9$, unit 14191 & 0.747 & 20 \\
+Domain\_C-type lectin & $u{=}0.9$, unit 23753 & 0.748 & 20 \\
+Domain\_HTH myb-type 2 & $u{=}0.9$, unit 20184 & 0.755 & 20 \\
+Domain\_TSP type-1 & $u{=}0.9$, unit 25829 & 0.763 & 20 \\
+Zinc finger\_C2H2-type 1 & $u{=}0.9$, unit 10778 & 0.765 & 20 \\
+Domain\_HTH myb-type 1 & $u{=}0.9$, unit 14786 & 0.766 & 20 \\
+Beta strand & $u{=}0.9$, unit 16205 & 0.770 & 20 \\
+Domain\_EF-hand 1 & $u{=}0.9$, unit 10200 & 0.796 & 20 \\
+Domain\_RRM 2 & $u{=}0.9$, unit 25236 & 0.800 & 20 \\
+Domain\_Thioredoxin & $u{=}0.9$, unit 11293 & 0.811 & 20 \\
+Domain\_H15 & $u{=}0.9$, unit 23219 & 0.847 & 20 \\
+Domain\_Ig-like V-type & $u{=}0.9$, unit 29950 & 0.851 & 20 \\
+Region\_NMP & $u{=}0.9$, unit 22856 & 0.872 & 20 \\
+Domain\_PPIase cyclophilin-type & $u{=}0.9$, unit 8738 & 0.970 & 20 \\
+Domain\_PH & $u{=}0.9$, unit 14248 & 0.599 & never \\
+Domain\_Ubiquitin-like & $u{=}0.9$, unit 23513 & 0.614 & never \\
+Domain\_SH3 & $u{=}0.9$, unit 24765 & 0.676 & never \\
+Domain\_F-box & $u{=}0.9$, unit 15083 & 0.688 & never \\
+Domain\_Ig-like C2-type 2 & $u{=}0.9$, unit 12319 & 0.735 & never \\
+Domain\_GST C-terminal & $u{=}0.9$, unit 24386 & 0.755 & never \\
+Active site\_Proton acceptor & $u{=}0.9$, unit 30643 & 0.780 & never \\
+Domain\_RRM 1 & $u{=}0.9$, unit 25893 & 0.786 & never \\
+Modified residue\_Phosphotyrosine & $u{=}0.5$, unit 3066 & 0.833 & never \\
+Disulfide bond & $u{=}0.9$, unit 10335 & 0.958 & never \\
 \end{longtable}
 \endgroup
 
