@@ -209,19 +209,24 @@ its own real-versus-real floor (Fig.~\ref{fig:scaling}b).
 \begin{table}[h]
 \centering
 \caption{1-D probing, select-on-valid/report-on-test. Discrete: mean test AUC,
-95\% bootstrap CI. Continuous: mean test Spearman $\rho$ over 10 properties.}
+95\% bootstrap CI. Continuous: mean test Spearman $\rho$ over 10 properties. Both
+column pairs are on the complete evaluation split (9{,}664 test proteins; the 8M
+discrete column covers all four shards, $n{=}110$). The CI is a bootstrap over
+concepts (discrete) or properties (continuous), so the continuous intervals do not
+narrow as the protein count grows. No arm is bolded in the 650M continuous column:
+GLP and the SAE are indistinguishable there (paired Wilcoxon $p{=}0.92$).}
 \label{tab:probing}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{lcccc}
 \toprule
  & \multicolumn{2}{c}{Discrete AUC} & \multicolumn{2}{c}{Continuous $\rho$} \\
 \cmidrule(lr){2-3}\cmidrule(lr){4-5}
-Representation & 8M ($n{=}104$) & 650M ($n{=}166$) & 8M ($n{=}10$) & 650M ($n{=}10$) \\
+Representation & 8M ($n{=}110$) & 650M ($n{=}166$) & 8M ($n{=}10$) & 650M ($n{=}10$) \\
 \midrule
-GLP  & \textbf{0.897} [0.879, 0.914] & \textbf{0.938} [0.925, 0.950] & \textbf{0.663} [0.611, 0.720] & 0.545 [0.485, 0.605] \\
-SAE \cite{simon2024interplm}      & 0.842 [0.821, 0.862]          & 0.890 [0.872, 0.907]          & 0.605 [0.562, 0.653]          & \textbf{0.569} [0.497, 0.645] \\
-ESM FFN     & 0.876 [0.858, 0.894]          & 0.841 [0.824, 0.858]          & 0.563 [0.524, 0.603]          & 0.377 [0.317, 0.429] \\
-Res. Stream & 0.827 [0.808, 0.846]          & 0.851 [0.833, 0.868]          & 0.469 [0.407, 0.532]          & 0.362 [0.300, 0.416] \\
+GLP  & \textbf{0.903} [0.887, 0.918] & \textbf{0.938} [0.925, 0.950] & \textbf{0.669} [0.617, 0.725] & 0.555 [0.498, 0.613] \\
+SAE \cite{simon2024interplm}      & 0.845 [0.826, 0.865]          & 0.890 [0.872, 0.907]          & 0.602 [0.557, 0.650]          & 0.569 [0.498, 0.648] \\
+ESM FFN     & 0.877 [0.859, 0.894]          & 0.841 [0.824, 0.858]          & 0.564 [0.525, 0.600]          & 0.373 [0.325, 0.420] \\
+Res. Stream & 0.833 [0.815, 0.850]          & 0.851 [0.833, 0.868]          & 0.478 [0.413, 0.549]          & 0.373 [0.317, 0.424] \\
 \bottomrule
 \end{tabular}%
 }
@@ -236,8 +241,8 @@ Res. Stream & 0.827 [0.808, 0.846]          & 0.851 [0.833, 0.868]          & 0.
 \textbf{Meta-neurons are the best unit probes on most concepts.} Table~\ref{tab:probing} reports mean test AUC over each host's own qualifying Swiss-Prot
 concepts and mean test Spearman $\rho$ over 10 continuous properties; GLP meta-neurons lead
 every baseline in every column. We test each GLP-vs-baseline margin as a matched pair and a paired
-bootstrap over these differences (10,000 resamples) gives the 95\% CIs. At 8M, GLP wins on the majority of individual items against each baseline (94/104 concepts vs.\ the SAE, 83/104 vs.\ ESM's own feedforward neurons, 98/104 vs.\ the raw
-residual stream, and 8/10, 8/10, 10/10 respectively on the continuous properties). GLP also
+bootstrap over these differences (10,000 resamples) gives the 95\% CIs. At 8M, GLP wins on the majority of individual items against each baseline (104/110 concepts vs.\ the SAE, 92/110 vs.\ ESM's own feedforward neurons, 106/110 vs.\ the raw
+residual stream, all paired $p{<}10^{-14}$, and 8/10, 8/10, 10/10 respectively on the continuous properties). GLP also
 leads four of five concept categories at 8M (per-concept and per-category numbers in Appendix~\ref{app:tables}).
 
 
@@ -247,23 +252,23 @@ leads four of five concept categories at 8M (per-concept and per-category number
 (24-block GLP, layer~18) reproduces the discrete result (Table~\ref{tab:probing}): a GLP
 meta-neuron again isolates concepts better than every baseline, winning 152/166 concepts against
 the SAE, 160/166 against ESM's feedforward neurons, and 158/166 against the raw residual stream
-(all $p{<}10^{-25}$). The two hosts use different concept pools (166 vs 104), so absolute AUCs are
+(all $p{<}10^{-25}$). The two hosts use different concept pools (166 vs 110), so absolute AUCs are
 not comparable across hosts, but the within-host GLP-over-SAE margin is: $+0.048$ AUC at 650M,
-matching $+0.055$ at 8M. The lead is specific to discrete concepts: on the ten continuous
-properties GLP leads at 8M ($0.663$ vs $0.605$) but not at 650M, where the SAE nominally edges it
-($0.569$ vs $0.545$, overlapping CIs).
+matching $+0.058$ at 8M. The lead is specific to discrete concepts: on the ten continuous
+properties GLP leads at 8M ($0.669$ vs $0.602$, paired Wilcoxon $p{=}0.010$) but not at 650M,
+where the two are indistinguishable ($0.569$ for the SAE against $0.555$, $p{=}0.92$).
 
 \textbf{Meta-neurons concentrate what the sparse dictionary spreads.} Winning on a single unit
 could just mean GLP found a better rotation of a subspace the SAE already spans, and at 8M two
-tests say it largely does. Regressing each winning meta-neuron on the full SAE dictionary recovers
-it moderately (median $R^2 = 0.76$; 11 of 94 below $0.6$), and a joint probe over up to 20
-highest-AUC SAE features closes the gap for 79 of 94 concepts, so single meta-neurons hold the
-capacity of several dictionary atoms. The two tests disagree on \emph{which} concepts are the
-exception: of the 11 units with $R^2 < 0.6$, only one is among the 15 the joint probe never
-reaches, so $R^2$ predicts neither membership nor margin (Appendix~\ref{app:tables}). Of those 15,
-13 fall short by noise-level margins (median $+0.008$ AUC), leaving Active site\_Proton acceptor
-($+0.14$) and Domain\_Ubiquitin-like ($+0.09$) as candidates for concept-level structure the
-dictionary does not jointly span.
+tests say it largely does. Regressing each of the 104 winning meta-neurons on the full SAE
+dictionary recovers it moderately (median $R^2 = 0.76$, IQR $[0.71, 0.84]$; 8 below $0.6$), and a
+joint probe over up to 20 highest-AUC SAE features closes the gap for 94 of 104 concepts, so
+single meta-neurons hold the capacity of several dictionary atoms. The two tests disagree on
+\emph{which} concepts are the exception: of the 8 units with $R^2 < 0.6$, only one is among the 10
+the joint probe never reaches, so $R^2$ predicts neither membership nor margin
+(Appendix~\ref{app:tables}). Of those 10, 9 fall short by noise-level margins (median $+0.004$
+AUC), leaving Active site\_Proton acceptor ($+0.17$) as the only candidate for concept-level
+structure the dictionary does not jointly span.
 
 
 \subsection{Correction succeeds but naturalness is compromised by decoding}
@@ -1270,7 +1275,7 @@ We report ROC-AUC (threshold-free, the metric of GLP's released probe); InterPLM
 domain-adjusted F1 would need a per-concept threshold sweep and would refreeze the concept set,
 so we leave it to future work.
 
-\textbf{Falsification.} For the 94/104 concepts where a meta-neuron beats every single SAE
+\textbf{Falsification.} For the 104/110 concepts where a meta-neuron beats every single SAE
 feature, we (i) regress it on the full 10{,}240-feature SAE dictionary (held-out $R^2$: is it a
 linear read-out?) and (ii) find $k^{*}$, the smallest $k\in\{2,5,10,20\}$ at which a joint probe
 on the SAE's top-$k$ features reaches its test AUC. Numbers in
@@ -1279,7 +1284,7 @@ Table~\ref{tab:app-falsification}.
 \textbf{ESM-2-650M.} The scaling point repeats this on the larger host ($d{=}1280$) at layer 18,
 against the released \texttt{Elana/InterPLM-esm2-650m} SAE, with the GLP trained on 100M
 activations. The selection procedure is unchanged and retains 166 concepts, a different pool
-from the 104 at 8M, so only the within-host ordering is comparable (Fig.~\ref{fig:probing650m}).
+from the 110 at 8M, so only the within-host ordering is comparable (Fig.~\ref{fig:probing650m}).
 
 \subsection{Continuous properties: definition and probe}
 \label{app:probe-continuous}
