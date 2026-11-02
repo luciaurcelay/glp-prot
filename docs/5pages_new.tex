@@ -260,11 +260,12 @@ GLP leads at 8M but not at 650M, where the SAE nominally edges it with overlappi
 
 \textbf{Meta-neurons concentrate what the sparse dictionary spreads.} Winning on a single
 unit could just mean GLP found a better rotation of a subspace the SAE already spans, and
-at 8M two tests say it largely does. Regressing each of the 104 winning meta-neurons on the
-full SAE dictionary recovers it moderately (median $R^2 = 0.76$, IQR $[0.71, 0.84]$; 8
+at 8M two tests say it largely does. Taking the 104 concepts GLP wins above and regressing
+each winning meta-neuron on the full SAE dictionary recovers it moderately (median $R^2 = 0.76$, IQR $[0.71, 0.84]$; 8
 below $0.6$), so a meta-neuron is mostly a linear read-out of features the dictionary
-already carries. A joint probe over up to 20 highest-AUC SAE features then closes the AUC
-gap for 94 of those 104 concepts, and needs $k{\ge}10$ features to do it for 64 of them:
+already carries. A joint probe over up to 20 of the SAE's own top features --- shortlisted
+on train by the same statistic the 1-D probes use --- then reaches GLP's test AUC for 94 of
+those 104 concepts, and needs $k{\ge}10$ features to do it for 64 of them:
 what one meta-neuron reads, the dictionary holds too, but spread over several atoms.
 
 \textbf{Ten concepts resist the dictionary, and only one by a real margin.} The two tests
@@ -1279,8 +1280,8 @@ We report ROC-AUC (threshold-free, the metric of GLP's released probe); InterPLM
 domain-adjusted F1 would need a per-concept threshold sweep and would refreeze the concept set,
 so we leave it to future work.
 
-\textbf{Falsification.} For the 104/110 concepts where a meta-neuron beats every single SAE
-feature, we (i) regress it on the full 10{,}240-feature SAE dictionary (held-out $R^2$: is it a
+\textbf{Falsification.} For the 104/110 concepts where GLP's selected meta-neuron beats the
+SAE's selected feature, we (i) regress it on the full 10{,}240-feature SAE dictionary (held-out $R^2$: is it a
 linear read-out?) and (ii) find $k^{*}$, the smallest $k\in\{2,5,10,20\}$ at which a joint probe
 on the SAE's top-$k$ features reaches its test AUC. Numbers in
 Table~\ref{tab:app-falsification}.
@@ -1497,7 +1498,8 @@ turn fraction & \textbf{0.609} & 0.566 & 0.501 & 0.547 \\
 \begingroup
 \small
 \begin{longtable}{p{7.8cm}p{2.6cm}rl}
-\caption{Falsification check, all 104 concepts where a GLP meta-neuron beats every SAE feature:
+\caption{Falsification check, all 104 concepts where GLP's selected meta-neuron beats the
+SAE's selected feature (both selected on validation):
 the winning meta-neuron, the held-out $R^2$ of regressing its activation on the SAE's full
 10{,}240-feature dictionary, and $k^*$, the smallest $k \in \{2,5,10,20\}$ at which a joint
 logistic probe over the SAE's own top-$k$ features reaches GLP's test AUC (``never'' = no
