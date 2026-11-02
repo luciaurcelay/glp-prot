@@ -4946,3 +4946,86 @@ written down as a §44 entry because it was never built.
   leaving the file's mtime untouched (job 48196200). With `--restart` the regenerated 240
   rows are **byte-identical** to the first pass on every shared column — an unplanned but
   clean identity check of the §53.3 kind, since the flags, n and row order all matched.
+
+## §56 GPS-0 at ESM-2-650M: the efficacy half transfers, the conjunction does not (2026-11-02)
+
+Two jobs, both `acc_debug`: 48409571 (generation, 18m57s) and 48410552 (folding, 20m47s,
+480/480 sequences, 0 errors). Cells
+`esm650m_100m_4096_d24_steer/steering_diffmean_hydro_hre_{off_manifold,random}_gravy_r8_t4_n20_650m`,
+launched by `scripts/cluster/submit_gps0_650m.sh` (a wrapper over
+`submit_huang_regime.sh`, so the cell definition stays in one place), read by
+`scripts/adhoc_gps0_transfer.py`. No preregistration was written for this one; the
+criterion applied below is §41's, which predates it.
+
+**What makes the two hosts comparable.** Same protocol as the 8M cell, flag for flag:
+gravy, R8 x T4, alphas 0/1/5 **raw**, 20 starts per direction, both directions, T=1.0,
+t_start 0.7, masking with replacement. Same starting proteins, not merely the same
+protocol: both gravy contrasts are built from the same 200 proteins and the same 40
+held-out starts at seed 0 (identical `prop_high_mean` and `prop_heldout_*` in the two
+contrast JSONs), and both tables end up on the same 39 inits after intersecting the four
+cells. Raw alpha is defensible across hosts on its own numbers — the edit is renormalised
+to ||h|| (`diffmean_clamp`), and `||v||/mean||h||` is **0.129 at 8M** (3.704/28.75) against
+**0.101 at 650M** (27.296/269.66), so alpha=1 is ~13% of ||h|| there and ~10% here. The
+residual 27% is the one thing not matched; `--alpha-mode relative` would have fixed it at
+the cost of a different alpha grid, hence a different row count, hence §53.3's seed
+renumbering and no pairing against the 8M parent at all.
+
+**The 2x2, both hosts, matched alpha, 4000 coherent resamples, gated:**
+
+| cell | 8M efficacy | 8M pLDDT | 650M efficacy | 650M pLDDT |
+|---|---|---|---|---|
+| random + naive (Huang-style default) | +0.068 | 68.27 | +0.016 | 67.91 |
+| random + corrected | +0.200 | 67.41 | +0.111 | **69.98** |
+| off_manifold + naive | +0.073 | 68.29 | −0.033 | 68.98 |
+| **off_manifold + corrected (GPS-0)** | **+0.225** | 68.05 | **+0.133** | 66.24 |
+
+| paired contrast | 8M pLDDT | 8M pTM | 650M pLDDT | 650M pTM |
+|---|---|---|---|---|
+| selection, naive arm | +0.08 | −0.023 | +1.01 | −0.014 |
+| selection, corrected arm | +0.58 | −0.011 | **−3.69 [−6.67, −0.80]\*** | **−0.037 [−0.075, −0.002]\*** |
+| correction, random | −0.82 | +0.001 | +1.98 | +0.016 |
+| correction, off_manifold | −0.32 | +0.013 | −2.75 [−5.21, −0.26]\* | −0.008 |
+| GPS-0 vs default | −0.21 | −0.008 | −1.69 | −0.021 |
+
+Efficacy: the correction is significant in both rules at both hosts (650M: **+0.095
+[+0.022, +0.172]** on random, **+0.163 [+0.072, +0.265]** on off_manifold), and GPS-0 beats
+the Huang-style default by **+0.117 [+0.045, +0.188]**. Selection is null on efficacy at
+both hosts in both arms, which is §38's asymmetry reproducing.
+
+**So the efficacy half transfers and the foldability half does not — and it does not fail
+by going null.** The one contrast that is significant at 650M on **both** metrics is the
+selection half *inside the corrected arm*, and it is **negative**: adding the density site
+rule to the corrected arm costs 3.69 pLDDT and 0.037 pTM. The best-folding cell at 650M is
+`random + corrected` (69.98 mean, 73.1 median), i.e. the correction **without** the
+selection. At 8M that same contrast was +0.58 pLDDT / −0.011 pTM, both intervals covering
+zero. GPS-0's two halves are roughly independent at 8M and **anti-cooperate at 650M**:
+selection is +1.01 pLDDT in the naive arm and −3.69 in the corrected one.
+
+**Under §41's criterion, GPS-0 fails at 650M.** It moves property and is negative-to-null
+on foldability, which is the one-axis verdict §41 was written to reject.
+
+Four things not to overread:
+- **This is one cell at matched ALPHA.** §38.4's +6.7 pLDDT is a matched-EFFICACY reading
+  over the 9-cell budget grid, which one cell cannot build (`adhoc_gps0_transfer.py`'s
+  docstring says so). At the same single cell the 8M selection margin is already *not*
+  significant (+0.58 [−3.37, +5.05]), so what 650M adds is a **sign flip to significance**,
+  not the first failure. This does not refute §38.4; it refutes the transfer.
+- **The correction's own foldability effect at 650M is pLDDT-only**: −2.75 pLDDT\* inside
+  off_manifold against −0.008 pTM. §51's warning applies unchanged — do not build on it.
+  The one cell to build on is the selection contrast, where the two metrics agree in sign
+  and both exclude zero.
+- **Not a junk artefact.** The degeneracy gate removes **3/120 rows (2.5%) in every one of
+  the eight cells** at both hosts, matching §13 finding 6's calibration (2.9% of our
+  output, 3.8% of real proteins), and the medians move with the means (650M corrected arm:
+  69.0 off_manifold vs 73.1 random), so the 3.69 is not a tail.
+- **Coverage is gravy only, n=39 inits, one (R, T).** Identical to GPS-0's own coverage at
+  8M, so the comparison is fair, but §46.1's charge and instability items are still open at
+  both scales.
+
+Incidental and worth keeping: with the same 32-edit budget, `off_manifold` spends it on
+**20.0 unique positions (15.2% coverage)** against random's **28.6 (21.5%)**. The rule
+re-selects the positions the prior still scores badly, which is the with-replacement
+behaviour Algorithm 1 implies and a direct check that the selector is doing something at
+650M. Efficacy is also uniformly smaller at 650M than at 8M in every cell — the default
+arm gains +0.016 against +0.068 — which is unexplained and not something this cell was
+built to answer.

@@ -307,6 +307,14 @@ Three things never to drop when quoting it:
   pTM. Resolve before quoting (§46.1 item 2).
 GPS-0 is measured on **gravy only**; charge and instability were never run for the
 conjunction.
+- **It does not transfer to ESM-2-650M, and not by going null** (§56, 2026-11-02). Same
+  cell, same flags, same starting proteins: the efficacy half reproduces (correction
+  +0.095/+0.163, GPS-0 over the Huang-style default +0.117, all significant) but adding the
+  density selection to the corrected arm **costs 3.69 pLDDT and 0.037 pTM**, both intervals
+  excluding zero — the only contrast significant on both metrics at that host. The
+  best-folding 650M cell is `corrected + random`, the correction *without* the selection.
+  Under §41's criterion GPS-0 fails at 650M. One cell at matched alpha, so it refutes the
+  transfer, not §38.4's matched-efficacy reading.
 
 **GPS-1/-2/-R/-I are extensions on GPS-0's selection axis, and all four are discarded** —
 none of those verdicts touches GPS-0.
