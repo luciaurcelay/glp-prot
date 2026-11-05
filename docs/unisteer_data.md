@@ -165,3 +165,80 @@ session, the annotated proteins used for probing are all on the eval side; this 
 eval-disjoint training side built for exactly that reason, and its 379,999 proteins are
 what a conditional model may train on. Nothing in §5's filters can manufacture a training
 split out of eval proteins.
+
+## 7. The eval side in the pool's vocabulary, `swissprot/eval_relabel/`
+
+The eval store's labels are not on these channels: only 140 of its 224 kept concepts map
+to one, and 79 of the 110 frozen ones (onto 66 distinct channels, since numbered domains
+merge). `scripts/relabel_eval_for_pool.py` rebuilds the eval labels with the unmodified
+`build_pool_concepts.py`, over the pool's annotation pull and its extra columns, then maps
+them onto the pool's 879 channels. The eval store is read, never written, so probing
+numbers are unaffected.
+
+```bash
+source scripts/cluster/env_mn5.sh
+python scripts/relabel_eval_for_pool.py \
+  --eval-processed $GLP_DATA_ROOT/uniref50_100m/swissprot/processed \
+  --full-tsv  $GLP_DATA_ROOT/swissprot/swissprot_full.tsv.gz \
+  --extra-tsv $GLP_DATA_ROOT/swissprot/swissprot_full_extra_ft.tsv.gz \
+  --pool-concepts $GLP_DATA_ROOT/swissprot/pool/concepts \
+  --out-dir $GLP_DATA_ROOT/swissprot/eval_relabel      # ~40 s on a login node
+```
+
+Load through `glp_plm.data.eval_relabel.load_eval_labels(dir, "valid"|"test")`. Rows align
+with `swissprot_labels.load_split` on the same store. **Index with the returned `keep`
+mask:** three proteins changed sequence between pulls (`P35283`, `P35284`, `Q6IQ22`, 730
+rows), so they have activations but no valid coordinates. Their all-zero rows are not
+negatives.
+
+Which eval column feeds which channel is decided by the **pool's** `concept_table`, never
+by re-running the selection on eval: series validity and the instance threshold are
+training-side definitions.
+
+### Checks, recorded in `metadata.json` and `checks/`
+
+- **Mapping identity:** applied to the pool's own columns, the mapping reproduces the
+  stored selection exactly. The script raises otherwise.
+- **Alignment:** row counts match the activations and residues match `aa_metadata.csv`,
+  shard by shard. Residue-specific labels sit on their residue at 99.97–100%
+  (Phosphoserine→S, Disulfide→C, N-glycosylation→N, …).
+- **Against the old labels**, `checks/parity_with_interplm.tsv`: of the 224 kept concepts,
+  185 are residue-identical and 20 are the `amino_acid_*` one-hots, which the pool does not
+  store. The four `_any` unions are strict supersets of the old labels (Jaccard 0.45–0.97),
+  as `aa_concepts.py` fix 2 intends, and `_any` is not a default channel anyway. The other
+  15 differ by Jaccard ≥ 0.9967. That is the size expected from annotation changes between
+  pulls, but the cause was not traced per residue.
+
+### Coverage: most channels cannot be scored on this eval set
+
+| test residues | ≥1 | ≥100 | ≥500 |
+|---|---|---|---|
+| channels of 879 | 594 | 346 | **191** |
+
+285 channels have no test residue at all. At 500 residues in **both** valid and test (the
+frozen set's threshold, applied to both splits) **167** remain, and 149 at ≥500 test
+residues and ≥10 test instances. By family at ≥500 test residues: Domain 96, Repeat 18,
+Binding site 11 (zero before this rebuild), Topological domain 10, Region 8. Pick the
+evaluated concepts before scoring anything; the table is in
+`selected_min100/concepts.tsv`.
+
+### The two sides are not the same distribution
+
+| | pool | eval test |
+|---|---|---|
+| length, median / max | 334 / 1022 (42% over 400) | 270 / 400 |
+| Helix, % residues | 1.76 | 10.51 |
+| Beta strand | 1.02 | 6.18 |
+| Region_Disordered | 4.80 | 9.54 |
+| Disulfide bond | 0.10 | 0.40 |
+| Transmembrane_Helical | 4.09 | 5.86 |
+| Binding site_ATP | 0.27 | 0.15 |
+
+So a channel's prior does not transfer. Anything threshold-dependent or calibrated on the
+pool is shifted on eval, and a conditional model's marginals should not be expected to
+match eval's. AUC is the safer headline here. The likely source is eval's own selection
+(length window, annotation-score filter), which makes structure annotation denser, but
+that attribution was not tested.
+
+**Scope:** 8M, layer 4, because that is what the eval store holds. The pool also has layers
+2 and 6, for which eval has no activations, and there is no 650M relabel.
