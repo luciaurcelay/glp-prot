@@ -61,6 +61,12 @@ class DataConfig:
     # "precache" (Mac) writes memmap shards; "stream" (cluster) uses producer-consumer.
     store_mode: str = "precache"
     activation_dtype: str = "float16"   # store format (PLAN §6.1)
+    # store_mode: stream only (glp_plm/data/producer_consumer.py). The buffer bounds
+    # disk use at buffer_max_shards * buffer_acts_per_shard activations; n sequences is
+    # the shuffled pool the producer walks once.
+    buffer_acts_per_shard: int = 1_000_000
+    buffer_max_shards: int = 64
+    pool_n_seqs: int = 5_000_000
     # Training source: null -> Swiss-Prot REST slice; "uniref50" -> shared local pull
     # (scripts/prefetch_data.py --with-uniref50); any other string -> that path.
     train_fasta: Optional[str] = None
@@ -130,16 +136,14 @@ class Config:
     def check_supported(self) -> None:
         """Fail loudly on config knobs that are declared but NOT yet implemented.
 
-        `store_mode: stream` and `precision: bf16` appear in the cluster config, but the
-        streaming producer-consumer and mixed precision are still W2 work. Silently
-        ignoring them would mean a 300M-activation run tries to pre-cache ~192 GB, and
-        a "bf16" run quietly executes in fp32 — so raise instead.
+        `precision: bf16` appears in the cluster config, but mixed precision is still W2
+        work; silently ignoring it would mean a "bf16" run quietly executes in fp32 — so
+        raise instead.
         """
-        if self.data.store_mode not in ("precache",):
+        if self.data.store_mode not in ("precache", "stream"):
             raise NotImplementedError(
-                f"data.store_mode={self.data.store_mode!r} is not implemented yet "
-                "(only 'precache'). Streaming is a W2 task — see "
-                "glp_plm/data/producer_consumer.py and PLAN §6.1."
+                f"data.store_mode={self.data.store_mode!r} is not implemented "
+                "(only 'precache' and 'stream')."
             )
         if self.precision not in ("fp32",):
             raise NotImplementedError(
