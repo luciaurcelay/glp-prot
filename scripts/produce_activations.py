@@ -46,6 +46,17 @@ def main():
         lambda: sl.read_fasta_slice(shared / "uniref50.fasta.gz", n_seqs=n_pool,
                                     exclude=exclude, seed=cfg.seed),
         seed=cfg.seed)
+    # Second, content-addressed exclusion pass. The accession filter above only drops
+    # clusters whose UniRef representative carries an eval accession; identical
+    # sequences registered under a different accession survive it (3 did, two in the
+    # probing TEST split — see sl.read_eval_sequence_hashes). Done here rather than at
+    # pool-build time so a pool file built before this existed is still protected, and
+    # before write_train_manifest so the manifest the probing leakage gate reads
+    # describes the filtered set.
+    seqs, n_dropped = sl.drop_eval_sequences(seqs, sl.read_eval_sequence_hashes(Path(args.exclude_from)))
+    print(f"[produce] dropped {n_dropped} pool sequences matching an eval sequence "
+          f"by content hash; {len(seqs):,} remain", flush=True)
+
     manifest = buffer_dir / "train_manifest.json"
     if not manifest.exists():
         sl.write_train_manifest(seqs, manifest)

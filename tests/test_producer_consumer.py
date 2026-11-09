@@ -5,6 +5,7 @@ import time
 import numpy as np
 import torch
 
+import glp_plm.data.swissprot_labels as sl
 from glp_plm.config import ModelConfig
 from glp_plm.data.producer_consumer import ShardStream, ShardWriter, wait_for_scaler
 from glp_plm.diffusion.scaler import Scaler
@@ -114,3 +115,25 @@ def test_fit_stream_stops_saves_and_resumes_to_completion(tmp_path):
     first = _train(tmp_path, total_steps=4)
     second = _train(tmp_path, total_steps=4)
     assert first["finished"] and second == {"finished": True, "step": 4}
+
+
+def test_eval_sequences_are_dropped_by_content_not_accession(tmp_path):
+    """The accession filter misses an eval protein whose UniRef representative is
+    registered under a different accession. Measured on the real 5M seed-0 pool: 3
+    got through, two of them in the probing TEST split. Guards the content filter.
+    """
+    tsv = tmp_path / "eval.tsv"
+    tsv.write_text("Entry\tSequence\nP00001\tMKVLAA\nP00002\tGGWWYY\n")
+    hashes = sl.read_eval_sequence_hashes(tsv)
+    assert len(hashes) == 2
+
+    # "mkvlaa" is the same protein under a different accession and in lower case:
+    # an accession-keyed filter keeps it, a content-keyed one must not.
+    pool = ["AAACCC", "mkvlaa", "DDDEEE", "GGWWYY"]
+    kept, dropped = sl.drop_eval_sequences(pool, hashes)
+    assert kept == ["AAACCC", "DDDEEE"] and dropped == 2
+
+    # Order must survive, or a producer resuming at a persisted cursor would read a
+    # different sequence than the one its already-written shards came from.
+    kept_only_tail, _ = sl.drop_eval_sequences(["AAACCC", "DDDEEE", "GGWWYY"], hashes)
+    assert kept_only_tail == ["AAACCC", "DDDEEE"]

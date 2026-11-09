@@ -57,6 +57,42 @@ def read_accessions(tsv: Path) -> set:
 # UniRef50 pull, and it also catches same-sequence/different-accession duplicates
 # that an accession-only check would miss.
 # --------------------------------------------------------------------------- #
+def read_eval_sequence_hashes(tsv: Path) -> set:
+    """Content hashes of every sequence in a UniProt TSV (the `Sequence` column).
+
+    This is the exclusion key that accessions miss. `read_accessions` feeds
+    `read_fasta_slice`, which drops a UniRef50 cluster only when its
+    REPRESENTATIVE header carries an eval accession — but UniProt registers
+    byte-identical sequences under several accessions (identical orthologs,
+    merged/demerged entries), so a cluster whose representative is some other
+    accession survives the accession filter while being the same protein.
+
+    Measured on the 5M seed-0 pool (2026-11-09): 3 such sequences got through,
+    two of them in the probing TEST split (P69736 shard_4, P63055 shard_6;
+    P0CH07 was in valid). Hence this second, content-addressed filter.
+    """
+    import csv
+    csv.field_size_limit(10 ** 7)
+    with open(tsv) as f:
+        r = csv.DictReader(f, delimiter="\t")
+        key = next(c for c in r.fieldnames if c.lower() == "sequence")
+        return {sequence_hash(row[key]) for row in r if row.get(key)}
+
+
+def drop_eval_sequences(seqs: List[str], eval_hashes: set) -> Tuple[List[str], int]:
+    """`seqs` minus any sequence whose content hash is in `eval_hashes`.
+
+    Applied to the loaded pool rather than inside `read_fasta_slice`, so it also
+    protects a pool file that was built before this filter existed — the pool is a
+    shared, expensive artifact and is never rebuilt just to re-filter it.
+
+    Order-preserving, so a producer resuming at a persisted cursor stays consistent
+    as long as nothing is removed from the prefix it already consumed.
+    """
+    kept = [s for s in seqs if sequence_hash(s) not in eval_hashes]
+    return kept, len(seqs) - len(kept)
+
+
 def sequence_hash(seq: str) -> str:
     """Content key for a protein sequence — case/whitespace-normalized SHA1."""
     return hashlib.sha1(seq.strip().upper().encode()).hexdigest()
