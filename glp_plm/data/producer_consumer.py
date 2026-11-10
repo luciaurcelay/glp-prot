@@ -96,18 +96,66 @@ def load_or_build_pool(pool_path: Path, build: Callable[[], List[str]], seed: in
         return [line.strip() for line in f if line.strip()]
 
 
+def partition_pool(n_seqs: int, prior: dict, target: int, rank: int, nproc: int):
+    """Split the REMAINING pool and the remaining act budget across `nproc` producers.
+
+    `prior` is the frozen global producer state at the cutover (`next_seq`, `total_acts`);
+    with one producer the whole pool and the whole budget come back unchanged. Returns
+    `(lo, stop_at, rank_target)`:
+      - `[lo, stop_at)` is this rank's contiguous slice of the pool past the cutover. The
+        pool is shuffled once at build time, so a contiguous slice is already a random
+        sample, and contiguous slices stay disjoint when the embed batch size changes
+        between jobs (a strided split would not).
+      - `rank_target` is an ABSOLUTE goal for this rank's own activation counter, which
+        starts at zero at the cutover. The last rank takes the pool remainder and rank 0
+        the activation remainder.
+    """
+    if not 0 <= rank < nproc:
+        raise ValueError(f"rank {rank} out of range for nproc {nproc}")
+    if nproc == 1:
+        return 0, n_seqs, target
+    base, done = prior.get("next_seq", 0), prior.get("total_acts", 0)
+    span = (n_seqs - base) // nproc
+    if span <= 0:
+        raise ValueError(f"pool has {n_seqs - base:,} sequences left past the cutover, "
+                         f"too few to split across {nproc} producers")
+    lo = base + rank * span
+    stop_at = n_seqs if rank == nproc - 1 else lo + span
+    share = (target - done) // nproc
+    return lo, stop_at, share + ((target - done) % nproc if rank == 0 else 0)
+
+
 # ------------------------------------------------------------------ #
 #  Producer side                                                      #
 # ------------------------------------------------------------------ #
 class ShardWriter:
+    """Writes shards into the buffer; `nproc > 1` splits the work across producers.
+
+    One producer saturates ~6.6k acts/s on an H100 while a 2-GPU DDP trainer consumes
+    8.2k, so a single-producer pipeline is producer-bound. With `nproc` producers each
+    rank owns a strided slice of the shard ids (rank r takes its own ids, stepping by
+    `nproc`) and keeps its own `producer_state_r<rank>.json`, so the ranks never race on
+    a cursor. Which POOL sequences a rank embeds is the caller's business
+    (`produce_activations.py` gives each rank a disjoint contiguous range).
+
+    `nproc == 1` is byte-for-byte the old behaviour, including the state file name, so
+    an in-flight run resumes unchanged.
+    """
+
     def __init__(self, buffer_dir, d: int, dtype: str = "float16",
                  acts_per_shard: int = 1_000_000, max_shards: int = 64,
-                 poll_seconds: float = 5.0):
+                 poll_seconds: float = 5.0, rank: int = 0, nproc: int = 1,
+                 start_seq: Optional[int] = None):
         self.dir = Path(buffer_dir)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.d, self.dtype = d, dtype
         self.acts_per_shard, self.max_shards = acts_per_shard, max_shards
         self.poll_seconds = poll_seconds
+        if not 0 <= rank < nproc:
+            raise ValueError(f"rank {rank} out of range for nproc {nproc}")
+        self.rank, self.nproc = rank, nproc
+        self.state_name = STATE_NAME if nproc == 1 else f"producer_state_r{rank}.json"
+        self.start_seq = start_seq
 
         meta = {"d": d, "dtype": dtype}
         meta_path = self.dir / "meta.json"
@@ -119,25 +167,77 @@ class ShardWriter:
             _write_json_atomic(meta_path, meta)
 
         # A .tmp is an uncommitted shard from a killed job; its sequences are re-embedded.
-        for p in _scan(self.dir, ("tmp",)).values():
-            shutil.rmtree(p)
+        # With several producers a rank must only clear ITS OWN .tmp — another rank's is
+        # a shard currently being written, and removing it would destroy live work.
+        for sid, p in _scan(self.dir, ("tmp",)).items():
+            if self.nproc == 1 or self._owns_tmp(p):
+                shutil.rmtree(p)
         self.state = self._recover_state()
+        # Publish the cursor at startup, not only on commit: the consumer reads these
+        # files to tell "this shard is still being produced" from "this shard is gone"
+        # (see ShardStream._producers_still_owe), and a rank that has not committed yet
+        # is exactly the case that distinction is for.
+        _write_json_atomic(self.dir / self.state_name, self.state)
         self._file = None
         self._n = 0
 
     def _recover_state(self) -> dict:
         state = {"next_shard": 0, "next_seq": 0, "total_acts": 0}
-        path = self.dir / STATE_NAME
+        path = self.dir / self.state_name
         if path.exists():
             state = json.loads(path.read_text())
+        elif self.nproc > 1:
+            # First job after a single -> multi producer cutover: this rank has no state
+            # of its own yet, so derive its start from the frozen global state. Rank r
+            # takes shard id base + r and then steps by nproc, and counts its own acts
+            # from zero (the pre-cutover total stays in the global file). Deterministic
+            # from on-disk state, so a crash before this rank's first commit recomputes
+            # exactly the same start.
+            #
+            # `next_seq` must be THIS RANK'S pool start, not the global cursor: the
+            # caller splits the remaining pool into disjoint per-rank ranges and only
+            # rank 0's begins at the global cursor. Taking the global cursor for every
+            # rank made every rank re-embed rank 0's range, silently duplicating rows
+            # in the buffer instead of dividing the work.
+            g = self.dir / STATE_NAME
+            base = (json.loads(g.read_text()) if g.exists()
+                    else {"next_shard": 0, "next_seq": 0, "total_acts": 0})
+            if self.start_seq is None and self.rank != 0:
+                raise ValueError(
+                    f"rank {self.rank} has no state in {self.dir} and no start_seq; "
+                    "pass the rank's own pool start or it would re-embed rank 0's range")
+            state = {"next_shard": base["next_shard"] + self.rank,
+                     "next_seq": base["next_seq"] if self.start_seq is None
+                                 else self.start_seq,
+                     "total_acts": 0}
         # A kill between a shard's rename and the state write leaves the state one
         # commit behind; the newest shard's own record is authoritative in that case.
-        committed = _scan(self.dir)
-        if committed:
-            newest = json.loads((committed[max(committed)] / "meta.json").read_text())
+        # Only THIS rank's shards can speak for this rank's cursor, hence the filter.
+        mine = {}
+        for sid, p in _scan(self.dir).items():
+            try:
+                m = json.loads((p / "meta.json").read_text())
+            except OSError:
+                continue
+            if m.get("rank", 0) == self.rank:
+                mine[sid] = m
+        if mine:
+            newest = mine[max(mine)]
             if newest["next_shard"] > state["next_shard"]:
                 state = {k: newest[k] for k in state}
         return state
+
+    def _owns_tmp(self, p: Path) -> bool:
+        """True if this rank wrote the uncommitted shard at `p`.
+
+        A .tmp has no meta.json yet (meta is written at commit), so `add()` drops an
+        `owner` file naming the rank as soon as it opens one. A .tmp with no owner file
+        predates this and can only have come from a single-producer run.
+        """
+        try:
+            return int((p / "owner").read_text().strip()) == self.rank
+        except (OSError, ValueError):
+            return self.rank == 0
 
     @property
     def next_seq(self) -> int:
@@ -159,6 +259,10 @@ class ShardWriter:
             self._wait_for_room()
             self._tmp = self.dir / f"{_shard_stem(self.state['next_shard'])}.tmp"
             self._tmp.mkdir()
+            # Owner marker first: a crash between mkdir and this would leave a .tmp that
+            # _owns_tmp attributes to rank 0, which is the safe direction (rank 0 clears
+            # it) as long as it is written before any data.
+            (self._tmp / "owner").write_text(str(self.rank))
             self._file = open(self._tmp / "acts.dat", "wb")
             self._n = 0
         acts.astype(self.dtype, copy=False).tofile(self._file)
@@ -170,18 +274,22 @@ class ShardWriter:
         self._file.close()
         self._file = None
         shard_id = self.state["next_shard"]
-        new_state = {"next_shard": shard_id + 1, "next_seq": next_seq,
+        new_state = {"next_shard": shard_id + self.nproc, "next_seq": next_seq,
                      "total_acts": self.state["total_acts"] + self._n}
-        _write_json_atomic(self._tmp / "meta.json", {"n": self._n, **new_state})
+        _write_json_atomic(self._tmp / "meta.json",
+                           {"n": self._n, "rank": self.rank, **new_state})
         # Stats must exist before the first shard is visible: the trainer waits on them.
+        # Rank 0 alone writes them, so several producers can't race to fit the scaler on
+        # different shards (the value would be near-identical either way, but the loser's
+        # os.replace could land after a reader has opened the winner's).
         stats = self.dir / STATS_NAME
-        if not stats.exists():
+        if self.rank == 0 and not stats.exists():
             arr = np.fromfile(self._tmp / "acts.dat", dtype=self.dtype).reshape(-1, self.d)
             tmp_stats = self.dir / (STATS_NAME + ".tmp")
             Scaler.fit(torch.from_numpy(arr.astype(np.float32))).save(tmp_stats)
             os.replace(tmp_stats, stats)
         os.rename(self._tmp, self.dir / f"{_shard_stem(shard_id)}.ready")
-        _write_json_atomic(self.dir / STATE_NAME, new_state)
+        _write_json_atomic(self.dir / self.state_name, new_state)
         self.state = new_state
 
 
@@ -223,12 +331,37 @@ class ShardStream:
             if sid < shard_id:
                 shutil.rmtree(path, ignore_errors=True)
 
+    def _producers_still_owe(self, shard_id: int) -> bool:
+        """True if some producer's cursor has not yet reached `shard_id`.
+
+        With several producers the shard ids interleave, so one rank can be several
+        commits ahead of another and the buffer legitimately holds 208 and 210 while 207
+        is still being written. "Lowest committed id exceeds the one I want" therefore
+        stops meaning "that shard is gone" — the producers' own cursors do.
+
+        Only the LIVE cursors count. After a single -> multi cutover the global
+        `producer_state.json` is deliberately frozen at the cutover shard, so globbing
+        `producer_state*.json` picked it up and pinned `min(nexts)` there forever, which
+        makes this return True for every later shard and turns a genuine buffer/checkpoint
+        mismatch into a silent wait until the wall-clock kill instead of a clear error.
+        """
+        live = sorted(self.dir.glob("producer_state_r*.json")) or [self.dir / STATE_NAME]
+        nexts = []
+        for p in live:
+            if not p.exists():
+                continue
+            try:
+                nexts.append(json.loads(p.read_text())["next_shard"])
+            except (OSError, KeyError, json.JSONDecodeError):
+                return True  # mid-write state file: assume it is still coming, retry
+        return bool(nexts) and shard_id >= min(nexts)
+
     def _wait_for_shard(self, shard_id: int) -> Optional[Path]:
         while True:
             committed = _scan(self.dir)
             if shard_id in committed:
                 return committed[shard_id]
-            if committed and min(committed) > shard_id:
+            if committed and min(committed) > shard_id and not self._producers_still_owe(shard_id):
                 raise RuntimeError(
                     f"shard {shard_id} is gone but {min(committed)} exists: the buffer in "
                     f"{self.dir} does not match this checkpoint (restarted training "

@@ -45,11 +45,18 @@ if [[ -f "$GLP_RUNS_ROOT/$(basename "$OUT_DIR")/checkpoints/glp_final.pt" ]]; th
 fi
 
 IFS=, read -ra GPUS <<< "$CUDA_VISIBLE_DEVICES"
-# GPU 0 = producer; the next N_TRAIN GPUs = data-parallel trainer (global batch unchanged,
-# so the checkpoint resumes under any N_TRAIN that divides train.batch_size).
+# First N_PROD GPUs = producers; the next N_TRAIN = data-parallel trainer (global batch
+# unchanged, so the checkpoint resumes under any N_TRAIN that divides train.batch_size).
+#
+# How to split 4 GPUs, from the 650M bench (runs/bench_stream): one producer does ~6.6k
+# acts/s while the trainer does 5.3k / 8.2k / 13.1k on 1 / 2 / 4 GPUs. So 1P+3T is
+# producer-bound at 7.2k and 2P+2T is trainer-bound at 8.2k — 2P+2T is the optimum on
+# one node, and more trainer ranks buy nothing without more producers.
 N_TRAIN="${GLP_TRAIN_GPUS:-2}"
-(( ${#GPUS[@]} >= N_TRAIN + 1 )) || { echo "[stream] need $((N_TRAIN + 1)) GPUs, got $CUDA_VISIBLE_DEVICES" >&2; exit 1; }
-TRAIN_GPUS="$(IFS=,; echo "${GPUS[*]:1:$N_TRAIN}")"
+N_PROD="${GLP_PRODUCER_GPUS:-2}"
+EMBED_BS="${GLP_EMBED_BATCH_SIZE:-32}"
+(( ${#GPUS[@]} >= N_TRAIN + N_PROD )) || { echo "[stream] need $((N_TRAIN + N_PROD)) GPUs, got $CUDA_VISIBLE_DEVICES" >&2; exit 1; }
+TRAIN_GPUS="$(IFS=,; echo "${GPUS[*]:$N_PROD:$N_TRAIN}")"
 
 # Stop the trainer early enough to write a large checkpoint before the wall-clock kill.
 REMAINING="$(squeue -h -j "$SLURM_JOB_ID" -o %L)"
@@ -64,11 +71,16 @@ print(int(days) * 86400 + parts[0] * 3600 + parts[1] * 60 + parts[2])
 PY
 )"
 STOP_AFTER=$(( WALL_SEC - 420 ))
-echo "[stream] gpus=${GPUS[*]} producer=${GPUS[0]} trainers=$TRAIN_GPUS wall=${WALL_SEC}s stop_after=${STOP_AFTER}s"
+PROD_GPUS="$(IFS=,; echo "${GPUS[*]:0:$N_PROD}")"
+echo "[stream] gpus=${GPUS[*]} producers=$PROD_GPUS trainers=$TRAIN_GPUS embed_bs=$EMBED_BS wall=${WALL_SEC}s stop_after=${STOP_AFTER}s"
 
-CUDA_VISIBLE_DEVICES="${GPUS[0]}" python scripts/produce_activations.py \
-  --config "$CONFIG" --exclude-from "$EVAL_TSV" &
-PROD=$!
+PRODS=()
+for (( r = 0; r < N_PROD; r++ )); do
+  CUDA_VISIBLE_DEVICES="${GPUS[$r]}" python scripts/produce_activations.py \
+    --config "$CONFIG" --exclude-from "$EVAL_TSV" --embed-batch-size "$EMBED_BS" \
+    --producer-rank "$r" --producers "$N_PROD" &
+  PRODS+=($!)
+done
 if (( N_TRAIN > 1 )); then
   CUDA_VISIBLE_DEVICES="$TRAIN_GPUS" python -m torch.distributed.run --standalone \
     --nproc_per_node "$N_TRAIN" scripts/train_glp.py \
@@ -86,30 +98,38 @@ TRAIN=$!
 # the leftover producer is killed explicitly below instead.
 
 # A dead producer would leave the trainer idling on an empty buffer until the deadline.
+# Exit 0 is normal (that rank reached its share of the target); only a nonzero code is
+# fatal, and then the whole job stops rather than limping on at half throughput.
 TRC=""
 while :; do
   if ! kill -0 "$TRAIN" 2>/dev/null; then
     wait "$TRAIN"; TRC=$?
     break
   fi
-  if [[ -n "$PROD" ]] && ! kill -0 "$PROD" 2>/dev/null; then
-    wait "$PROD"; PRC=$?
-    PROD=""
-    echo "[stream] producer exited $PRC"
+  for idx in "${!PRODS[@]}"; do
+    p="${PRODS[$idx]}"
+    [[ -n "$p" ]] || continue
+    kill -0 "$p" 2>/dev/null && continue
+    wait "$p"; PRC=$?
+    PRODS[$idx]=""
+    echo "[stream] producer rank $idx exited $PRC"
     if (( PRC != 0 )); then
-      echo "[stream] producer failed; stopping trainer" >&2
+      echo "[stream] producer rank $idx failed; stopping trainer" >&2
       kill "$TRAIN" 2>/dev/null
       wait "$TRAIN" 2>/dev/null
       exit "$PRC"
     fi
-  fi
+  done
   sleep 15
 done
-if [[ -n "$PROD" ]]; then
-  kill "$PROD" 2>/dev/null
-  wait "$PROD" 2>/dev/null
-  PROD=""
-fi
+for idx in "${!PRODS[@]}"; do
+  p="${PRODS[$idx]}"
+  [[ -n "$p" ]] || continue
+  kill "$p" 2>/dev/null
+  wait "$p" 2>/dev/null
+  PRODS[$idx]=""
+done
+PROD=""
 echo "[stream] trainer exited $TRC"
 # Durable record of what this script MEANT to exit with: if Slurm still reports a
 # different code, the cause is outside the script rather than in its own control flow.
