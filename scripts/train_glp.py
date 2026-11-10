@@ -7,6 +7,7 @@ GLPDenoiser via flow matching, saves ckpt + scaler under cfg.output_dir/checkpoi
 `--activations <.pt>` is also accepted as a raw-tensor fallback.
 """
 import argparse
+import os
 import time
 from pathlib import Path
 
@@ -23,8 +24,26 @@ from glp_plm.train.trainer import fit, fit_stream
 from glp_plm.utils import get_device, resolve_config_data_dir, resolve_storage_dir, set_seed
 
 
-def train_stream(args, cfg, out, ckpt_dir, device):
-    """Consumer half of the producer-consumer pipeline (see produce_activations.py)."""
+def _init_distributed():
+    """(rank, world_size, device) under torchrun, else (0, 1, None)."""
+    world = int(os.environ.get("WORLD_SIZE", "1"))
+    if world == 1:
+        return 0, 1, None
+    import datetime
+    local = int(os.environ["LOCAL_RANK"])
+    backend = "nccl" if torch.cuda.is_available() else "gloo"
+    if backend == "nccl":
+        torch.cuda.set_device(local)
+    # Long timeout: rank 0 writes a multi-GB checkpoint while the others wait at a barrier.
+    torch.distributed.init_process_group(backend, timeout=datetime.timedelta(minutes=30))
+    dev = f"cuda:{local}" if backend == "nccl" else "cpu"
+    return torch.distributed.get_rank(), world, dev
+
+
+def train_stream(args, cfg, out, ckpt_dir, device, rank=0, world=1):
+    """Consumer half of the producer-consumer pipeline (see produce_activations.py).
+
+    Under torchrun it trains data-parallel (see fit_stream); rank 0 owns every write."""
     buffer_dir = resolve_storage_dir(out, "act_buffer", "GLP_DATA_ROOT", symlink=False)
     deadline = time.time() + args.stop_after_seconds if args.stop_after_seconds else None
     ckpt_every = 2000
@@ -37,25 +56,33 @@ def train_stream(args, cfg, out, ckpt_dir, device):
     if scaler is None:
         print("[train_glp] deadline reached before the producer published statistics")
         return
-    scaler.save(ckpt_dir / "rep_statistics.pt")
+    if rank == 0:
+        scaler.save(ckpt_dir / "rep_statistics.pt")
 
     total_steps = cfg.data.n_train_activations // cfg.train.batch_size * cfg.train.num_epochs
-    print(f"[train_glp] streaming {cfg.data.n_train_activations:,} activations "
-          f"from {buffer_dir} ({total_steps:,} steps) on {device}")
-    run_logger = RunLogger(out)
-    run_logger.log_config(cfg)
+    if rank == 0:
+        print(f"[train_glp] streaming {cfg.data.n_train_activations:,} activations "
+              f"from {buffer_dir} ({total_steps:,} steps) on {device}, world_size={world} "
+              f"(per-rank batch {cfg.train.batch_size // world})")
+    run_logger = None
+    if rank == 0:
+        run_logger = RunLogger(out)
+        run_logger.log_config(cfg)
     model = GLPDenoiser(cfg.model)
     result = fit_stream(
         model,
         lambda shard, offset: ShardStream(buffer_dir, cfg.train.batch_size, seed=cfg.seed,
                                           start_shard=shard, start_offset=offset,
-                                          deadline=deadline),
+                                          deadline=deadline, rank=rank, world_size=world),
         total_steps, lr=cfg.train.lr, warmup_ratio=cfg.train.warmup_ratio,
         lr_initial_factor=cfg.train.lr_initial_factor,
         lr_final_factor=cfg.train.lr_final_factor, grad_clip=cfg.train.grad_clip,
         scaler=scaler, device=device, log_every_n_steps=cfg.train.log_every_n_steps,
         seed=cfg.seed, run_logger=run_logger, ckpt_path=ckpt_dir / "glp_ckpt.pt",
-        ckpt_every=ckpt_every, resume=not args.restart, deadline=deadline)
+        ckpt_every=ckpt_every, resume=not args.restart, deadline=deadline,
+        logger=print if rank == 0 else (lambda *a, **k: None))
+    if rank != 0:
+        return
     if not result["finished"]:
         print(f"[train_glp] stopped at step {result['step']:,}/{total_steps:,}; resubmit to continue")
         return
@@ -80,7 +107,8 @@ def main():
     cfg = load_config(args.config)
     cfg.check_supported()
     set_seed(cfg.seed)
-    device = get_device(cfg.device)
+    rank, world, ddp_device = _init_distributed()
+    device = ddp_device or get_device(cfg.device)
     out = Path(cfg.output_dir); out.mkdir(parents=True, exist_ok=True)
     # Redirected to $GLP_RUNS_ROOT on cluster, NOT symlinked back under runs/ (kept
     # off the local tree on purpose — only metrics/figures live there; see
@@ -88,8 +116,14 @@ def main():
     ckpt_dir = resolve_storage_dir(out, "checkpoints", "GLP_RUNS_ROOT", symlink=False)
 
     if cfg.data.store_mode == "stream":
-        train_stream(args, cfg, out, ckpt_dir, device)
+        try:
+            train_stream(args, cfg, out, ckpt_dir, device, rank, world)
+        finally:
+            if world > 1:
+                torch.distributed.destroy_process_group()
         return
+    if world > 1:
+        raise SystemExit("torchrun/DDP is only implemented for data.store_mode: stream")
 
     # Keep activations LAZY (fp16, memmap-backed) and standardize per batch — a 25M
     # store is 16 GB and this machine has 16 GB RAM, so nothing here may materialize

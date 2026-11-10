@@ -193,21 +193,32 @@ class ShardStream:
 
     Iteration ends only when `deadline` (time.time() value) passes while waiting for
     a shard; the trainer decides how many steps it wants.
+
+    Data-parallel training (`world_size > 1`): every rank walks the SAME global batch
+    sequence (same per-shard permutation, same cursor) and yields only its contiguous
+    1/world_size slice of each global batch. The cursor therefore means exactly what it
+    means single-process, so a checkpoint resumes under any world size that divides
+    `batch_size`. Only rank 0 renames or deletes shards; the other ranks only read.
     """
 
     def __init__(self, buffer_dir, batch_size: int, seed: int = 0, start_shard: int = 0,
                  start_offset: int = 0, deadline: Optional[float] = None,
-                 poll_seconds: float = 1.0):
+                 poll_seconds: float = 1.0, rank: int = 0, world_size: int = 1):
         self.dir = Path(buffer_dir)
         meta = json.loads((self.dir / "meta.json").read_text())
         self.d, self.dtype = meta["d"], meta["dtype"]
+        if batch_size % world_size:
+            raise ValueError(f"batch_size {batch_size} is not divisible by world_size {world_size}")
         self.batch_size, self.seed = batch_size, seed
+        self.rank, self.world_size = rank, world_size
         self.start_shard, self.start_offset = start_shard, start_offset
         self.deadline, self.poll_seconds = deadline, poll_seconds
         self.release_before(start_shard)   # a kill can land between checkpoint and delete
 
     def release_before(self, shard_id: int) -> None:
-        """Delete shards a saved checkpoint no longer needs."""
+        """Delete shards a saved checkpoint no longer needs (rank 0 only)."""
+        if self.rank != 0:
+            return
         for sid, path in _scan(self.dir).items():
             if sid < shard_id:
                 shutil.rmtree(path, ignore_errors=True)
@@ -226,25 +237,44 @@ class ShardStream:
                 return None
             time.sleep(self.poll_seconds)
 
-    def __iter__(self) -> Iterator[Tuple[torch.Tensor, Tuple[int, int]]]:
-        shard_id, offset = self.start_shard, self.start_offset
+    def _load_shard(self, shard_id: int):
+        """(path, array) for a committed shard, or (None, None) on deadline.
+
+        Rank 0 marks a .ready shard .active before reading. The other ranks never rename,
+        and retry if rank 0 renamed the directory between their scan and their read.
+        """
         while True:
             path = self._wait_for_shard(shard_id)
             if path is None:
-                return
-            if path.suffix == ".ready":
+                return None, None
+            if self.rank == 0 and path.suffix == ".ready":
                 active = path.with_suffix(".active")
                 os.rename(path, active)
                 path = active
-            arr = np.fromfile(path / "acts.dat", dtype=self.dtype).reshape(-1, self.d)
+            try:
+                arr = np.fromfile(path / "acts.dat", dtype=self.dtype).reshape(-1, self.d)
+            except FileNotFoundError:
+                if self.rank == 0:
+                    raise
+                continue
+            return path, arr
+
+    def __iter__(self) -> Iterator[Tuple[torch.Tensor, Tuple[int, int]]]:
+        shard_id, offset = self.start_shard, self.start_offset
+        while True:
+            path, arr = self._load_shard(shard_id)
+            if arr is None:
+                return
             perm = np.random.default_rng([self.seed, shard_id]).permutation(len(arr))
             bs = self.batch_size
+            per = bs // self.world_size
+            lo, hi = self.rank * per, (self.rank + 1) * per
             # The sub-batch tail of each shard is dropped (< batch_size of ~1M).
             while offset + bs <= len(arr):
-                idx = perm[offset:offset + bs]
+                idx = perm[offset:offset + bs][lo:hi]
                 offset += bs
                 yield torch.from_numpy(arr[idx].astype(np.float32)), (shard_id, offset)
-            if path.suffix == ".active":
+            if self.rank == 0 and path.suffix == ".active":
                 os.rename(path, path.with_suffix(".done"))
             del arr
             shard_id, offset = shard_id + 1, 0

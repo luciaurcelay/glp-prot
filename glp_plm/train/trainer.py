@@ -77,9 +77,19 @@ def fit_stream(
     batches. Reaching `deadline` saves and returns with `finished=False`: resubmitting
     continues. Unlike `fit`, an unreadable checkpoint is fatal, because the buffer has
     already moved on and a fresh start could not see the deleted shards.
+
+    Data parallel: if torch.distributed is initialized, the model is wrapped in DDP and
+    `open_stream` must yield this rank's 1/world_size slice of each global batch
+    (ShardStream(rank=, world_size=)). The checkpoint is the same file as single-process
+    (unwrapped state_dict, global cursor), written by rank 0 only, so a run can switch
+    world size at any resume. Pass `run_logger`/`logger` on rank 0 only.
     """
+    dist = torch.distributed.is_available() and torch.distributed.is_initialized()
+    world = torch.distributed.get_world_size() if dist else 1
+    rank = torch.distributed.get_rank() if dist else 0
     model = model.to(device).train()
-    logger(f"[trainer] true parameter count: {sum(p.numel() for p in model.parameters()):,}")
+    logger(f"[trainer] true parameter count: {sum(p.numel() for p in model.parameters()):,}"
+           + (f"  (DDP, world_size={world})" if dist else ""))
     if run_logger is not None:
         run_logger.reset_series("train")
     opt = torch.optim.AdamW(model.parameters(), lr=lr)
@@ -98,23 +108,44 @@ def fit_stream(
             for r in state.get("history", []):
                 run_logger.log_step("train", r)
     # Per-resume seed: reusing `seed` would redraw the same noise after every restart.
-    torch.manual_seed(seed + step)
+    # Ranks draw different noise (rank 0 keeps the single-process seed).
+    torch.manual_seed(seed + step + rank * 1_000_000_007)
+    dev = torch.device(device)
+    net = (torch.nn.parallel.DistributedDataParallel(
+               model, device_ids=[dev.index] if dev.type == "cuda" else None)
+           if dist else model)
 
     stream = open_stream(*cursor)
 
     def save():
-        _save_checkpoint_atomic(
-            {"model": model.state_dict(), "optimizer": opt.state_dict(), "step": step,
-             "total_steps": total_steps, "cursor": cursor,
-             "history": (run_logger.load_series("train") if run_logger else [])},
-            ckpt_path)
-        stream.release_before(cursor[0])
+        if rank == 0:
+            _save_checkpoint_atomic(
+                {"model": model.state_dict(), "optimizer": opt.state_dict(), "step": step,
+                 "total_steps": total_steps, "cursor": cursor,
+                 "history": (run_logger.load_series("train") if run_logger else [])},
+                ckpt_path)
+            stream.release_before(cursor[0])
+        if dist:
+            torch.distributed.barrier()
 
-    for batch, next_cursor in stream:
-        if step >= total_steps or (deadline is not None and time.time() >= deadline):
+    def all_stop(stop: bool) -> bool:
+        # Every rank must leave the loop at the same step, or the others hang in the
+        # next all-reduce; a rank that hit the deadline or ran out of stream decides for all.
+        if not dist:
+            return stop
+        flag = torch.tensor([1.0 if stop else 0.0], device=dev)
+        torch.distributed.all_reduce(flag, op=torch.distributed.ReduceOp.MAX)
+        return bool(flag.item())
+
+    it = iter(stream)
+    while True:
+        stop = step >= total_steps or (deadline is not None and time.time() >= deadline)
+        item = None if stop else next(it, None)
+        if all_stop(stop or item is None):
             break
+        batch, next_cursor = item
         z0 = scaler.standardize(batch.float()).to(device)
-        loss, _ = flow_matching.flow_matching_loss(model, z0)
+        loss, _ = flow_matching.flow_matching_loss(net, z0)
         opt.zero_grad(set_to_none=True)
         loss.backward()
         if grad_clip:
@@ -126,15 +157,19 @@ def fit_stream(
         opt.step()
         cursor = next_cursor
         if step % log_every_n_steps == 0:
-            logger(f"[trainer] step {step}/{total_steps} loss {loss.item():.4f} "
+            # Logged loss is the GLOBAL-batch mean, comparable to a single-process run.
+            l = loss.detach()
+            if dist:
+                torch.distributed.all_reduce(l)
+                l = l / world
+            l = l.item()
+            logger(f"[trainer] step {step}/{total_steps} loss {l:.4f} "
                    f"lr {lr * mult:.2e} shard {cursor[0]}")
             if run_logger is not None:
-                run_logger.log_step("train", {"step": step, "loss": loss.item(), "lr": lr * mult})
+                run_logger.log_step("train", {"step": step, "loss": l, "lr": lr * mult})
         step += 1
         if step % ckpt_every == 0:
             save()
-        if step >= total_steps:         # don't block waiting for a batch we won't use
-            break
     if step < total_steps:
         save()
     return {"finished": step >= total_steps, "step": step}

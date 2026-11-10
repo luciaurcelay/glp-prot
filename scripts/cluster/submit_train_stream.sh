@@ -3,7 +3,7 @@
 #SBATCH --account=bsc70
 #SBATCH --qos=acc_debug
 #SBATCH --partition=acc
-#SBATCH --gres=gpu:2
+#SBATCH --gres=gpu:4
 #SBATCH --cpus-per-task=80
 #SBATCH --time=02:00:00
 #SBATCH --output=%x-%j.out
@@ -45,7 +45,11 @@ if [[ -f "$GLP_RUNS_ROOT/$(basename "$OUT_DIR")/checkpoints/glp_final.pt" ]]; th
 fi
 
 IFS=, read -ra GPUS <<< "$CUDA_VISIBLE_DEVICES"
-(( ${#GPUS[@]} >= 2 )) || { echo "[stream] need 2 GPUs, got $CUDA_VISIBLE_DEVICES" >&2; exit 1; }
+# GPU 0 = producer; the next N_TRAIN GPUs = data-parallel trainer (global batch unchanged,
+# so the checkpoint resumes under any N_TRAIN that divides train.batch_size).
+N_TRAIN="${GLP_TRAIN_GPUS:-2}"
+(( ${#GPUS[@]} >= N_TRAIN + 1 )) || { echo "[stream] need $((N_TRAIN + 1)) GPUs, got $CUDA_VISIBLE_DEVICES" >&2; exit 1; }
+TRAIN_GPUS="$(IFS=,; echo "${GPUS[*]:1:$N_TRAIN}")"
 
 # Stop the trainer early enough to write a large checkpoint before the wall-clock kill.
 REMAINING="$(squeue -h -j "$SLURM_JOB_ID" -o %L)"
@@ -60,13 +64,19 @@ print(int(days) * 86400 + parts[0] * 3600 + parts[1] * 60 + parts[2])
 PY
 )"
 STOP_AFTER=$(( WALL_SEC - 420 ))
-echo "[stream] gpus=${GPUS[*]} wall=${WALL_SEC}s stop_after=${STOP_AFTER}s"
+echo "[stream] gpus=${GPUS[*]} producer=${GPUS[0]} trainers=$TRAIN_GPUS wall=${WALL_SEC}s stop_after=${STOP_AFTER}s"
 
 CUDA_VISIBLE_DEVICES="${GPUS[0]}" python scripts/produce_activations.py \
   --config "$CONFIG" --exclude-from "$EVAL_TSV" &
 PROD=$!
-CUDA_VISIBLE_DEVICES="${GPUS[1]}" python scripts/train_glp.py \
-  --config "$CONFIG" --stop-after-seconds "$STOP_AFTER" &
+if (( N_TRAIN > 1 )); then
+  CUDA_VISIBLE_DEVICES="$TRAIN_GPUS" python -m torch.distributed.run --standalone \
+    --nproc_per_node "$N_TRAIN" scripts/train_glp.py \
+    --config "$CONFIG" --stop-after-seconds "$STOP_AFTER" &
+else
+  CUDA_VISIBLE_DEVICES="${GPUS[1]}" python scripts/train_glp.py \
+    --config "$CONFIG" --stop-after-seconds "$STOP_AFTER" &
+fi
 TRAIN=$!
 
 # No EXIT trap here on purpose. record_launch already owns it (it relocates Slurm's
