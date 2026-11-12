@@ -1,0 +1,71 @@
+# Steering clone for the ESM-2-650M GLP trained on 1B activations
+# (runs/esm650m_1b_stream_d24, loss 0.7491, 24 blocks, 1.28B params).
+#
+# Why a separate file from esm650m_1b_stream_d24.yaml rather than reusing it: the training
+# config's output_dir is the TRAINING run dir, and run_steering.py writes its cells under
+# `<output_dir>/steering_diffmean_<prop>_<exp-name>/` while record_launch appends to that
+# run's launch ledger. Pointing steering at the training run would mix the two families'
+# ledgers and bury the steering cells under the drain logs of a 42-hour streamed run.
+# Everything the steerer actually reads is identical to esm650m_100m_4096_d24_steer.yaml
+# (same host, same layer 18, same d=1280 / 24 blocks), so the two 650M steering families
+# differ ONLY in which checkpoint --ckpt/--scaler name.
+#
+# run_steering.py reads cfg.data.model_name, cfg.data.layer, cfg.model.* and
+# cfg.data.eval_dir, and NOTHING about the activation store (verified: it never touches
+# data.store_dir or data.store_mode). The store fields below are therefore inert here and
+# kept only so the file still loads as a full config; store_mode stays `precache` as in
+# the 100M steer clone rather than the training run's `stream`, to make it obvious that
+# no streaming producer is involved in a steering job.
+#
+# The checkpoint is OURS (bsc070332), unlike the 100M one, so no ACL workaround is needed
+# -- but --ckpt/--scaler must still be passed explicitly, because the default would look
+# under THIS output_dir's checkpoints/, which holds nothing.
+
+device: cuda
+precision: fp32
+seed: 0
+output_dir: runs/esm650m_1b_stream_d24_steer
+
+model:
+  activation_dim: 1280      # ESM-2-650M d; -> d_model 2560, d_mlp 5120
+  d_model: null
+  d_mlp: null
+  n_blocks: 24
+
+data:
+  model_name: facebook/esm2_t33_650M_UR50D
+  layer: 18
+  n_train_activations: 1000000000
+  store_mode: precache
+  activation_dtype: float16
+  train_fasta: uniref50
+  store_dir: esm650m_100m_l18/train_store
+  eval_uniprot_tsv: null
+  n_shards: 8
+  valid_shard_range: [0, 3]
+  test_shard_range: [4, 7]
+  min_aa_per_concept: 1500
+  min_domains_per_concept: 25
+
+diffusion:
+  num_train_timesteps: 1000
+
+sampler:
+  num_steps: 20
+  fd_num_steps: 1000
+  t_start: 1.0
+
+train:
+  lr: 5.0e-5
+  batch_size: 4096
+  num_epochs: 1
+  warmup_ratio: 0.01
+  lr_initial_factor: 0.01
+  lr_final_factor: 0.1
+  grad_clip: 1.0
+  log_every_n_steps: 50
+
+probing:
+  u_grid: [0.1, 0.5, 0.9]
+  topk: 512
+  seed: 42

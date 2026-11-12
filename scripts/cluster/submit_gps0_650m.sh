@@ -44,6 +44,15 @@
 #   sbatch scripts/cluster/submit_gps0_650m.sh
 #   SMOKE=1 sbatch scripts/cluster/submit_gps0_650m.sh      # 2 starts, R4, alphas 0,5
 #
+# The same 2x2 against the 1B-activation 650M checkpoint (loss 0.7491 vs the 100M run's
+# 0.8713). Everything the steerer reads is identical -- same host, layer 18, d=1280,
+# 24 blocks, the SAME gravy contrast and therefore the same 40 held-out starts -- so the
+# two families are paired per init and differ only in the GLP's training budget:
+#   GLP_STEER_CONFIG=configs/esm650m_1b_stream_d24_steer.yaml \
+#   GLP_OUT_DIR=runs/esm650m_1b_stream_d24_steer \
+#   GLP_TRAINED_RUN=/gpfs/projects/bsc70/bsc070332/glp-prot-runs/esm650m_1b_stream_d24 \
+#   GLP_NAME_TAG=_650m1b sbatch scripts/cluster/submit_gps0_650m.sh
+#
 # Cost: the 2026-10-29 smoke (16 rows, R=4) took 85 s wall including model load, so a
 # cell's 240 rows x 8 rounds is ~30x its generation -> ~25 min/cell, ~55 min for both
 # inside the 2h cap.
@@ -56,7 +65,7 @@
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:-.}"
 
-CONFIG="configs/esm650m_100m_4096_d24_steer.yaml"
+CONFIG="${GLP_STEER_CONFIG:-configs/esm650m_100m_4096_d24_steer.yaml}"
 RUNS_ROOT_DEFAULT=/gpfs/projects/bsc70/bsc070332/glp-prot-runs
 DATA_ROOT_DEFAULT=/gpfs/scratch/bsc70/bsc070332/glp-prot-data
 
@@ -69,13 +78,18 @@ export GLP_TRAINED_RUN="${GLP_TRAINED_RUN:-$RUNS_ROOT_DEFAULT/esm650m_100m_4096_
 export GLP_EVAL_DIR_STEER="${GLP_EVAL_DIR_STEER:-$DATA_ROOT_DEFAULT/esm650m_pilot_l18/swissprot/processed}"
 export GLP_CONTRAST="${GLP_CONTRAST:-$RUNS_ROOT_DEFAULT/esm650m_100m_4096_d24_steer/steering_diffmean_hydro_650m_hydro_up_n40/gravy_contrast.json}"
 export GLP_PROPERTY=gravy
-export GLP_NAME_TAG=_650m
+# MUST differ per checkpoint: RunLogger keys metrics/figures on the cell leaf alone, so
+# re-running this 2x2 against another 650M checkpoint under the SAME tag would overwrite
+# the §56 cells' metrics in place while its own CSV looked fine. `_650m` = the 100M-act
+# checkpoint (§56); `_650m1b` = the 1B-act one.
+export GLP_NAME_TAG="${GLP_NAME_TAG:-_650m}"
 export GLP_CELLS="${GLP_CELLS:-8:4}"
 export GLP_ALPHAS="${GLP_ALPHAS:-0,1,5}"
 export GLP_NSEQ="${GLP_NSEQ:-20}"
 
 CELL_TAG="$([ "${SMOKE:-0}" = "1" ] && echo smoke || echo "r${GLP_CELLS%%:*}_t${GLP_CELLS##*:}_n${GLP_NSEQ}")"
-OUT_DIR=runs/esm650m_100m_4096_d24_steer
+# Only used for the fold/read paths printed at the end; must track CONFIG's output_dir.
+OUT_DIR="${GLP_OUT_DIR:-runs/esm650m_100m_4096_d24_steer}"
 DIRS=()
 
 date
