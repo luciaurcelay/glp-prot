@@ -1,0 +1,62 @@
+# Depth-scan cell: ESM-2-8M GLP, 100M UniRef50 activations, 42 blocks.
+#
+# Extends the 3/6/12/24 grid that configs/esm8m_h100.yaml drives (same store, same
+# optimiser, only model.n_blocks and output_dir differ), so this cell is comparable to
+# runs/uniref50_100m_4096_b{3,6,12,24} without re-extraction.
+#
+# Sizing: the b24 cell trained + evaluated in ~50 min on one H100 (jobs 44513605/44513606),
+# so 42 blocks is ~1.75x that, ~90 min — inside acc_debug's 2h wall, but not by much. If it
+# times out, train_glp.py auto-resumes from its checkpoint on resubmission; the attempts
+# are ONE run (scripts/cluster/README.md).
+#
+# Launch:
+#   sbatch scripts/cluster/submit_train_eval_generation.sh configs/esm8m_100m_4096_b42.yaml 50000
+
+device: cuda
+precision: fp32
+seed: 0
+output_dir: runs/uniref50_100m_4096_b42
+
+model:
+  activation_dim: 320
+  d_model: null         # -> 640
+  d_mlp: null           # -> 1280
+  n_blocks: 42
+
+data:
+  model_name: facebook/esm2_t6_8M_UR50D
+  layer: 4
+  n_train_activations: 100000000
+  store_mode: precache
+  activation_dtype: float16
+  train_fasta: uniref50
+  store_dir: uniref50_100m_4096/train_store   # reuse extracted store (no re-extract)
+  eval_uniprot_tsv: null
+  n_shards: 8
+  valid_shard_range: [0, 3]
+  test_shard_range: [4, 7]
+  min_aa_per_concept: 1500
+  min_domains_per_concept: 25
+
+diffusion:
+  num_train_timesteps: 1000
+
+sampler:
+  num_steps: 20
+  fd_num_steps: 1000
+  t_start: 1.0
+
+train:
+  lr: 5.0e-5
+  batch_size: 4096
+  num_epochs: 1
+  warmup_ratio: 0.01
+  lr_initial_factor: 0.01
+  lr_final_factor: 0.1
+  grad_clip: 1.0
+  log_every_n_steps: 50
+
+probing:
+  u_grid: [0.1, 0.5, 0.9]
+  topk: 512
+  seed: 42

@@ -1,0 +1,71 @@
+# FD-eval variant of esm8m_1b_stream_d24.yaml, graded against the 100M run's store.
+# Use with submit_eval_generation.sh only — it trains nothing.
+#
+# Why: the 8M 100M-vs-1B comparison in docs/figures/fd_budget_8m_650m.png is a ratio of
+# each point to its OWN pool's floor, and at 8M that normalisation is not trustworthy.
+# Measured 2026-11-12: the two 8M pools have the same variance (trace(cov) 223.64 vs
+# 223.08, 0.25% apart) but the 1B pool's floor is 29% higher (0.9563 vs 1.2340). At 650M
+# the same two numbers agree (+0.6% floor, +0.7% trace), so only the 8M row is affected.
+# Grading this model against uniref50_100m_4096/train_store puts both 8M points on ONE
+# reference, where the comparison needs no floor normalisation at all.
+#
+# output_dir is a SEPARATE run dir so the 500M-graded numbers in runs/esm8m_1b_stream_d24
+# and the own-pool ones in runs/esm8m_1b_stream_d24_fdown both survive.
+#
+# Launch (weights live in the training run's dir, which this output_dir is not):
+#   sbatch scripts/cluster/submit_eval_generation.sh \
+#     configs/esm8m_1b_stream_d24_fdref100m.yaml 50000 \
+#     --ckpt   $GLP_RUNS_ROOT/esm8m_1b_stream_d24/checkpoints/glp_final.pt \
+#     --scaler $GLP_RUNS_ROOT/esm8m_1b_stream_d24/checkpoints/rep_statistics.pt
+
+device: cuda
+precision: fp32
+seed: 0
+output_dir: runs/esm8m_1b_stream_d24_fd100m
+
+model:
+  activation_dim: 320
+  d_model: null
+  d_mlp: null
+  n_blocks: 24
+
+data:
+  model_name: facebook/esm2_t6_8M_UR50D
+  layer: 4
+  n_train_activations: 1000000000
+  store_mode: stream
+  activation_dtype: float16
+  train_fasta: uniref50
+  buffer_acts_per_shard: 1000000
+  buffer_max_shards: 64
+  pool_n_seqs: 5000000
+  store_dir: uniref50_100m_4096/train_store   # FD reference = the 100M run's own store
+  eval_uniprot_tsv: null
+  n_shards: 8
+  valid_shard_range: [0, 3]
+  test_shard_range: [4, 7]
+  min_aa_per_concept: 1500
+  min_domains_per_concept: 25
+
+diffusion:
+  num_train_timesteps: 1000
+
+sampler:
+  num_steps: 20
+  fd_num_steps: 1000
+  t_start: 1.0
+
+train:
+  lr: 5.0e-5
+  batch_size: 4096
+  num_epochs: 1
+  warmup_ratio: 0.01
+  lr_initial_factor: 0.01
+  lr_final_factor: 0.1
+  grad_clip: 1.0
+  log_every_n_steps: 50
+
+probing:
+  u_grid: [0.1, 0.5, 0.9]
+  topk: 512
+  seed: 42
