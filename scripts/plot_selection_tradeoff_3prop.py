@@ -58,6 +58,21 @@ ARMS = [
     ("relatedness", False, "relatedness + naive", style.ORANGE_LIGHT, "o"),
     ("off_manifold", True, "GPS (ours)", style.PURPLE_LIGHT, "s"),
 ]
+#: Every arm `--arms` can name, keyed `rule:naive|corr`. The default three above are the
+#: literature comparison this figure was built for. `random:corr` is here because on a
+#: host where `relatedness` was never generated it is the arm that isolates the SELECTION
+#: half -- GPS minus it is selection with the correction held fixed, which is the contrast
+#: plot_hre_matched_efficacy.py regresses. It is NOT in the default set: adding a fourth
+#: curve to the committed figure would change what that figure claims.
+ARM_REGISTRY = {
+    "random:naive": ("random", False, "random + naive", style.MUTED, "D"),
+    "relatedness:naive": ("relatedness", False, "relatedness + naive",
+                          style.ORANGE_LIGHT, "o"),
+    "off_manifold:corr": ("off_manifold", True, "GPS (ours)", style.PURPLE_LIGHT, "s"),
+    "random:corr": ("random", True, "random + corrected", style.ORANGE_DARK, "v"),
+    "off_manifold:naive": ("off_manifold", False, "off-manifold + naive",
+                           style.PURPLE_DARK, "^"),
+}
 
 
 def arm_points(data, rule: str, arm: bool, inits: list) -> list:
@@ -116,8 +131,43 @@ def main() -> None:
     ap.add_argument("--alphas", default="1,5")
     ap.add_argument("--n-boot", type=int, default=400)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--steer-root", default=None,
+                    help="the host's steering tree (default: the 8M/500M one)")
+    ap.add_argument("--name-tag", default="", help="run-dir suffix, e.g. _650m")
+    ap.add_argument("--cells", default=None, help="RxT subset, e.g. 4x8,8x4,16x2")
+    ap.add_argument("--properties", default=None,
+                    help="comma-separated subset of gravy,charge,instability -- for a "
+                         "host where only some were generated. A missing property would "
+                         "otherwise draw an empty panel with full axes.")
+    ap.add_argument("--arms", default=None,
+                    help="comma-separated ARM_REGISTRY keys (rule:naive|corr). Default "
+                         "is the committed three-arm literature comparison.")
     ap.add_argument("--out", default="docs/figures/selection_tradeoff_3prop.png")
     args = ap.parse_args()
+
+    from pathlib import Path as _P
+    if args.steer_root:
+        hre.STEER_ROOT = _P(args.steer_root)
+    hre.NAME_TAG = args.name_tag
+    if args.cells:
+        cs = [tuple(int(v) for v in c.strip().lower().split("x"))
+              for c in args.cells.split(",")]
+        if any(len(c) != 2 for c in cs):
+            raise SystemExit(f"--cells wants RxT pairs, got: {args.cells}")
+        hre.CELLS[:] = cs
+    if args.properties:
+        want = [w.strip() for w in args.properties.split(",")]
+        known = {p for p, _ in PROPERTIES}
+        if set(want) - known:
+            raise SystemExit(f"unknown propert(ies): {sorted(set(want) - known)}")
+        PROPERTIES[:] = [(p, l) for p, l in PROPERTIES if p in want]
+    if args.arms:
+        keys = [k.strip() for k in args.arms.split(",")]
+        unknown = [k for k in keys if k not in ARM_REGISTRY]
+        if unknown:
+            raise SystemExit(f"unknown arm(s): {unknown}; "
+                             f"known: {sorted(ARM_REGISTRY)}")
+        ARMS[:] = [ARM_REGISTRY[k] for k in keys]
 
     style.apply_style()
     mlab = {"plddt": "pLDDT", "ptm": "pTM"}[args.metric]
@@ -126,7 +176,13 @@ def main() -> None:
     # No hand-placed fig.legend / fig.text anywhere below: style.save_fig calls
     # fig.tight_layout(), which discards subplots_adjust and leaves figure-level artists
     # sitting on top of the axes. Everything that must not collide lives INSIDE an axes.
-    fig, axes = plt.subplots(1, len(PROPERTIES), figsize=(12.8, 4.4))
+    # 12.8 is kept exactly for the committed three-panel figure rather than recomputed
+    # from a per-panel width, so that call still renders byte-for-byte.
+    width = 12.8 if len(PROPERTIES) == 3 else 4.3 * len(PROPERTIES) + 0.1
+    fig, axes = plt.subplots(1, len(PROPERTIES), figsize=(width, 4.4))
+    # squeeze=False would change the committed 3-panel call's indexing; atleast_1d keeps
+    # `axes[0]` meaning the first panel for one panel and for three.
+    axes = np.atleast_1d(axes)
 
     for ax, (prop, label) in zip(axes, PROPERTIES):
         hre.PROP = prop
@@ -194,7 +250,13 @@ def main() -> None:
                  "points = cells of Huang et al.'s R x T grid; line = best " + mlab +
                  " reachable at or above a given property change;\n"
                  "open circle = furthest property change any cell of that arm reaches.  "
-                 "GPS = off-manifold selection + GLP correction;  relatedness = Huang et al.\n"
+                 "GPS = off-manifold selection + GLP correction"
+                 # The gloss names only the arms actually drawn. With --arms it is not
+                 # the committed three, and a legend entry for a curve that is not on
+                 # the panel is exactly the stale-claim-in-a-PNG failure the project
+                 # has already hit once.
+                 + (";  relatedness = Huang et al." if any(
+                     r == "relatedness" for r, _, _, _, _ in ARMS) else "") + "\n"
                  "faint band = each frontier's own 95% CI (marginal, not the comparison)",
                  fontsize=11.5, color=style.INK)
     out = style.save_fig(fig, args.out)

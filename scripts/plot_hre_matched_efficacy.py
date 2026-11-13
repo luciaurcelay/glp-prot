@@ -56,6 +56,10 @@ from glp_plm.eval.steering_properties import is_degenerate_row
 
 STEER_ROOT = Path("runs/uniref50_500m_4096_d24_steering")
 CELLS = [(4, 2), (4, 4), (4, 8), (8, 2), (8, 4), (8, 8), (16, 2), (16, 4), (16, 8)]
+#: Run-dir suffix for hosts whose cells are name-tagged so RunLogger cannot key two
+#: hosts' metrics onto the same leaf. Empty for the 8M grid these defaults describe;
+#: set by --name-tag, exactly as in plot_huang_regime.py.
+NAME_TAG = ""
 #: `random` must stay first: it is the regression's reference level, so every
 #: coefficient is a rule-minus-random margin. The rest are ordered along the lambda
 #: axis of `--mask-selection composite` (lambda=0 IS relatedness, lambda->inf IS
@@ -98,7 +102,8 @@ def hre_dir(rule: str, k: int, t: int) -> Path:
     suffix = f"_lam{lam}" if lam else ""
     leaf, _ = PROPS[PROP]
     return (STEER_ROOT /
-            f"steering_diffmean_{leaf}_hre_{base}_{PROP}_r{k}_t{t}_n20{suffix}")
+            f"steering_diffmean_{leaf}_hre_{base}_{PROP}_r{k}_t{t}_n20{suffix}"
+            f"{NAME_TAG}")
 
 
 def load_cell(run_dir: Path, metric: str) -> List[dict]:
@@ -317,8 +322,26 @@ def main() -> None:
                     help="which steered property's cells to read (default gravy). "
                          "The run-dir prefix and the delta column both follow from it.")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--steer-root", default=None,
+                    help="the host's steering tree (default: the 8M/500M one). With "
+                         "--name-tag and --cells, draws the same plane for another host.")
+    ap.add_argument("--name-tag", default="", help="run-dir suffix, e.g. _650m")
+    ap.add_argument("--cells", default=None,
+                    help="comma-separated RxT subset, e.g. 4x8,8x4,16x2, for a host "
+                         "where only part of the grid was generated")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
+
+    global STEER_ROOT, NAME_TAG
+    if args.steer_root:
+        STEER_ROOT = Path(args.steer_root)
+    NAME_TAG = args.name_tag
+    if args.cells:
+        cs = [tuple(int(v) for v in c.strip().lower().split("x"))
+              for c in args.cells.split(",")]
+        if any(len(c) != 2 for c in cs):
+            raise SystemExit(f"--cells wants RxT pairs, got: {args.cells}")
+        CELLS[:] = cs
     global PROP, DELTA_COL
     PROP = args.property
     DELTA_COL = f"delta_{PROPS[PROP][1]}"
