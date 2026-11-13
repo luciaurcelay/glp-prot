@@ -82,6 +82,10 @@ from analyze_rounds_mask_grid import AUTO_CELLS, load_cell, truthy
 STEER_ROOT = Path("runs/uniref50_500m_4096_d24_steering")
 CELLS = [(4, 2), (4, 4), (4, 8), (8, 2), (8, 4), (8, 8), (16, 2), (16, 4), (16, 8)]
 PUBLISHED = (8, 4)          # Huang et al. SS4.2.1, thermostability
+#: Run-dir suffix, for hosts whose cells are name-tagged to keep RunLogger from keying
+#: two hosts' metrics onto the same leaf (CLAUDE.md "steering runs need a unique
+#: --exp-name"). Empty for the 8M grid these defaults describe; `--name-tag` sets it.
+NAME_TAG = ""
 
 #: Fixed hue per RULE, never per rank, so adding the composite cannot repaint the others.
 #: Checked for separation rather than eyeballed: every pair clears the normal-vision floor
@@ -152,7 +156,7 @@ def cell_stats(run_dir: Path, arm: bool) -> Optional[Dict[str, float]]:
 
 
 def hre_dir(rule: str, k: int, t: int) -> Path:
-    return STEER_ROOT / f"steering_diffmean_hydro_hre_{rule}_gravy_r{k}_t{t}_n20"
+    return STEER_ROOT / f"steering_diffmean_hydro_hre_{rule}_gravy_r{k}_t{t}_n20{NAME_TAG}"
 
 
 def natural_plddt() -> Optional[float]:
@@ -405,8 +409,34 @@ def main() -> None:
                     help="put both arms on ONE axis with dash carrying the arm (the "
                          "pre-2026-10-22 figure). The default splits them into shared-"
                          "axis panels with the other arm ghosted.")
+    ap.add_argument("--steer-root", default=None,
+                    help="the host's steering tree (default: the 8M/500M one these "
+                         "defaults describe). Set it, with --name-tag and --cells, to "
+                         "draw the same plane for another host -- the figure's axes and "
+                         "estimators are host-independent, only the run-dir names are not.")
+    ap.add_argument("--name-tag", default="",
+                    help="run-dir suffix, e.g. _650m (see NAME_TAG)")
+    ap.add_argument("--cells", default=None,
+                    help="comma-separated RxT subset, e.g. 4x8,8x4,16x2. For a host "
+                         "where only part of the grid was generated: a cell left in but "
+                         "absent is merely reported missing, while one left in and "
+                         "HALF-FOLDED would silently enter as a point.")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
+
+    global STEER_ROOT, NAME_TAG
+    if args.steer_root:
+        STEER_ROOT = Path(args.steer_root)
+    NAME_TAG = args.name_tag
+    if args.cells:
+        try:
+            want_cells = [tuple(int(v) for v in c.strip().lower().split("x"))
+                          for c in args.cells.split(",")]
+        except ValueError:
+            raise SystemExit(f"--cells wants RxT pairs, got: {args.cells}")
+        if any(len(c) != 2 for c in want_cells):
+            raise SystemExit(f"--cells wants RxT pairs, got: {args.cells}")
+        CELLS[:] = want_cells
 
     if args.rules:
         want = {r.strip() for r in args.rules.split(",")}
