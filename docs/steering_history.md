@@ -5029,3 +5029,45 @@ behaviour Algorithm 1 implies and a direct check that the selector is doing some
 650M. Efficacy is also uniformly smaller at 650M than at 8M in every cell — the default
 arm gains +0.016 against +0.068 — which is unexplained and not something this cell was
 built to answer.
+
+---
+
+## §57 The cell that decides whether GPS-0 is a method: matched efficacy at 650M (2026-11-16, NOT RUN)
+
+Written while planning the ICML extension (`docs/icml_extension_plan.md`), before any of
+it runs, so the question is on record with its preregistered readings.
+
+**The problem.** §38.4 reports GPS-0's positive at **matched efficacy** (+6.7 pLDDT at r10,
+53.4 → 62.9 pLDDT at r30). §56 reports its failure at 650M from **one cell at matched α**.
+Those are different comparisons, and the difference is not cosmetic: E edits is a smaller
+perturbation, so a fixed-α comparison systematically favours whichever arm perturbs less.
+§56 already says this about itself — "one cell at matched alpha, so it refutes the
+transfer, not §38.4's matched-efficacy reading" — and the matched-efficacy cell at 650M has
+still never been run.
+
+**Why it decides the paper, not just a number.** A method that loses foldability on the
+larger host cannot be presented as a method; a reviewer with ESM-2-650M would run it and
+lose 3.69 pLDDT. So the framing of the whole editing half hangs on this cell:
+
+- **survives** → GPS-0 is the method (two levers from one prior), with the α-matched cell
+  as a stated caveat;
+- **does not** → the method is the **correction alone**, which does transfer at 650M
+  (+0.095/+0.163 efficacy, §56), and the density selection is reported as a host-dependent
+  finding with the fifteen-selector map (§42–§49, §55) behind it;
+- either way, nothing is quotable as "GPS-0 transfers" or "GPS-0 does not transfer" until
+  it exists. Both sentences are currently unestablished.
+
+**A hypothesis for the non-transfer that is cheap and is not host size.** The two hosts are
+hooked at different *relative* depths — layer 4 of 6 (0.67) at 8M against layer 18 of 33
+(0.55) at 650M — because the layers were chosen for having a released InterPLM SAE
+(paper §3.1), not for comparable depth. If density-based site selection depends on relative
+depth rather than parameter count, the failure is a result instead of an excuse. Testable
+against the depth material already on disk before spending a steering campaign on it.
+
+**Also recorded here because it is a paper-vs-repo contradiction, not a new measurement.**
+The workshop paper §4.3 states that after re-embedding "the corrected arm is no more
+on-manifold than the naive one". §19.3 measures the opposite: −0.042 diffusion loss,
+p=6.0e-35, significant at all seven α, attenuated to ~5% of the activation-space gap. The
+paper asserts a negative its own data refutes, and the sentence has to become the
+attenuated positive. The §19.3 ban on *absolute* diffusion loss as a quality metric is
+unaffected.
