@@ -134,3 +134,83 @@ def test_ties_raise_the_floor_of_the_residue_score():
     acts = [0.0, 0.0, 1.0, 1.0, 0.0]
     assert score_residue_prediction([1, 2], acts,
                                     window_start=1) == pytest.approx(1.0 / 6.0)
+
+
+# ---------------------------------------------------------------------------------
+#  the local chat client: templating and the mock path, with no weights and no GPU
+# ---------------------------------------------------------------------------------
+class _StubTok:
+    """A tokenizer whose chat template rejects a system turn, like Gemma's does."""
+
+    pad_token_id = 0
+    eos_token = "</s>"
+
+    def apply_chat_template(self, msgs, tokenize=False, add_generation_prompt=True):
+        if any(m["role"] == "system" for m in msgs):
+            raise ValueError("System role not supported")
+        return "|".join(f"{m['role']}:{m['content']}" for m in msgs)
+
+
+def test_render_folds_system_into_the_first_user_turn():
+    from scripts.llm_local import LocalChat
+
+    chat = LocalChat(mock=lambda m: "")
+    chat._tok = _StubTok()
+    out = chat.render([{"role": "system", "content": "SYS"},
+                       {"role": "user", "content": "USR"}])
+    assert out == "user:SYS\n\nUSR"
+    # and a template that accepts system is left alone
+    class _OK(_StubTok):
+        def apply_chat_template(self, msgs, tokenize=False, add_generation_prompt=True):
+            return "|".join(f"{m['role']}:{m['content']}" for m in msgs)
+
+    chat._tok = _OK()
+    assert chat.render([{"role": "system", "content": "SYS"},
+                        {"role": "user", "content": "USR"}]) == "system:SYS|user:USR"
+
+
+def test_mock_chat_needs_no_model():
+    from scripts.llm_local import LocalChat
+
+    chat = LocalChat(mock=lambda msgs: f"saw {len(msgs)} messages").load()
+    assert chat.chat([[{"role": "user", "content": "x"}]]) == ["saw 1 messages"]
+
+
+def test_mentions_concept_is_a_floor_not_a_score():
+    from scripts.autointerp_explain import _mentions_concept
+
+    assert _mentions_concept("Activates on disordered regions.", "Region_Disordered")
+    # a paraphrase is missed on purpose -- documented as a hint, never averaged
+    assert not _mentions_concept("Fires on linker histone globular domains.",
+                                 "Domain_H15")
+    assert _mentions_concept("anything", None) is None
+
+
+def test_explain_end_to_end_with_a_mock_model(tmp_path, monkeypatch):
+    """run_explain writes a parseable jsonl and resumes without re-describing."""
+    import types
+
+    import scripts.autointerp_explain as ax
+    from scripts.llm_local import LocalChat
+
+    answer = ("<neuron_description>Fires on X.</neuron_description>"
+              "<locus>RESIDUE</locus><confidence>5</confidence>")
+    fake = types.SimpleNamespace(
+        LocalChat=lambda **kw: LocalChat(mock=lambda msgs: answer, **{
+            k: v for k, v in kw.items() if k in ("model_path", "max_new_tokens")}),
+        resolve_model=lambda p: "MOCK")
+    monkeypatch.setitem(__import__("sys").modules, "llm_local", fake)
+
+    unit = {"unit_index": 5, "u": 0.9, "group": "random", "block": 0,
+            "neuron_in_block": 5, "proteins": [_protein()]}
+    bundle = tmp_path / "b.json"
+    bundle.write_text(json.dumps({"meta": {}, "units": [unit]}))
+    out = tmp_path / "o"
+    args = types.SimpleNamespace(cmd="explain", bundle=str(bundle), out=str(out),
+                                 model=None, batch_size=2, max_new_tokens=32,
+                                 temperature=0.0, seed=0, restart=False)
+    ax.run_explain(args)
+    recs = [json.loads(l) for l in (out / "explanations.jsonl").read_text().splitlines()]
+    assert len(recs) == 1 and recs[0]["parsed_ok"] and recs[0]["locus"] == "RESIDUE"
+    ax.run_explain(args)          # resume: nothing new
+    assert len((out / "explanations.jsonl").read_text().strip().splitlines()) == 1

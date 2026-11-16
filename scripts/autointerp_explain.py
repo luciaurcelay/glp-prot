@@ -328,6 +328,32 @@ def main() -> None:
                           help="also print a simulator prompt for the first protein")
     p_prompt.add_argument("--description", default="EXAMPLE DESCRIPTION",
                           help="description to put in the simulator prompt")
+
+    for name, helptext in (("positive-control",
+                            "describe the units whose concept localization is already "
+                            "near-perfect, and print the known concept beside the "
+                            "description -- run this BEFORE anything else"),
+                           ("explain", "describe every unit in the bundle")):
+        q = sub.add_parser(name, help=helptext)
+        q.add_argument("--bundle", required=True)
+        q.add_argument("--model", default=None,
+                       help="key in llm_local.MODELS or a path (default: $GLP_LLM_PATH "
+                            "or gemma3-27b-it, already on scratch)")
+        q.add_argument("--out", required=True)
+        q.add_argument("--batch-size", type=int, default=4)
+        q.add_argument("--max-new-tokens", type=int, default=256)
+        q.add_argument("--temperature", type=float, default=0.0)
+        q.add_argument("--seed", type=int, default=0)
+        q.add_argument("--restart", action="store_true",
+                       help="ignore an existing explanations.jsonl instead of resuming")
+        if name == "positive-control":
+            q.add_argument("--localization", required=True,
+                           help="localization.csv from Stage A, for own_* AUCs")
+            q.add_argument("--n", type=int, default=20)
+            q.add_argument("--rank-by", default="own_random_proteins_auc",
+                           help="column to take the top --n winners on; the default is "
+                                "the unbiased per-protein aggregation, not the "
+                                "activation-selected one")
     args = ap.parse_args()
 
     if args.cmd == "prompt":
@@ -351,6 +377,131 @@ def main() -> None:
             for m in simulator_prompt(args.description, unit["proteins"][0],
                                       args.simulator):
                 print(f"----- {m['role']} -----\n{m['content']}\n")
+    elif args.cmd in ("explain", "positive-control"):
+        run_explain(args)
+
+
+def _select_units(bundle: dict, args) -> list[dict]:
+    """Which units to describe. For the positive control: the best-localized winners.
+
+    Ranked on Stage A's UNBIASED per-protein aggregation by default, not the
+    activation-selected one, so the control is not stacked by the same selection twice.
+    """
+    units = bundle["units"]
+    if args.cmd != "positive-control":
+        return units
+    import pandas as pd
+
+    loc = pd.read_csv(args.localization)
+    if args.rank_by not in loc.columns:
+        sys.exit(f"{args.rank_by} not in {args.localization}; columns: "
+                 f"{sorted(c for c in loc.columns if c.startswith('own_'))}")
+    w = (loc[(loc.group == "winner")].dropna(subset=[args.rank_by])
+         .sort_values(args.rank_by, ascending=False))
+    if not len(w):
+        sys.exit("no winner rows with that column -- was Stage A run with winners?")
+    by_unit = {u["unit_index"]: u for u in units}
+    picked, seen = [], set()
+    for r in w.itertuples():
+        ui = int(r.unit_index)
+        if ui in seen or ui not in by_unit:
+            continue
+        seen.add(ui)
+        u = dict(by_unit[ui])
+        u["_control"] = {"probed_concept": getattr(r, "probed_concept", None),
+                         args.rank_by: float(getattr(r, args.rank_by)),
+                         "own_global_auc": (float(r.own_global_auc)
+                                            if hasattr(r, "own_global_auc") else None),
+                         "probe_test_auc": (float(r.probe_test_auc)
+                                            if hasattr(r, "probe_test_auc") else None)}
+        picked.append(u)
+        if len(picked) >= args.n:
+            break
+    return picked
+
+
+def _mentions_concept(description: str, concept: str | None) -> bool | None:
+    """Weak HINT, never a metric: do the concept's own words appear in the description?
+
+    A concept column is named like `Domain_DHHC` or `Region_Disordered`, so this catches
+    the easy agreements and misses every paraphrase ("linker histone" for `Domain_H15`).
+    It exists so a 20-row control table can be skimmed, and it is recorded as `hint_*` so
+    nobody later averages it into a score.
+    """
+    if not concept:
+        return None
+    # Drop the column-TYPE prefix: `Domain_H15` must not match on the word "domain",
+    # which almost every description contains. Only the specific part counts.
+    GENERIC = {"domain", "region", "motif", "site", "active", "binding", "zinc",
+               "finger", "modified", "residue", "compositional", "bias", "strand",
+               "beta", "helix", "turn", "peptide", "transit", "signal", "amino", "acid"}
+    words = [w.lower() for w in re.split(r"[_\s\[\]]+", concept) if len(w) > 3]
+    words = [w for w in words if w not in GENERIC]
+    d = description.lower()
+    return any(w in d for w in words) if words else None
+
+
+def run_explain(args) -> None:
+    from llm_local import LocalChat, resolve_model
+
+    bundle = json.loads(Path(args.bundle).read_text())
+    units = _select_units(bundle, args)
+    out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
+    jsonl = out / "explanations.jsonl"
+    done: set[int] = set()
+    if jsonl.exists() and not args.restart:
+        done = {json.loads(l)["unit_index"]
+                for l in jsonl.read_text().splitlines() if l.strip()}
+        print(f"[explain] resuming, {len(done)} units already described")
+    elif args.restart and jsonl.exists():
+        jsonl.unlink()
+    todo = [u for u in units if u["unit_index"] not in done]
+    print(f"[explain] model={resolve_model(args.model)}  units={len(todo)}  "
+          f"temperature={args.temperature}", flush=True)
+    if not todo:
+        return
+
+    chat = LocalChat(model_path=args.model or "",
+                     max_new_tokens=args.max_new_tokens).load()
+    for i in range(0, len(todo), args.batch_size):
+        chunk = todo[i:i + args.batch_size]
+        raws = chat.chat([explainer_prompt(u) for u in chunk],
+                         temperature=args.temperature, seed=args.seed)
+        with open(jsonl, "a") as f:
+            for u, raw in zip(chunk, raws):
+                parsed = parse_explanation(raw)
+                rec = {"unit_index": u["unit_index"], "u": u["u"],
+                       "group": u["group"], "block": u["block"],
+                       "neuron_in_block": u["neuron_in_block"],
+                       "model": chat.model_path, "temperature": args.temperature,
+                       "seed": args.seed, "parsed_ok": parsed is not None,
+                       **(parsed or {}), "raw": raw}
+                if "_control" in u:
+                    rec["control"] = u["_control"]
+                    rec["hint_mentions_concept"] = _mentions_concept(
+                        (parsed or {}).get("description", ""),
+                        u["_control"].get("probed_concept"))
+                f.write(json.dumps(rec) + "\n")
+        print(f"[explain] {min(i + args.batch_size, len(todo))}/{len(todo)}", flush=True)
+
+    recs = [json.loads(l) for l in jsonl.read_text().splitlines() if l.strip()]
+    ok = sum(r["parsed_ok"] for r in recs)
+    print(f"[explain] {ok}/{len(recs)} answers met the output contract")
+    if args.cmd == "positive-control":
+        print("\n=== POSITIVE CONTROL: known concept vs the model's description ===")
+        for r in recs:
+            c = r.get("control") or {}
+            print(f"\nunit {r['unit_index']} | concept {c.get('probed_concept')} | "
+                  f"own AUC {c.get(args.rank_by)} | probe test AUC "
+                  f"{c.get('probe_test_auc')}")
+            print(f"  -> {r.get('description')!r} [locus={r.get('locus')}, "
+                  f"confidence={r.get('confidence')}, "
+                  f"hint_mentions_concept={r.get('hint_mentions_concept')}]")
+        hints = [r.get("hint_mentions_concept") for r in recs
+                 if r.get("hint_mentions_concept") is not None]
+        if hints:
+            print(f"\nhint: {sum(hints)}/{len(hints)} descriptions reuse a word from "
+                  f"the concept name -- a floor, not a score (paraphrases miss)")
 
 
 if __name__ == "__main__":
