@@ -1,0 +1,482 @@
+#!/usr/bin/env python
+"""Does a meta-neuron LOCALIZE a Swiss-Prot concept? Measured, no LLM.
+
+This is the measurement half of the autointerp port; `autointerp_max_examples.py` is the
+illustration half (Luo et al. Table 5). Nothing here calls a model to describe anything:
+the numbers come from the per-residue annotations we already have, and an LLM would only
+write labels afterwards, for units that pass.
+
+WHAT IT ANSWERS, in three tiers that must not be conflated:
+
+  1. CONFIRMATION (winners). 1-D probing says "the best of N meta-neurons separates
+     concept C with test AUC 0.94", pooled over the corpus. It does not say the unit fires
+     *on the residues of C*: a unit that fires over a whole protein which merely CONTAINS a
+     DHHC domain scores the same. For each probed concept we take the unit that won it (by
+     val AUC -- the probing join) and ask whether it ranks that concept's annotated
+     residues above the rest. The concept is given, so nothing is selected here.
+  2. COVERAGE (a seeded random sample of the bank, as in Luo et al.'s 1000 judged
+     neurons). No concept is assigned, so the best-scoring concept is searched for. Note
+     the vocabulary is the split's KEPT concepts (224 here), of which only ~110 were ever
+     probed -- so this tier already asks "are there meta-neurons aligned with concepts we
+     never probed?", which is not confirmation. `--all-columns` widens it to every parsed
+     column (364), including the ones dropped for rarity.
+  3. DISCOVERY of anything outside the vocabulary is NOT measurable this way, by
+     construction: a unit encoding something no column annotates scores as noise. That
+     tier needs the LLM, and it is not in this script.
+
+THE MEASURE. Rank residues by the unit's activation and ask whether a concept's annotated
+residues sit at the top:
+
+  AUC = P(annotated residue ranks above a non-annotated one); 0.5 = chance.
+  AP  = average precision, which penalizes the same miss harder when positives are rare
+        (a 2-residue active site in a 400-residue protein makes AUC look optimistic).
+
+Both read the WHOLE ranking, so there is no top-k and no activation threshold to pick, and
+both are invariant to monotone per-protein rescaling -- Luo et al.'s "divide by the
+protein's max" is already absorbed. Their 0.4 (table) and 0.7 (prompt) cuts are
+presentation and live in `autointerp_max_examples.py`.
+
+THREE AGGREGATIONS, because "the ranking" can mean three different things:
+
+  global          every residue of every protein in the corpus, pooled. NOTHING is
+                  selected. For a winner this is directly comparable to its probing AUC
+                  (same quantity, one timestep, one draw), so it doubles as a cross-check.
+  random_proteins mean within-protein AUC over up to `--n-random-proteins` proteins drawn
+                  at random from those CONTAINING the concept. Unbiased localization: it
+                  does not look at the activation to choose the proteins.
+  top_proteins    mean within-protein AUC over the `--top-proteins` proteins the unit
+                  activates most (Luo et al. pool 20, display 3). This one IS selected on
+                  activation; it answers "inside the proteins it likes", nothing more.
+
+The best concept is searched on `global` only, so the per-protein numbers are never used
+to pick what they then report.
+
+THE NULL, the one statistical trap. For a winner the concept is given and AUC's null is
+exactly 0.5. For a random unit the statistic is a MAX over hundreds of concepts, which is
+inflated by construction -- an arbitrary unit always "finds" something. So the best-concept
+search is repeated on `--n-perm` permutations of the ranking (which preserves concept
+prevalence and corpus composition and destroys only the alignment) and reported as a z
+against that null. NEVER compare a best-concept AUC to 0.5.
+
+TIMESTEP. A meta-neuron includes the time factor, so the same index at another `u` is a
+different function. Winners are read at the `u` that won them AND at `--u-random` (0.9,
+Luo et al.'s global choice), because random units have no "own" u and a winners-vs-random
+gap read at different `u` would confound unit with timestep. Compare at the matched pass;
+quote own-u separately.
+
+DRAWS. Activations are stochastic. Luo et al. use one seeded draw, which is the default.
+
+Usage (needs a GPU):
+    python scripts/autointerp_localization.py \
+      --config configs/esm650m_100m_4096_d24.yaml \
+      --eval-dir $GLP_DATA_ROOT/esm650m_pilot_l18/swissprot/processed \
+      --probing  $GLP_RUNS_ROOT/esm650m_100m_4096_d24/metrics/probing_partial_frozen110.jsonl \
+      --n-random 1000 --out docs/autointerp/650m_localization
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+import numpy as np
+import torch
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import _bootstrap  # noqa: F401,E402
+
+import pandas as pd  # noqa: E402
+from sklearn.metrics import average_precision_score  # noqa: E402
+
+from glp_plm.config import load_config  # noqa: E402
+from glp_plm.data import swissprot_labels as sl  # noqa: E402
+from glp_plm.diffusion.scaler import Scaler  # noqa: E402
+from glp_plm.eval.meta_neurons import meta_neuron_bank  # noqa: E402
+from glp_plm.model.glp import GLPDenoiser  # noqa: E402
+
+from autointerp_max_examples import best_glp_units  # noqa: E402
+
+
+# ---------------------------------------------------------------------------------
+#  ranking metrics
+# ---------------------------------------------------------------------------------
+def rank_metrics(v: np.ndarray, labels: np.ndarray,
+                 want_ap: bool = True) -> tuple[np.ndarray, np.ndarray]:
+    """Per-concept (AUC, AP) of the residue ranking induced by `v` against `labels`.
+
+    v: (L,) activations of one unit. labels: (L, C) 0/1 per-residue annotations. Returns
+    two (C,) arrays, NaN where the concept is absent or covers every residue (AUC needs
+    both classes). Vectorized over concepts: AUC from the rank-sum identity (one matvec),
+    AP from a cumulative sum over the descending order.
+
+    TIES ARE MID-RANKED, and that is not cosmetic. Activations are stored fp16, so exact
+    ties are common; breaking them by index (what `argsort` does) leaks a residue's
+    POSITION in the sequence into its rank, and the permutation null then comes out at
+    0.384 instead of 0.5 for a concept sitting in the protein's first half. Caught by the
+    null check in tests/test_autointerp_localization.py -- do not replace `rankdata`.
+    """
+    from scipy.stats import rankdata
+
+    L = v.shape[0]
+    npos = labels.sum(axis=0).astype(np.float64)
+    ok = (npos > 0) & (npos < L)
+
+    ranks = rankdata(v, method="average")
+    pos_rank_sum = ranks @ labels
+    with np.errstate(invalid="ignore", divide="ignore"):
+        auc = (pos_rank_sum - npos * (npos + 1.0) / 2.0) / (npos * (L - npos))
+        if want_ap:
+            # AP is needed only on real rankings, never on the permutation null, and it is
+            # the expensive half (an (L, C) cumsum against one matvec).
+            order = np.argsort(v, kind="stable")[::-1]
+            ys = labels[order].astype(np.float64)
+            cum = np.cumsum(ys, axis=0)
+            prec = cum / np.arange(1, L + 1, dtype=np.float64)[:, None]
+            ap = (prec * ys).sum(axis=0) / npos
+        else:
+            ap = np.full_like(auc, np.nan)
+    auc[~ok] = np.nan
+    ap[~ok] = np.nan
+    return auc, ap
+
+
+def mid_ranks_torch(v: torch.Tensor) -> torch.Tensor:
+    """Tie-corrected (average) ranks of `v`, on whatever device it lives on.
+
+    The GPU analogue of `scipy.stats.rankdata(method="average")` -- same reason: fp16
+    activations tie, and ordinal ranks would leak residue position into the AUC.
+    """
+    n = v.numel()
+    sorted_v, idx = torch.sort(v)
+    _, inv, counts = torch.unique_consecutive(sorted_v, return_inverse=True,
+                                              return_counts=True)
+    ends = counts.cumsum(0)                       # 1-indexed last position per tie group
+    starts = ends - counts + 1
+    mid = (starts + ends).to(torch.float64) / 2.0
+    ranks = torch.empty(n, dtype=torch.float64, device=v.device)
+    ranks[idx] = mid[inv]
+    return ranks
+
+
+def global_auc_torch(v: torch.Tensor, labels_t: torch.Tensor, npos: torch.Tensor,
+                     n_perm: int, gen: torch.Generator) -> tuple[np.ndarray, np.ndarray]:
+    """Corpus-wide AUC per concept for one unit, plus the permuted-null best-AUC draws.
+
+    labels_t: (N, C) float32 on the same device. Pooling every residue of every protein is
+    the aggregation with no selection in it, which is why the best-concept SEARCH runs
+    here and the per-protein aggregations only report the concept this picked.
+    """
+    N = v.numel()
+    ranks = mid_ranks_torch(v)
+    denom = npos * (N - npos)
+    corr = npos * (npos + 1.0) / 2.0
+
+    auc = ((ranks.float() @ labels_t).double() - corr) / denom
+    nulls = []
+    for _ in range(n_perm):
+        perm = torch.randperm(N, generator=gen, device=v.device)
+        a = ((ranks[perm].float() @ labels_t).double() - corr) / denom
+        # max over concepts, ignoring the undefined ones (absent / covering everything)
+        nulls.append(float(torch.nan_to_num(a, nan=-1.0).max().item()))
+    return auc.cpu().numpy(), np.asarray(nulls, dtype=np.float64)
+
+
+# ---------------------------------------------------------------------------------
+#  corpus
+# ---------------------------------------------------------------------------------
+def load_labels(processed: Path, split: str, n_shards: int, all_columns: bool,
+                n_res_cap: int | None):
+    """(labels (n_aa, C) uint8, concept_names) -- the split's kept concepts, or all.
+
+    `load_split` restricts to `indices_of_concepts_to_keep`; `--all-columns` keeps every
+    parsed column instead (the dropped ones went for rarity, not irrelevance), which is
+    what widens tier 2 beyond the probed vocabulary.
+    """
+    from scipy import sparse
+
+    meta = json.loads((processed / split / "metadata.json").read_text())
+    shard_ids = list(meta["shard_source"])[:n_shards] if n_shards else list(meta["shard_source"])
+    if all_columns:
+        names = (processed / "uniprotkb_aa_concepts_columns.txt").read_text().splitlines()
+        kept = None
+    else:
+        names = (processed / split / "aa_concepts_columns.txt").read_text().splitlines()
+        kept = meta["indices_of_concepts_to_keep"]
+    blocks = []
+    for i in shard_ids:
+        y = sparse.load_npz(processed / f"shard_{i}" / "aa_concepts.npz")
+        blocks.append((y if kept is None else y[:, kept]).toarray())
+        if n_res_cap and sum(b.shape[0] for b in blocks) >= n_res_cap:
+            break
+    labels = np.concatenate(blocks, axis=0)
+    labels = (labels > 0).astype(np.uint8)
+    if kept is not None and len(names) != labels.shape[1]:
+        names = [names[k] for k in kept] if len(names) > labels.shape[1] else names
+    return labels, names
+
+
+def unit_bank_pass(model, z0: torch.Tensor, units: np.ndarray, u: float, draws: int,
+                   device: str, batch_size: int, seed: int) -> np.ndarray:
+    """(n_residues, n_units) fp16 activations of `units` at timestep `u`.
+
+    `meta_neuron_bank` materializes the whole bank per batch and we slice it, so the cost
+    is set by the corpus and the batch size, NOT by how many units are asked for -- which
+    is why every unit of a given `u` goes in one pass instead of being chunked.
+    """
+    cols = torch.as_tensor(units, dtype=torch.long)
+    acc = np.zeros((z0.shape[0], len(units)), dtype=np.float32)
+    for d in range(draws):
+        gen = torch.Generator(device=device).manual_seed(seed + d)
+        for i in range(0, z0.shape[0], batch_size):
+            chunk = z0[i:i + batch_size]
+            b = meta_neuron_bank(model, chunk, u, batch_size=batch_size,
+                                 device=device, generator=gen)
+            acc[i:i + chunk.shape[0]] += b[:, cols].numpy()
+        print(f"[loc] u={u} draw {d + 1}/{draws} done", flush=True)
+    acc /= draws
+    return acc.astype(np.float16)
+
+
+def per_protein_auc(v: np.ndarray, labels_col: np.ndarray, spans: pd.DataFrame,
+                    rows: np.ndarray) -> tuple[float, float, int]:
+    """Mean (AUC, AP) of one concept over the given protein rows, and how many were usable.
+
+    A protein is skipped when the concept is absent from it or covers all of it -- so the
+    count returned is the real n behind the mean, not the number asked for.
+    """
+    aucs, aps = [], []
+    for pi in rows:
+        s, e = int(spans.start.iloc[pi]), int(spans.end.iloc[pi])
+        a, p = rank_metrics(v[s:e].astype(np.float32), labels_col[s:e, None])
+        if not np.isnan(a[0]):
+            aucs.append(float(a[0])); aps.append(float(p[0]))
+    if not aucs:
+        return float("nan"), float("nan"), 0
+    return float(np.mean(aucs)), float(np.mean(aps)), len(aucs)
+
+
+def main() -> None:
+    ap_ = argparse.ArgumentParser()
+    ap_.add_argument("--config", required=True)
+    ap_.add_argument("--eval-dir", required=True)
+    ap_.add_argument("--probing", required=True)
+    ap_.add_argument("--ckpt", default=None)
+    ap_.add_argument("--scaler", default=None)
+    ap_.add_argument("--split", default="test", choices=["valid", "test"])
+    ap_.add_argument("--n-shards", type=int, default=1)
+    ap_.add_argument("--all-columns", action="store_true",
+                     help="score against every parsed concept column, not just the "
+                          "split's kept ones (widens tier 2)")
+    ap_.add_argument("--n-random", type=int, default=1000,
+                     help="random units, as in Luo et al.'s 1000-neuron judged sample")
+    ap_.add_argument("--u-random", type=float, default=0.9,
+                     help="timestep for the random sample and the matched winner pass")
+    ap_.add_argument("--top-proteins", type=int, default=20,
+                     help="activation-selected proteins for the top_proteins aggregation")
+    ap_.add_argument("--n-random-proteins", type=int, default=50,
+                     help="proteins drawn at random from those containing the concept")
+    ap_.add_argument("--n-perm", type=int, default=10,
+                     help="permutations of the ranking for the best-concept null")
+    ap_.add_argument("--draws", type=int, default=1, help="Luo et al. use one seeded draw")
+    ap_.add_argument("--batch-size", type=int, default=1024)
+    ap_.add_argument("--seed", type=int, default=0)
+    ap_.add_argument("--max-units", type=int, default=0, help="smoke knob: cap winners")
+    ap_.add_argument("--max-residues", type=int, default=0, help="smoke knob: cap corpus")
+    ap_.add_argument("--out", required=True)
+    args = ap_.parse_args()
+
+    cfg = load_config(args.config)
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    processed = Path(args.eval_dir)
+    out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
+
+    # ---- corpus -------------------------------------------------------------------
+    acts, _, _ = sl.load_split(processed, args.split, cfg.data.layer,
+                               n_shards=args.n_shards, binarize=True)
+    labels, concept_names = load_labels(processed, args.split, args.n_shards,
+                                        args.all_columns,
+                                        args.max_residues or None)
+    spans = sl.protein_spans(processed, args.split, args.n_shards)
+    n_res = int(spans["end"].iloc[-1])
+    if args.max_residues:
+        spans = spans[spans["end"] <= args.max_residues].reset_index(drop=True)
+        n_res = int(spans["end"].iloc[-1])
+    acts = acts[:n_res]; labels = labels[:n_res]
+    assert labels.shape[1] == len(concept_names), \
+        f"{labels.shape[1]} label columns vs {len(concept_names)} names"
+    print(f"[loc] corpus: {len(spans)} proteins, {n_res} residues, "
+          f"{labels.shape[1]} concepts ({'all parsed' if args.all_columns else 'kept'})",
+          flush=True)
+
+    # Which proteins contain each concept -- needed for the unbiased random-protein
+    # aggregation, and computed once for every concept.
+    starts = spans.start.to_numpy(); ends = spans.end.to_numpy()
+    contains = np.zeros((len(spans), labels.shape[1]), dtype=bool)
+    for pi, (s, e) in enumerate(zip(starts, ends)):
+        contains[pi] = labels[s:e].any(axis=0)
+    print(f"[loc] concept presence: median {int(np.median(contains.sum(0)))} proteins "
+          f"per concept", flush=True)
+
+    # ---- unit sample: probing winners + a seeded random draw of the bank ----------
+    sel = best_glp_units(Path(args.probing))
+    if args.max_units:
+        sel = sel.sort_values("test_auc", ascending=False).head(args.max_units)
+    name_to_col = {c: i for i, c in enumerate(concept_names)}
+    missing = sorted(set(sel.concept) - set(name_to_col))
+    if missing:
+        print(f"[loc] WARNING {len(missing)} probed concepts absent from this "
+              f"vocabulary; own-concept scores skipped: {missing[:5]}", flush=True)
+
+    n_units_total = cfg.model.n_blocks * cfg.model.d_mlp
+    rng = np.random.default_rng(args.seed)
+    winners = {int(x) for x in sel.feature_index}
+    pool = np.setdiff1d(np.arange(n_units_total), np.array(sorted(winners)))
+    random_units = np.sort(rng.choice(pool, size=min(args.n_random, len(pool)),
+                                      replace=False))
+    print(f"[loc] {len(sel)} winners ({len(winners)} unique units), "
+          f"{len(random_units)} random units out of {n_units_total}", flush=True)
+
+    # ---- model --------------------------------------------------------------------
+    ckpt_dir = Path(cfg.output_dir) / "checkpoints"
+    if os.environ.get("GLP_RUNS_ROOT"):
+        ckpt_dir = Path(os.environ["GLP_RUNS_ROOT"]) / Path(cfg.output_dir).name / "checkpoints"
+    scaler = Scaler.load(args.scaler or ckpt_dir / "rep_statistics.pt")
+    model = GLPDenoiser(cfg.model).to(device).eval()
+    model.load_state_dict(torch.load(args.ckpt or ckpt_dir / "glp_final.pt",
+                                     map_location=device))
+    z0 = scaler.standardize(acts.float()); del acts
+
+    labels_t = torch.from_numpy(labels.astype(np.float32)).to(device)
+    npos_t = labels_t.sum(0).double()
+    own_u = {int(r.feature_index): float(r.u) for r in sel.itertuples()}
+
+    # ---- passes: each winner's own u, plus u_random for winners AND random units ---
+    passes: dict[float, np.ndarray] = {}
+    for u in sorted(sel.u.unique()):
+        passes[float(u)] = np.array(
+            sorted({int(x) for x in sel[sel.u == u].feature_index}), dtype=np.int64)
+    ur = float(args.u_random)
+    passes[ur] = np.unique(np.concatenate(
+        [np.array(sorted(winners), dtype=np.int64), random_units,
+         passes.get(ur, np.array([], dtype=np.int64))]))
+
+    rows: list[dict] = []
+    for u, units in sorted(passes.items()):
+        print(f"[loc] pass u={u}: {len(units)} units", flush=True)
+        bank = unit_bank_pass(model, z0, units, u, args.draws, device,
+                              args.batch_size, args.seed)
+        matched = abs(u - ur) < 1e-9
+        for n, unit in enumerate(units):
+            unit = int(unit)
+            v_np = bank[:, n]
+            v_t = torch.from_numpy(v_np.astype(np.float32)).to(device)
+            gen = torch.Generator(device=device).manual_seed(args.seed + unit)
+            auc_g, nulls = global_auc_torch(v_t, labels_t, npos_t, args.n_perm, gen)
+            del v_t
+            if np.all(np.isnan(auc_g)):
+                continue
+            is_winner = unit in winners
+            base = {
+                "unit_index": unit, "u": u,
+                "group": "winner" if is_winner else "random",
+                "own_u": own_u.get(unit), "matched_u_pass": bool(matched),
+                "block": unit // cfg.model.d_mlp,
+                "neuron_in_block": unit % cfg.model.d_mlp,
+                "null_best_global_auc_mean": float(np.mean(nulls)) if len(nulls) else None,
+                "null_best_global_auc_sd": float(np.std(nulls)) if len(nulls) else None,
+            }
+
+            # the activation-selected protein set, once per unit (not once per concept)
+            pmax = np.array([v_np[s:e].max() for s, e in zip(starts, ends)])
+            top = np.argsort(-pmax)[:args.top_proteins]
+
+            def report(col: int, prefix: str) -> dict:
+                """The three aggregations for one concept, all off the same activations."""
+                lab = labels[:, col]
+                pres = np.flatnonzero(contains[:, col])
+                r = np.random.default_rng(args.seed + unit + col)
+                samp = (r.choice(pres, size=min(args.n_random_proteins, len(pres)),
+                                 replace=False) if len(pres) else pres)
+                a_r, p_r, n_r = per_protein_auc(v_np, lab, spans, samp)
+                a_t, p_t, n_t = per_protein_auc(v_np, lab, spans, top)
+                return {
+                    f"{prefix}_concept": concept_names[col],
+                    f"{prefix}_global_auc": float(auc_g[col]),
+                    f"{prefix}_global_ap": float(average_precision_score(lab, v_np.astype(np.float32))),
+                    f"{prefix}_n_proteins_with_concept": int(len(pres)),
+                    f"{prefix}_random_proteins_auc": a_r,
+                    f"{prefix}_random_proteins_ap": p_r,
+                    f"{prefix}_random_proteins_n": n_r,
+                    f"{prefix}_top_proteins_auc": a_t,
+                    f"{prefix}_top_proteins_ap": p_t,
+                    f"{prefix}_top_proteins_n": n_t,
+                }
+
+            b = int(np.nanargmax(auc_g))
+            row = {**base, **report(b, "best")}
+            if len(nulls) and np.std(nulls) > 0:
+                row["best_global_auc_z"] = float(
+                    (auc_g[b] - np.mean(nulls)) / np.std(nulls))
+            if is_winner:
+                for r in sel[sel.feature_index == unit].itertuples():
+                    c = name_to_col.get(r.concept)
+                    extra = ({} if c is None or np.isnan(auc_g[c])
+                             else report(c, "own"))
+                    rows.append({**row, "probed_concept": r.concept,
+                                 "probe_val_auc": float(r.val_auc),
+                                 "probe_test_auc": float(r.test_auc), **extra})
+            else:
+                rows.append(row)
+            if (n + 1) % 50 == 0:
+                print(f"[loc] u={u}: {n + 1}/{len(units)} units scored", flush=True)
+        del bank
+
+    df = pd.DataFrame(rows)
+    df.to_csv(out / "localization.csv", index=False, float_format="%.6f")
+
+    # ---- the comparison this script exists for ------------------------------------
+    m = df[df.matched_u_pass]
+    summary = {
+        "config": args.config, "split": args.split, "n_shards": args.n_shards,
+        "n_proteins": int(len(spans)), "n_residues": n_res,
+        "n_concepts": int(labels.shape[1]), "all_columns": bool(args.all_columns),
+        "n_probed_concepts": int(len(sel)), "draws": args.draws, "seed": args.seed,
+        "u_random": ur, "top_proteins": args.top_proteins,
+        "n_random_proteins": args.n_random_proteins, "n_perm": args.n_perm,
+        "note": ("best_* is a MAX over concepts: read it against "
+                 "null_best_global_auc_*, never against 0.5. own_* is confirmatory "
+                 "(concept given) and its null IS 0.5. *_top_proteins_* selects "
+                 "proteins on activation; *_random_proteins_* and *_global_* do not."),
+    }
+    aggs = ["global_auc", "global_ap", "random_proteins_auc", "top_proteins_auc"]
+    for g in ("winner", "random"):
+        s = m[m.group == g]
+        if len(s):
+            summary[f"{g}_best"] = {
+                "n": int(len(s)),
+                **{a: float(s[f"best_{a}"].mean()) for a in aggs if f"best_{a}" in s},
+                "null_best_global_auc": float(s.null_best_global_auc_mean.mean()),
+                "z_mean": (float(s.best_global_auc_z.mean())
+                           if "best_global_auc_z" in s else None),
+            }
+    if "own_global_auc" in df.columns:
+        for tag, sub in (("own_u", df[df.own_u == df.u]), ("matched_u", m)):
+            s = sub[(sub.group == "winner")].dropna(subset=["own_global_auc"])
+            if len(s):
+                summary[f"winners_own_concept_{tag}"] = {
+                    "n": int(len(s)),
+                    **{a: float(s[f"own_{a}"].mean()) for a in aggs if f"own_{a}" in s},
+                    "frac_global_above_chance": float((s.own_global_auc > 0.5).mean()),
+                    "probe_test_auc_mean": float(s.probe_test_auc.mean()),
+                }
+    (out / "localization_summary.json").write_text(json.dumps(summary, indent=1))
+    print(json.dumps(summary, indent=1))
+    print(f"[loc] wrote {out / 'localization.csv'} and "
+          f"{out / 'localization_summary.json'}")
+
+
+if __name__ == "__main__":
+    main()
