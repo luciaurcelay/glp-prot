@@ -1,0 +1,357 @@
+#!/usr/bin/env python
+"""Describe a meta-neuron in natural language, then MEASURE the description.
+
+Stage B and C of the autointerp port. Stage A (`autointerp_localization.py`) measures
+whether a unit localizes an annotated concept and writes `explainer_bundle.json`; this
+script turns that bundle into prompts, gets a description, and scores it by how well the
+description predicts activation on proteins the explainer never saw.
+
+THE PROTOCOL IS THE ONE ALL THREE PAPERS SHARE: explain -> simulate -> correlate.
+
+  InterPLM (`InterPLM/interplm/dashboard/help_notes.py:16`): give the LLM proteins that
+    activate the feature AT DIFFERENT LEVELS, ask for a summary, then use the summary to
+    predict activation on new proteins; the score is the correlation. Their dashboard
+    treats Correlation > 0.5 as a usable description (`app.py:128`), and their released
+    `LLM_Autointerp.csv` carries exactly (Feature, Summary, Correlation).
+  Banerjee et al. (Appendix B): the explainer sees top-activating sequences plus UniProt
+    annotations and computed biochemical features; m candidate hypotheses are sampled at
+    T=0.9 and the one maximizing the simulator's Pearson correlation is kept.
+  Luo et al. (`integrations/meta_neurons/meta_neurons.py`): marked tokens and an
+    LlamaScope judge returning consistency/complexity 1-5. No simulator, so no
+    correlation -- their scores are the judge's opinion, which is why this script follows
+    the other two for the number and borrows only the marking from them.
+
+WHAT THIS ADDS, and it is the reason to do it per residue. Swiss-Prot annotations are
+PER RESIDUE, and so is our probing, so a description can be asked to predict not just how
+much a protein activates but WHICH residues do. That is scored with the same ranking AUC
+Stage A uses, against the real per-residue activations. Neither InterPLM nor Banerjee can
+do this -- their features are described from protein-level properties -- and it is the
+honest test of a per-residue description.
+
+So each unit gets two scores:
+  protein-level: Spearman/Pearson of predicted vs real per-protein activation (replicates
+                 InterPLM and Banerjee, and is comparable to their numbers)
+  residue-level: AUC of the predicted activating positions against the real ranking
+                 (new, and only meaningful for units whose description names a location)
+
+THREE SPLITS, because selection is otherwise hidden in the number. Banerjee samples m
+hypotheses and keeps the best by simulator correlation; if that choice and the reported
+score come from the same proteins, the score is selected. Here the bundle's proteins
+explain (A), `--select-split` proteins choose among candidates (B), and `--report-split`
+proteins produce the number (C). With `--n-candidates 1` B is empty and A/C still split.
+
+BLINDNESS. For a GLP-vs-SAE comparison the prompts must be byte-identically shaped and
+the simulator must not be told which model a unit came from; `--arm` only labels the
+output. A difference in prompt shape between arms would make the comparison measure the
+prompt. Nothing in the prompt builder reads `--arm`.
+
+Usage:
+    # read a prompt before spending a token
+    python scripts/autointerp_explain.py prompt --bundle .../explainer_bundle.json --unit 0
+    # then, with a key in the environment (login node -- compute nodes have no network)
+    python scripts/autointerp_explain.py explain --bundle ... --out ...
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import _bootstrap  # noqa: F401,E402
+
+# Kept verbatim-ish from Banerjee et al. Appendix B (their best-performing explainer
+# system prompt), with the protein-level feature list extended to the per-residue
+# annotations we have and they do not. Their wording for the output contract is kept so
+# the parser below is theirs too: a single sentence in <neuron_description> tags.
+EXPLAINER_SYSTEM = """You are an AI researcher investigating a specific neuron inside a protein language model. Your task is to describe the biological features of protein sequences that cause the neuron to strongly activate, and to explain what distinguishes the proteins it activates on strongly from those it activates on weakly.
+
+You will be given several proteins spanning the full range of this neuron's activation, from its strongest to proteins it does not activate on at all. For each protein you get:
+- the amino-acid sequence of a window around its most-activating residue, with the residues the neuron activates on marked <<like this>>;
+- the activation values, normalized so 1.00 is the neuron's maximum over the whole corpus;
+- the Swiss-Prot annotations that cover the marked residues, if any;
+- the protein's Swiss-Prot annotations and computed biochemical properties.
+
+Analyze the data:
+1. Compare the strongly-activating proteins against the weakly-activating ones, and say what the strong ones share that the weak ones lack.
+2. Look at WHERE in the sequence the neuron activates. If the marked residues consistently fall inside a particular kind of region, domain, motif or site, say so.
+3. If instead the activation tracks a whole-protein property (composition, charge, hydrophobicity, length) rather than a location, say that.
+4. Disregard features that vary across the strongly-activating proteins.
+
+Then output, in this order:
+<neuron_description>one sentence, as few words as possible, no introductory phrase</neuron_description>
+<locus>one of: RESIDUE (activation marks a specific kind of position, region or domain) or PROTEIN (activation reflects a whole-protein property) or NEITHER (no consistent pattern)</locus>
+<confidence>an integer 1-5, where 5 means a clear pattern with no deviating examples and 1 means no discernible pattern</confidence>
+
+Example descriptions of the expected register:
+"Strongly activates on the globular domain of linker histones."
+"Strongly activates for secreted proteins with low to negative GRAVY scores."
+"Strongly activates on cysteine pairs within zinc-finger motifs."
+"""
+
+# Banerjee et al.'s simulator prompt, which is deliberately terse and number-only; the
+# per-residue variant below is ours, since they have no analogue.
+SIMULATOR_PROTEIN_SYSTEM = """Task: predict how strongly the described neuron activates on this protein. ONLY ANSWER WITH A NUMBER BETWEEN 0 AND 10, where 0 means the neuron does not activate at all and 10 means it activates as strongly as it ever does."""
+
+SIMULATOR_RESIDUE_SYSTEM = """Task: given a description of a neuron inside a protein language model and one protein sequence, predict WHICH residues the neuron activates on.
+
+Answer with nothing but a comma-separated list of 1-indexed positions, at most 25 of them, ordered from the position you are most confident about to the least. If the neuron would not activate anywhere in this sequence, answer NONE."""
+
+
+def mark_sequence(seq: str, acts: list[float], marked_1idx: list[int]) -> str:
+    """The window with activating residues wrapped in <<>>, Luo et al.'s convention.
+
+    Marks come from the bundle (a fraction of the unit's CORPUS maximum, not the
+    protein's own maximum -- see `bundle_unit`), so a weakly-activating protein shown in
+    a low band correctly carries no marks at all. Luo et al. normalize per document,
+    which would stamp marks on every protein and destroy the gradation the levels exist
+    to show.
+    """
+    marks = {p - 1 for p in marked_1idx}          # 1-indexed WITHIN the window
+    out, inside = [], False
+    for i, aa in enumerate(seq):
+        hit = i in marks
+        if hit and not inside:
+            out.append("<<"); inside = True
+        elif not hit and inside:
+            out.append(">>"); inside = False
+        out.append(aa)
+    if inside:
+        out.append(">>")
+    return "".join(out)
+
+
+# Protein-level columns worth putting in a prompt. Deliberately NOT every column the
+# bundle carries: `Helix`, `Turn`, `Beta strand` and `Modified residue` are coordinate
+# dumps ("STRAND 24..26; STRAND 36..39; ...") that ran to a thousand characters per
+# protein and crowded out the biology, and whatever of them overlaps the activating
+# residues is already stated explicitly on the "features on the marked residues" line.
+# The bundle keeps them so this choice can be revisited without another GPU pass.
+PROMPT_ANNOTATION_COLS = ["Protein names", "Length", "EC number", "Active site",
+                          "Binding site", "Cofactor", "Signal peptide",
+                          "Transit peptide", "Domain [CC]", "Domain [FT]", "Motif",
+                          "Region", "Zinc finger", "Compositional bias"]
+
+
+def prompt_annotations(p: dict) -> dict:
+    """The condensed, prompt-sized subset of a protein's annotations."""
+    raw = p.get("protein_annotations") or {}
+    out = {}
+    for c in PROMPT_ANNOTATION_COLS:
+        v = raw.get(c)
+        if v:
+            t = condense_annotation(str(v))
+            if t:
+                out[c] = t
+    return out
+
+
+def condense_annotation(text: str, limit: int = 260) -> str:
+    """Strip the provenance out of a Swiss-Prot feature string, keep the biology.
+
+    Raw columns carry `/evidence="ECO:0007829|PDB:5GPG"` after every single feature, so a
+    protein's annotation block reaches thousands of characters of accession numbers and
+    buries the one thing that matters (the `/note=`). Read a raw prompt once and this is
+    the first thing that is obviously wrong. Truncation happens at a `;` boundary, not
+    mid-token, so the explainer never sees a half-written feature.
+    """
+    t = re.sub(r'/evidence="[^"]*"', "", text)
+    t = re.sub(r"ECO:[0-9|A-Za-z:._-]+", "", t)
+    t = re.sub(r"/note=", "", t)
+    t = re.sub(r'["\\]', "", t)
+    t = re.sub(r"\s*;\s*;+", ";", t)
+    t = re.sub(r"\s+", " ", t).strip(" ;")
+    if len(t) <= limit:
+        return t
+    cut = t[:limit].rfind(";")
+    return (t[:cut] if cut > limit // 2 else t[:limit]).strip(" ;") + " ..."
+
+
+def split_concepts(at_marked: dict) -> tuple[dict, dict]:
+    """(biological, composition) -- `amino_acid_*` columns annotate the residue itself.
+
+    Telling the explainer "the marked residues carry the concept amino_acid_K" is a
+    tautology dressed as evidence, and it pushes the description towards "activates on
+    lysine" whatever else is there. They are kept, separately labelled as composition, so
+    a genuinely compositional unit can still be described as one.
+    """
+    bio = {k: v for k, v in at_marked.items() if not k.startswith("amino_acid")}
+    comp = {k.replace("amino_acid_", ""): v for k, v in at_marked.items()
+            if k.startswith("amino_acid")}
+    return bio, comp
+
+
+def protein_block(p: dict, window_start: int | None = None) -> str:
+    """One protein as the explainer sees it. Same shape for every arm and every unit."""
+    w0 = p.get("window_start_1idx", 1)
+    seq = p["window_sequence"]
+    rel = [q - w0 + 1 for q in p.get("marked_positions_1idx", [])]
+    marked = mark_sequence(seq, p.get("window_activations_normalized", []), rel)
+    acts = p.get("window_activations_normalized", [])
+    peak = p.get("max_activation_normalized")
+    lines = [
+        f"- Protein {p['accession']} [{p['band']}] "
+        f"activation {peak:.2f} of the neuron's corpus maximum"
+        if peak is not None else f"- Protein {p['accession']} [{p['band']}]",
+        f"  window at residue {w0}: {marked}",
+    ]
+    if acts:
+        top = sorted(range(len(acts)), key=lambda i: -acts[i])[:8]
+        lines.append("  highest residues: " + ", ".join(
+            f"{seq[i]}{i + w0}={acts[i]:.2f}" for i in sorted(top, key=lambda i: -acts[i])))
+    bio, comp = split_concepts(p.get("concepts_at_marked_residues") or {})
+    lines.append("  Swiss-Prot features on the marked residues: "
+                 + (", ".join(f"{k} ({v} residues)" for k, v in
+                              sorted(bio.items(), key=lambda kv: -kv[1])) or "none"))
+    if comp:
+        lines.append("  amino acids at the marked residues: " + ", ".join(
+            f"{k}x{v}" for k, v in sorted(comp.items(), key=lambda kv: -kv[1])))
+    ann = prompt_annotations(p)
+    if ann:
+        lines.append("  protein annotations: " + "; ".join(
+            f"{k}: {v}" for k, v in ann.items()))
+    pr = p.get("properties") or {}
+    if pr:
+        lines.append("  properties: " + ", ".join(f"{k}={v:.3g}" for k, v in pr.items()))
+    return "\n".join(lines)
+
+
+def explainer_prompt(unit: dict) -> list[dict]:
+    """(system, user) messages for one unit. Reads nothing about which model it came from."""
+    ps = sorted(unit["proteins"],
+                key=lambda p: -(p.get("max_activation_normalized") or 0.0))
+    body = "\n".join(protein_block(p) for p in ps)
+    user = ("The proteins below span this neuron's activation range, strongest first.\n\n"
+            f"{body}\n\nDescribe the neuron.")
+    return [{"role": "system", "content": EXPLAINER_SYSTEM},
+            {"role": "user", "content": user}]
+
+
+def simulator_prompt(description: str, p: dict, level: str) -> list[dict]:
+    """(system, user) for one held-out protein. The simulator never sees activations."""
+    w0 = p.get("window_start_1idx", 1)
+    seq = p["window_sequence"]
+    ann = prompt_annotations(p)
+    pr = p.get("properties") or {}
+    parts = [f"Neuron description: {description}", "",
+             f"Protein {p['accession']}",
+             f"Sequence (position {w0} is the first residue shown): {seq}"]
+    if ann:
+        parts.append("Annotations: " + "; ".join(f"{k}: {v}" for k, v in ann.items()))
+    if pr:
+        parts.append("Properties: " + ", ".join(f"{k}={v:.3g}" for k, v in pr.items()))
+    sysmsg = (SIMULATOR_RESIDUE_SYSTEM if level == "residue"
+              else SIMULATOR_PROTEIN_SYSTEM)
+    if level == "residue":
+        parts.append(f"Positions run from {w0} to {w0 + len(seq) - 1}.")
+    return [{"role": "system", "content": sysmsg},
+            {"role": "user", "content": "\n".join(parts)}]
+
+
+# ---------------------------------------------------------------------------------
+#  parsers -- strict, because a silently mis-parsed answer becomes a fake measurement
+# ---------------------------------------------------------------------------------
+def parse_explanation(raw: str) -> dict | None:
+    """-> {description, locus, confidence} or None if the contract was not met."""
+    d = re.search(r"<neuron_description>(.*?)</neuron_description>", raw, re.S)
+    if not d:
+        return None
+    locus = re.search(r"<locus>\s*(RESIDUE|PROTEIN|NEITHER)\s*</locus>", raw, re.I)
+    conf = re.search(r"<confidence>\s*([1-5])\s*</confidence>", raw)
+    return {"description": " ".join(d.group(1).split()),
+            "locus": locus.group(1).upper() if locus else None,
+            "confidence": int(conf.group(1)) if conf else None}
+
+
+def parse_protein_level(raw: str) -> float | None:
+    m = re.search(r"-?\d+(?:\.\d+)?", raw)
+    if not m:
+        return None
+    v = float(m.group(0))
+    return v if 0.0 <= v <= 10.0 else None
+
+
+def parse_residue_positions(raw: str, lo: int, hi: int) -> list[int] | None:
+    """Positions in [lo, hi]; NONE -> empty list; anything unparseable -> None.
+
+    Out-of-range positions are dropped rather than clipped: a simulator that answers
+    outside the window it was given is wrong, and clipping would hide that.
+    """
+    if re.search(r"\bNONE\b", raw, re.I):
+        return []
+    nums = [int(x) for x in re.findall(r"\d+", raw)]
+    if not nums:
+        return None
+    keep = [n for n in nums if lo <= n <= hi][:25]
+    return keep
+
+
+def score_residue_prediction(predicted_1idx: list[int], acts: list[float],
+                             window_start: int) -> float:
+    """AUC of the predicted positions against the real per-residue activation ranking.
+
+    The predicted set is a ranking (most to least confident); the target is the real
+    activation. Scored as AUC of "predicted" as a binary label against the real values,
+    i.e. P(a predicted residue outranks a non-predicted one) -- the same quantity Stage A
+    reports, with the roles of prediction and annotation swapped.
+    """
+    from scripts.autointerp_localization import rank_metrics  # the Stage A definition
+
+    n = len(acts)
+    y = np.zeros(n, dtype=np.int8)
+    idx = [p - window_start for p in predicted_1idx if 0 <= p - window_start < n]
+    if not idx or len(idx) == n:
+        return float("nan")
+    y[idx] = 1
+    auc, _ = rank_metrics(np.asarray(acts, dtype=np.float64),
+                          y.reshape(-1, 1), want_ap=False)
+    return float(auc[0])
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p_prompt = sub.add_parser("prompt", help="print the prompt for one unit and stop")
+    p_prompt.add_argument("--bundle", required=True)
+    p_prompt.add_argument("--unit", type=int, default=0,
+                          help="index into the bundle's unit list, not a unit id")
+    p_prompt.add_argument("--unit-index", type=int, default=None,
+                          help="select by the unit's own index instead")
+    p_prompt.add_argument("--simulator", choices=["protein", "residue"], default=None,
+                          help="also print a simulator prompt for the first protein")
+    p_prompt.add_argument("--description", default="EXAMPLE DESCRIPTION",
+                          help="description to put in the simulator prompt")
+    args = ap.parse_args()
+
+    if args.cmd == "prompt":
+        bundle = json.loads(Path(args.bundle).read_text())
+        units = bundle["units"]
+        if args.unit_index is not None:
+            units = [u for u in units if u["unit_index"] == args.unit_index]
+            if not units:
+                sys.exit(f"unit {args.unit_index} not in bundle")
+            unit = units[0]
+        else:
+            unit = units[args.unit]
+        print(f"### bundle meta: {json.dumps(bundle['meta'])}\n")
+        print(f"### unit {unit['unit_index']} (block {unit['block']}, neuron "
+              f"{unit['neuron_in_block']}, group {unit['group']}, u={unit['u']}), "
+              f"{len(unit['proteins'])} proteins\n")
+        for m in explainer_prompt(unit):
+            print(f"===== {m['role'].upper()} =====\n{m['content']}\n")
+        if args.simulator:
+            print(f"===== SIMULATOR ({args.simulator}) =====")
+            for m in simulator_prompt(args.description, unit["proteins"][0],
+                                      args.simulator):
+                print(f"----- {m['role']} -----\n{m['content']}\n")
+
+
+if __name__ == "__main__":
+    main()

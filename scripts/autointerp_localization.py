@@ -97,7 +97,7 @@ from glp_plm.diffusion.scaler import Scaler  # noqa: E402
 from glp_plm.eval.meta_neurons import meta_neuron_bank  # noqa: E402
 from glp_plm.model.glp import GLPDenoiser  # noqa: E402
 
-from autointerp_max_examples import best_glp_units  # noqa: E402
+from autointerp_max_examples import META_COLS, best_glp_units  # noqa: E402
 
 
 # ---------------------------------------------------------------------------------
@@ -163,7 +163,11 @@ def mid_ranks_torch(v: torch.Tensor) -> torch.Tensor:
 
 def global_auc_torch(v: torch.Tensor, labels_t: torch.Tensor, npos: torch.Tensor,
                      n_perm: int, gen: torch.Generator) -> tuple[np.ndarray, np.ndarray]:
-    """Corpus-wide AUC per concept for one unit, plus the permuted-null best-AUC draws.
+    """Corpus-wide AUC per concept for one unit, plus the permuted null PER CONCEPT.
+
+    The null is returned per concept, not already maxed, because the max has to be taken
+    over the same column subset as the statistic it prices: a best-of-204 is a smaller
+    maximum than a best-of-224, so reusing one null for both would misprice one of them.
 
     labels_t: (N, C) float32 on the same device. Pooling every residue of every protein is
     the aggregation with no selection in it, which is why the best-concept SEARCH runs
@@ -179,9 +183,9 @@ def global_auc_torch(v: torch.Tensor, labels_t: torch.Tensor, npos: torch.Tensor
     for _ in range(n_perm):
         perm = torch.randperm(N, generator=gen, device=v.device)
         a = ((ranks[perm].float() @ labels_t).double() - corr) / denom
-        # max over concepts, ignoring the undefined ones (absent / covering everything)
-        nulls.append(float(torch.nan_to_num(a, nan=-1.0).max().item()))
-    return auc.cpu().numpy(), np.asarray(nulls, dtype=np.float64)
+        nulls.append(a.cpu().numpy())
+    return auc.cpu().numpy(), (np.stack(nulls) if nulls
+                               else np.zeros((0, auc.numel())))
 
 
 # ---------------------------------------------------------------------------------
@@ -258,6 +262,84 @@ def per_protein_auc(v: np.ndarray, labels_col: np.ndarray, spans: pd.DataFrame,
     return float(np.mean(aucs)), float(np.mean(aps)), len(aucs)
 
 
+#  the explainer bundle: what an LLM needs, assembled by the pass that has the GPU
+# ---------------------------------------------------------------------------------
+BANDS = (("top", 0.0), ("high", 0.01), ("mid", 0.10), ("low", 0.50), ("inactive", 0.90))
+
+
+def bundle_unit(v: np.ndarray, spans: pd.DataFrame, labels: np.ndarray,
+                concept_names: list[str], meta: pd.DataFrame, meta_cols: list[str],
+                per_band: int, window: int, mark_frac: float,
+                props: pd.DataFrame | None) -> list[dict]:
+    """Proteins at several activation levels, with marked residues and annotations.
+
+    LEVELS, not just the top, because that is InterPLM's load-bearing design choice
+    (`InterPLM/interplm/dashboard/help_notes.py:16`: proteins "that activate the feature
+    at different levels"). Given only top-activating proteins an explainer writes "fires
+    on X" and a simulator has no gradation left to predict, so the correlation it scores
+    would be vacuous.
+
+    MARKING IS NORMALIZED BY THE UNIT'S CORPUS MAXIMUM, not by each protein's own max.
+    Luo et al. divide by the document max, which is right when every document shown is a
+    top one; here the low bands exist on purpose, and per-protein normalization would
+    stamp confident marks onto a protein that barely activates at all. Recorded as
+    `marking` in the bundle so the deviation is visible where the prompts are built.
+    """
+    starts = spans.start.to_numpy(); ends = spans.end.to_numpy()
+    pmax = np.array([v[s:e].max() for s, e in zip(starts, ends)])
+    order = np.argsort(-pmax)
+    scale = float(np.abs(pmax[order[0]])) or 1.0
+    out, seen = [], set()
+    for band, frac in BANDS:
+        at = int(frac * (len(order) - 1))
+        # walk forward past proteins an earlier band already took: with a small corpus
+        # the band offsets collide (0.01 * 14 == 0), and the same protein showing up as
+        # both `top` and `high` would tell the explainer the levels are meaningless.
+        picked = 0
+        for pi in order[at:]:
+            if picked >= per_band:
+                break
+            if int(pi) in seen:
+                continue
+            seen.add(int(pi)); picked += 1
+            s, e = int(starts[pi]), int(ends[pi])
+            seq = str(spans.sequence.iloc[pi])
+            loc = v[s:e].astype(np.float32)
+            norm = loc / scale
+            peak = int(np.argmax(loc))
+            half = window // 2
+            w0, w1 = max(0, peak - half), min(len(seq), peak + half + 1)
+            marked = np.flatnonzero(norm[w0:w1] >= mark_frac) + w0
+            at_marked: dict[str, int] = {}
+            if len(marked):
+                hits = labels[s + marked].sum(axis=0)
+                at_marked = {concept_names[c]: int(hits[c])
+                             for c in np.flatnonzero(hits)}
+            row = {
+                "accession": str(meta["Entry"].iloc[pi]), "band": band,
+                "protein_rank_by_activation": int(np.where(order == pi)[0][0]) + 1,
+                "max_activation": float(loc[peak]),
+                "max_activation_normalized": float(norm[peak]),
+                "peak_position_1idx": peak + 1,
+                "window_start_1idx": w0 + 1,
+                "window_sequence": seq[w0:w1],
+                "window_activations_normalized": [round(float(x), 3) for x in norm[w0:w1]],
+                "marked_positions_1idx": [int(p) + 1 for p in marked],
+                "concepts_at_marked_residues": at_marked,
+                "protein_annotations": {c: (None if c not in meta.columns
+                                            or pd.isna(meta[c].iloc[pi])
+                                            else str(meta[c].iloc[pi]))
+                                        for c in meta_cols},
+            }
+            if props is not None:
+                acc = row["accession"]
+                if acc in props.index:
+                    row["properties"] = {k: float(x) for k, x in
+                                         props.loc[acc].items() if np.isfinite(x)}
+            out.append(row)
+    return out
+
+
 def main() -> None:
     ap_ = argparse.ArgumentParser()
     ap_.add_argument("--config", required=True)
@@ -285,6 +367,15 @@ def main() -> None:
     ap_.add_argument("--seed", type=int, default=0)
     ap_.add_argument("--max-units", type=int, default=0, help="smoke knob: cap winners")
     ap_.add_argument("--max-residues", type=int, default=0, help="smoke knob: cap corpus")
+    ap_.add_argument("--bundle", action="store_true",
+                     help="also write explainer_bundle.json: per unit, proteins at "
+                          "several activation levels with marked residues and the "
+                          "annotations covering them (input for autointerp_explain.py)")
+    ap_.add_argument("--bundle-per-band", type=int, default=2)
+    ap_.add_argument("--bundle-window", type=int, default=121)
+    ap_.add_argument("--bundle-mark-frac", type=float, default=0.7,
+                     help="mark residues at >= this fraction of the unit's CORPUS max "
+                          "(Luo et al. use 0.7 of the document max; see bundle_unit)")
     ap_.add_argument("--out", required=True)
     args = ap_.parse_args()
 
@@ -320,6 +411,23 @@ def main() -> None:
     print(f"[loc] concept presence: median {int(np.median(contains.sum(0)))} proteins "
           f"per concept", flush=True)
 
+    # Swiss-Prot metadata in the SAME order protein_spans builds (shard, then tsv row),
+    # so a positional join to `spans` is the alignment contract, not a guess -- the same
+    # one autointerp_max_examples.py asserts.
+    prot_meta = pd.concat(
+        [pd.read_csv(processed / f"shard_{i}" / "protein_data.tsv", sep="\t")
+         for i in sl.split_shards(processed, args.split, args.n_shards)],
+        ignore_index=True).iloc[:len(spans)].reset_index(drop=True)
+    assert len(prot_meta) == len(spans), \
+        f"metadata/spans mismatch: {len(prot_meta)} vs {len(spans)}"
+    props = None
+    if args.bundle:
+        from glp_plm.eval.continuous_properties import properties_for_proteins
+        props = properties_for_proteins(prot_meta["Entry"].astype(str).tolist(),
+                                        spans.sequence.astype(str).tolist())
+        props = props.set_index(props.columns[0]) if props.index.name is None else props
+        print(f"[loc] properties for {len(props)} proteins", flush=True)
+
     # ---- unit sample: probing winners + a seeded random draw of the bank ----------
     sel = best_glp_units(Path(args.probing))
     if args.max_units:
@@ -349,6 +457,15 @@ def main() -> None:
                                      map_location=device))
     z0 = scaler.standardize(acts.float()); del acts
 
+    # `amino_acid_*` columns annotate the identity of the residue itself, so a unit that
+    # fires on lysines localizes `amino_acid_K` perfectly without encoding any biological
+    # concept at all. They are 20 of this split's 224 columns. Both numbers are reported:
+    # `best_*` over every column (what a monosemanticity claim would count) and
+    # `bestbio_*` over the 204 that are not composition. Never quote one as the other.
+    is_comp = np.array([c.startswith("amino_acid") for c in concept_names])
+    print(f"[loc] {int(is_comp.sum())} of {len(concept_names)} columns are "
+          f"composition-only (amino_acid_*)", flush=True)
+
     labels_t = torch.from_numpy(labels.astype(np.float32)).to(device)
     npos_t = labels_t.sum(0).double()
     own_u = {int(r.feature_index): float(r.u) for r in sel.itertuples()}
@@ -364,6 +481,7 @@ def main() -> None:
          passes.get(ur, np.array([], dtype=np.int64))]))
 
     rows: list[dict] = []
+    bundles: list[dict] = []
     for u, units in sorted(passes.items()):
         print(f"[loc] pass u={u}: {len(units)} units", flush=True)
         bank = unit_bank_pass(model, z0, units, u, args.draws, device,
@@ -385,8 +503,19 @@ def main() -> None:
                 "own_u": own_u.get(unit), "matched_u_pass": bool(matched),
                 "block": unit // cfg.model.d_mlp,
                 "neuron_in_block": unit % cfg.model.d_mlp,
-                "null_best_global_auc_mean": float(np.mean(nulls)) if len(nulls) else None,
-                "null_best_global_auc_sd": float(np.std(nulls)) if len(nulls) else None,
+            }
+            # max over the full vocabulary and over the non-composition columns, each
+            # against a null maxed over the SAME columns
+            nb_all = (np.nanmax(np.where(np.isnan(nulls), -np.inf, nulls), axis=1)
+                      if len(nulls) else np.zeros(0))
+            nn = np.where(is_comp[None, :], -np.inf, nulls) if len(nulls) else nulls
+            nb_bio = (np.nanmax(np.where(np.isnan(nn), -np.inf, nn), axis=1)
+                      if len(nulls) else np.zeros(0))
+            base |= {
+                "null_best_global_auc_mean": float(np.mean(nb_all)) if len(nb_all) else None,
+                "null_best_global_auc_sd": float(np.std(nb_all)) if len(nb_all) else None,
+                "null_bestbio_global_auc_mean": float(np.mean(nb_bio)) if len(nb_bio) else None,
+                "null_bestbio_global_auc_sd": float(np.std(nb_bio)) if len(nb_bio) else None,
             }
 
             # the activation-selected protein set, once per unit (not once per concept)
@@ -415,11 +544,33 @@ def main() -> None:
                     f"{prefix}_top_proteins_n": n_t,
                 }
 
+            if args.bundle and matched:
+                bundles.append({
+                    **{k: base[k] for k in ("unit_index", "u", "group", "own_u",
+                                            "block", "neuron_in_block")},
+                    "corpus_percentiles": {
+                        "p0_1": float(np.percentile(v_np.astype(np.float32), 0.1)),
+                        "median": float(np.median(v_np.astype(np.float32))),
+                        "p99_9": float(np.percentile(v_np.astype(np.float32), 99.9))},
+                    "proteins": bundle_unit(
+                        v_np.astype(np.float32), spans, labels, concept_names,
+                        prot_meta, META_COLS, args.bundle_per_band,
+                        args.bundle_window, args.bundle_mark_frac, props),
+                })
+
             b = int(np.nanargmax(auc_g))
-            row = {**base, **report(b, "best")}
-            if len(nulls) and np.std(nulls) > 0:
+            auc_bio = np.where(is_comp, np.nan, auc_g)
+            row = {**base, **report(b, "best"),
+                   "best_is_composition": bool(is_comp[b])}
+            if not np.all(np.isnan(auc_bio)):
+                bb = int(np.nanargmax(auc_bio))
+                row |= report(bb, "bestbio")
+                if len(nb_bio) and np.std(nb_bio) > 0:
+                    row["bestbio_global_auc_z"] = float(
+                        (auc_g[bb] - np.mean(nb_bio)) / np.std(nb_bio))
+            if len(nb_all) and np.std(nb_all) > 0:
                 row["best_global_auc_z"] = float(
-                    (auc_g[b] - np.mean(nulls)) / np.std(nulls))
+                    (auc_g[b] - np.mean(nb_all)) / np.std(nb_all))
             if is_winner:
                 for r in sel[sel.feature_index == unit].itertuples():
                     c = name_to_col.get(r.concept)
@@ -436,6 +587,20 @@ def main() -> None:
 
     df = pd.DataFrame(rows)
     df.to_csv(out / "localization.csv", index=False, float_format="%.6f")
+    if args.bundle:
+        (out / "explainer_bundle.json").write_text(json.dumps({
+            "meta": {"config": args.config, "split": args.split,
+                     "u": ur, "draws": args.draws, "seed": args.seed,
+                     "n_proteins": int(len(spans)), "n_residues": n_res,
+                     "bands": [b for b, _ in BANDS],
+                     "per_band": args.bundle_per_band,
+                     "window": args.bundle_window,
+                     "mark_frac": args.bundle_mark_frac,
+                     "marking": "fraction of the UNIT'S CORPUS max, not the "
+                                "protein max -- see bundle_unit()"},
+            "units": bundles}, indent=1))
+        print(f"[loc] wrote {out / 'explainer_bundle.json'} "
+              f"({len(bundles)} units)")
 
     # ---- the comparison this script exists for ------------------------------------
     m = df[df.matched_u_pass]
@@ -461,7 +626,18 @@ def main() -> None:
                 "null_best_global_auc": float(s.null_best_global_auc_mean.mean()),
                 "z_mean": (float(s.best_global_auc_z.mean())
                            if "best_global_auc_z" in s else None),
+                "frac_best_is_composition": (float(s.best_is_composition.mean())
+                                             if "best_is_composition" in s else None),
             }
+            if "bestbio_global_auc" in s:
+                summary[f"{g}_bestbio"] = {
+                    "n": int(len(s)),
+                    **{a: float(s[f"bestbio_{a}"].mean())
+                       for a in aggs if f"bestbio_{a}" in s},
+                    "null_bestbio_global_auc": float(s.null_bestbio_global_auc_mean.mean()),
+                    "z_mean": (float(s.bestbio_global_auc_z.mean())
+                               if "bestbio_global_auc_z" in s else None),
+                }
     if "own_global_auc" in df.columns:
         for tag, sub in (("own_u", df[df.own_u == df.u]), ("matched_u", m)):
             s = sub[(sub.group == "winner")].dropna(subset=["own_global_auc"])
