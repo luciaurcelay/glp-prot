@@ -1,0 +1,348 @@
+# Autointerp for GLP meta-neurons — strategy, pipeline, and what would kill each claim
+
+Authoritative task list for the autointerp port. Written 2026-11-16, after the three
+reference implementations were read in the clones rather than recalled. Companion docs:
+`docs/steering_history.md` (the lab notebook, read first), `docs/plan_650m_scaling.md`
+(the probing side), `docs/INTERPLM_MAP.md` (what to reuse).
+
+Status at the time of writing: Stage A is built and queued, Stage B is built and queued
+behind it as a positive control only, Stage C is designed and unbuilt, Stage D is designed
+and unbuilt. Nothing below is a result.
+
+---
+
+## 0. The gap this has to fill, given what the workshop paper already concedes
+
+The accepted Interp4Discovery paper (NeurIPS 2026) makes two contributions and weakens
+both itself. The target is ICML main track, so the question is not "what else can we
+measure" but **what survives the paper's own counter-arguments.**
+
+**On the lens side the paper's falsification test already explains the result away.** Table
+1 gives GLP 0.903 vs SAE 0.845 at 8M and 0.932 vs 0.872 at 650M over the 110 frozen
+concepts — but §4.2 then reports that each winning meta-neuron is largely a linear read-out
+of the SAE dictionary (median R² 0.76 / 0.73) and that a joint probe over 20 SAE features
+matches it on **94 of 104** and **101 of 105** concepts. The paper's own conclusion: *"the
+single-unit advantage seems to be concentration"*, not new information. A main-track
+reviewer will apply that same argument to any new probing number, and should.
+
+So **more probing cannot be the extension**. What the concentration result does not touch
+is everything it never tested:
+
+- it was run only on the **110 curated concepts** and only on the **110 winning units**.
+  Nothing is known about the other 122,770 units, which is where a monosemanticity claim
+  actually lives — and it is why Luo et al.'s headline is a **1000-unit random sample**,
+  not the probe winners;
+- a concept can be separated *pooled over the corpus* by a unit that fires over whole
+  proteins which merely **contain** the annotated region. Probing scores both the same, so
+  "the meta-neuron isolates the concept" is, as stated, unsupported at residue level;
+- most importantly, the falsification test is only runnable **where an annotation exists**.
+  A unit whose content has no Swiss-Prot column cannot be probed, so it cannot be shown to
+  be spanned by the dictionary either. That is the one place where "concentration" is not
+  an available rebuttal — and the paper names it as future work: *"automated interpretation
+  of individual units and of the manifold's local geometry could characterise what they
+  encode beyond them."*
+
+**The extension is therefore describability, not detectability**: under one protocol, are
+GLP meta-neurons describable in natural language — and more so than SAE features — on units
+nobody selected? That is a different axis from Table 1, and §6.5 below says how to stop the
+concentration argument from eating it too.
+
+Secondary, and cheap because it falls out of the same pass: the **locality** check that
+turns "isolates a concept" from a pooled claim into a per-residue one (§3).
+
+---
+
+## 1. The three tiers, which must never be conflated
+
+| tier | units | vocabulary | what it is |
+|---|---|---|---|
+| **1 confirmation** | the 110 probing winners | their own concept, given | not discovery; checks localization |
+| **2 coverage** | 1000 seeded random units | best of 224 kept columns (114 never probed) | bounded discovery, inside the annotation vocabulary |
+| **3 discovery** | units that fail tier 2 | none — free text | the only tier where something outside the vocabulary can appear; needs the LLM |
+
+`--all-columns` widens tier 2 to all **364** parsed columns (the 140 extra were dropped
+for rarity, not irrelevance).
+
+**20 of the 224 kept columns are `amino_acid_*`** — the identity of the residue itself. A
+unit that fires on lysines localizes `amino_acid_K` perfectly while encoding nothing
+biological. Every tier-2 number is therefore reported twice: `best_*` over all 224 (what a
+monosemanticity claim would count) and `bestbio_*` over the 204 that are not composition,
+each against a null maxed over the **same** columns. Never quote one as the other.
+
+---
+
+## 2. Pipeline
+
+```
+                      ┌─────────────────────────── on the GPU, inside a job ──┐
+ probing_partial.jsonl│                                                        │
+ (winners, by val AUC)│   STAGE A  autointerp_localization.py                  │
+          │           │   ───────────────────────────────────                  │
+          ├──────────▶│   meta-neuron bank at u  ──▶ per-residue activations   │
+          │           │        (1 seeded draw, fp16, one pass per u)           │
+ aa_concepts.npz      │                    │                                   │
+ (per-residue labels) ├───────────────────▶│  rank residues, score every       │
+          │           │                    │  concept: AUC + AP                │
+ protein_data.tsv     │                    ▼                                   │
+ + 10 properties      │   localization.csv        explainer_bundle.json         │
+          └──────────▶│   (the measurement)       (proteins at 5 levels,        │
+                      │                            marked residues, annots)     │
+                      └────────┬──────────────────────────┬────────────────────┘
+                               │                          │
+                   ┌───────────▼──────────┐    ┌──────────▼─────────────────────┐
+                   │ GATE 1  read 20 rows │    │ STAGE B  autointerp_explain.py │
+                   │ positive control:    │◀───│ local gemma-3-27b-it, greedy   │
+                   │ known concept vs     │    │ ──▶ description + locus +      │
+                   │ the description      │    │     confidence                 │
+                   └───────────┬──────────┘    └──────────┬─────────────────────┘
+                               │ pass                      │
+                               ▼                           ▼
+                   ┌───────────────────────────────────────────────────────────┐
+                   │ STAGE C  simulate  (held-out proteins the explainer never │
+                   │ saw).  protein level: predict 0-10  ──▶ Pearson/Spearman  │
+                   │        residue level: predict WHICH positions ──▶ AUC     │
+                   │        (reuses Stage A's rank_metrics)                    │
+                   └───────────────────────┬───────────────────────────────────┘
+                                           ▼
+                   ┌───────────────────────────────────────────────────────────┐
+                   │ STAGE D  the same B+C on InterPLM SAE features.           │
+                   │ identical prompts, identical model, simulator blind to    │
+                   │ the arm  ──▶ two correlation distributions                │
+                   └───────────────────────────────────────────────────────────┘
+```
+
+Splits, because selection otherwise hides inside the number: the bundle's proteins
+**explain** (A), a second set **chooses** among candidate descriptions (B, only if
+`--n-candidates > 1`, which is Banerjee et al.'s design), a third set **reports** (C).
+
+---
+
+## 3. Stage A — localization (built, queued)
+
+`scripts/autointerp_localization.py`, `tests/test_autointerp_localization.py`,
+`scripts/cluster/submit_autointerp_localization.sh`. Job 49106347.
+
+**Metric.** Within a protein, rank residues by the unit's activation and ask whether the
+concept's annotated residues sit on top: AUC (`0.5` = chance) and AP (which penalizes the
+same miss harder when positives are rare — a 2-residue active site in a 400-residue
+protein makes AUC look optimistic). Both read the whole ranking, so there is **no top-k and
+no activation threshold to choose**, and both are invariant to monotone per-protein
+rescaling, which means Luo et al.'s divide-by-the-max is already absorbed.
+
+**Three aggregations**, because "the ranking" is ambiguous:
+
+| name | protein set | selected on activation? |
+|---|---|---|
+| `global` | every residue of every protein, pooled | no — and for a winner it is directly comparable to its probing AUC, so it doubles as a cross-check |
+| `random_proteins` | 50 drawn at random from those containing the concept | no |
+| `top_proteins` | the 20 the unit activates most (Luo et al.'s pool) | **yes** — answers "inside the proteins it likes", nothing more |
+
+The best concept is searched on `global` **only**, so the per-protein numbers never pick
+the concept they then report.
+
+**Null.** `best_*` is a max over hundreds of concepts and is inflated by construction. The
+search is repeated on `--n-perm` permutations of the ranking and reported as a z. The CPU
+smoke earns the warning: on 8 proteins the permuted null was already **0.88**, with one
+random unit scoring 0.93 *below* its own null. Own-concept AUC has a null of exactly 0.5
+and needs no permutation.
+
+**Timestep.** Winners at the `u` that won them **and** at `u=0.9`; random units at 0.9
+only. Compare winners-vs-random at the matched pass; quote own-u separately. Reading the
+two groups at different `u` would confound unit with timestep.
+
+**Ties are mid-ranked**, and that is load-bearing: activations are fp16, ties are common,
+and ordinal ranks leak a residue's sequence position into its AUC (measured before the
+fix: a permutation null of 0.384 instead of 0.5 for a concept in the protein's first half).
+
+---
+
+## 4. Stage B — explain (built, queued as a control only)
+
+`scripts/autointerp_explain.py`, `scripts/llm_local.py`. Job 49106787, `MODE=control`.
+
+**Input per unit** (the bundle): proteins at five activation **levels** — `top`, `high`,
+`mid`, `low`, `inactive` — each with the window around its peak, residues marked `<<…>>`,
+the Swiss-Prot features covering the marked residues, the protein's condensed annotations
+and its ten computed properties.
+
+Four decisions and why:
+
+- **Levels, not just the top.** InterPLM's load-bearing choice
+  (`InterPLM/interplm/dashboard/help_notes.py:16`): given only top proteins an explainer
+  writes "fires on X" and the simulator has no gradation left to predict, so the
+  correlation it scores is vacuous.
+- **Marking normalized by the unit's CORPUS max**, not each protein's own. Luo et al.
+  divide per document, which is right when every document shown is a top one; here the low
+  bands exist on purpose and per-protein normalization would stamp confident marks on a
+  protein that barely activates.
+- **Both granularities in one prompt**, with the model told to choose: `<locus>RESIDUE` if
+  the marks fall in a kind of region, `PROTEIN` if the activation tracks a whole-protein
+  property, `NEITHER` otherwise. Resolves the per-residue/per-protein dilemma by measuring
+  it instead of assuming it.
+- **Composition separated.** `amino_acid_*` features are shown as "amino acids at the
+  marked residues", not as Swiss-Prot concepts, because telling the explainer that a marked
+  K carries the concept `amino_acid_K` is a tautology dressed as evidence.
+
+Excluded from the prompt on purpose, after reading a raw one: `/evidence="ECO:…|PDB:…"`
+(≈1000 chars/protein of accession numbers) and the `HELIX/STRAND/TURN/MOD_RES` coordinate
+dumps — whatever of them overlaps the activating residues is already stated explicitly.
+The bundle keeps both, so this is revisitable without another GPU pass.
+
+**Judge.** `gemma-3-27b-it`, already on scratch (52 GB bf16, from the nla_sae project),
+greedy. Declare the deviation: Luo et al. use GPT-4o-mini, Banerjee et al. GPT-4.1-nano,
+InterPLM Claude — so absolute describability is not comparable to theirs; the GLP-vs-SAE
+comparison is, as long as both arms get the identical model, prompt and decoding.
+
+---
+
+## 5. Stage C — simulate (designed, unbuilt)
+
+The protocol InterPLM and Banerjee et al. share, and the reason to prefer them over Luo et
+al. here: Luo's judge returns consistency/complexity 1–5, which is an opinion; a simulator
+returns a correlation, which is a measurement.
+
+| level | the simulator is asked | scored by | precedent |
+|---|---|---|---|
+| protein | "how strongly does this neuron activate on this protein, 0–10" | Pearson + Spearman vs the real per-protein activation | InterPLM, Banerjee et al. |
+| residue | "which positions does it activate on" | AUC of the predicted set against the real per-residue ranking | **none — ours** |
+
+The residue level is the point of doing this per residue at all, and it is free: it reuses
+`rank_metrics` from Stage A. Neither reference can do it, because their features are
+described from protein-level properties.
+
+The simulator never sees activations, marks, bands, the arm, the group, or any probing
+number — pinned by `test_simulator_prompt_hides_activations`.
+
+Still to build: the held-out protein sampler, the candidate loop (`--n-candidates`, T=0.9,
+pick by the *select* split), and the scoring driver. Cost is the binding constraint: 1000
+units × 20 held-out proteins ≈ 22k calls ≈ 17M prefill tokens, which is one to one and a
+half hours of H100 on a 27B model, so it needs either two 2 h jobs or 10 proteins.
+
+---
+
+## 6. Stage D — the comparison that is the publishable result (designed, unbuilt)
+
+Run B+C unchanged on InterPLM's SAE features and compare the two correlation
+distributions. Their released `LLM_Autointerp.csv` carries `(Feature, Summary,
+Correlation)` and their dashboard treats `Correlation > 0.5` as usable
+(`InterPLM/interplm/dashboard/app.py:128`), which is an external check — but the number we
+report must be recomputed by our own pipeline, or it compares our judge to Claude.
+
+Three requirements, each of which can silently void the comparison:
+
+1. **Identical prompt shape.** Nothing in the prompt builder reads the arm; pinned by
+   `test_explainer_prompt_is_level_ordered_and_arm_blind`.
+2. **The same unit sample discipline.** Random samples of the same size from each bank,
+   plus each side's own probing winners, reported separately.
+3. **Matched describability input.** An SAE feature is sparse and a meta-neuron is dense,
+   so the five bands are not the same object on both sides. This is the one place the
+   comparison may be unfair by construction, and it has to be addressed before the run, not
+   after: either match on activation quantiles (what the bands already do) and say so, or
+   report both and show the conclusion does not turn on it.
+
+---
+
+## 6.5 The falsification test, on the describability axis — do not skip this
+
+§4.2 of the paper killed its own lens result by regressing the winning meta-neuron on the
+SAE dictionary. The identical move is available against a describability result — *"your
+unit is describable because the dictionary already spans it"* — and if we do not run it
+first, a reviewer will, and the extension dies exactly like Table 1 did.
+
+So the falsification is part of the experiment, not a rebuttal held in reserve. Three
+tests, in increasing strength, on the **random** sample (not the winners):
+
+1. **Linear recoverability, as in §4.2 but on unprobed units.** Regress each described
+   meta-neuron on the full 10,240-feature SAE dictionary and report held-out R². The
+   paper's 0.76/0.73 was measured on units that *won an annotated concept*, i.e. on units
+   selected to be annotation-aligned, which is the most favourable case for the dictionary.
+   The honest prediction, to write down before running it: R² on random units will be
+   **lower**, because there is no annotation steering the selection toward the dictionary's
+   own basis. If it is not lower, the concentration verdict generalises and the lens
+   contribution is finished — say so.
+2. **Description transfer.** Take the description our pipeline writes for a GLP unit and
+   ask the simulator to predict the activation of the **best-matching SAE feature** from it.
+   If a GLP unit's description predicts an SAE feature as well as it predicts the GLP unit,
+   the two carry the same thing and GLP only renamed it.
+3. **k-feature describability.** The analogue of the paper's `k*`: how many SAE features
+   must be shown to the explainer jointly before its description of them predicts the GLP
+   unit as well as the GLP unit's own description does. A `k*` of 1 means the dictionary
+   holds it as one atom; a large or unreachable `k*` is the describability version of
+   concentration — and, unlike Table 1's version, it is a *positive* claim about the
+   meta-neuron being the unit of description.
+
+Test 3 is the one worth the compute, because it is the only one that can produce a result
+the concentration argument cannot absorb. Build 1 and 2 first anyway: they are cheap and
+they bound what 3 can mean.
+
+---
+
+## 6.6 What this changes in the paper
+
+| paper location | change |
+|---|---|
+| §4.2 (lens) | add a describability subsection: random-unit coverage and the GLP-vs-SAE correlation distributions; keep the concentration finding, now bounded to annotation-aligned winners |
+| §3.2 (methods) | add the localization metric and the explain→simulate→correlate protocol, with the judge declared as an open model |
+| new table | per-arm describability: n units, parsed-contract rate, mean simulator correlation (protein and residue level), fraction above InterPLM's 0.5 usability bar |
+| Appendix D (falsification) | extend with §6.5's three tests, on random units |
+| §5 (conclusions) | the future-work sentence about automated interpretation becomes a result, or an explicit null |
+
+What this does **not** fix, and what main track will also ask about, is the editing side:
+the naturalness failure is traced to the decoder (§4.3), the beam decoder is measured but
+weakly steering, and step 4 (in-sampler guidance) has never run. Autointerp strengthens the
+lens half only. If the describability result comes out null, the lens half has no
+counter-argument left and the submission has to stand on the editing half — which is
+currently a negative result. Worth deciding that order of risk **before** spending the
+compute.
+
+---
+
+## 7. Preregistered decision rules
+
+Written before the numbers exist, in this repo's §53 style. Each is a gate: failing it
+stops the stage rather than reframing it.
+
+- **Gate 1 (Stage B, the positive control).** 20 winners with near-perfect own-concept
+  localization. If a human reading the 20 rows judges fewer than **12** descriptions as
+  naming the right biology, the judge is the bottleneck: stop, and either change model or
+  abandon Stage C. The `hint_mentions_concept` flag is a skim aid, **not** the criterion —
+  paraphrases miss it ("linker histone" for `Domain_H15`).
+- **Gate 2 (Stage A, tier 1).** If the winners' own-concept `global` AUC does not
+  reproduce their probing AUC to within ~0.05, the pass is mis-wired (wrong `u`, wrong
+  column join) and nothing downstream is interpretable.
+- **Gate 3 (Stage A, tier 2).** The claim "meta-neurons are monosemantic in general"
+  requires the random sample's `bestbio` z to be positive and separated from zero. A
+  positive `best` z with a null `bestbio` z means we found composition detectors, and must
+  be reported as exactly that.
+- **Gate 4 (Stage D).** A GLP-vs-SAE difference counts only if it survives on **both**
+  simulator levels, or is explicitly reported as level-specific. One level moving is a
+  half-result, in this project's own idiom (`§41`: a method must move both axes).
+- **Gate 5 (§6.5, the one that decides whether this is publishable).** A describability
+  lead over the SAE counts as a NEW contribution only if it is not absorbed by the
+  concentration argument: random-unit R² on the SAE dictionary must come out below the
+  paper's 0.76/0.73, or `k*` for describability must exceed 1 for a clear majority. If
+  neither holds, the honest report is "the concentration verdict extends to describability"
+  and the lens half of the ICML story is a null. Decide that before the compute, not
+  after.
+
+What would make the whole thing a null and should be said plainly if so: random units
+score at their permutation null, the winners localize no better than `top_proteins`
+selection explains, and the SAE and GLP describability distributions overlap.
+
+---
+
+## 8. Known risks, recorded now
+
+- **The judge is a confound.** A weak judge degrades both arms and compresses the
+  difference. Gate 1 bounds it; a sanity re-run of a subset on a stronger model is the fix
+  if a key ever appears.
+- **`top_proteins` is selected on activation** and will flatter every unit. It is reported
+  because it is Luo et al.'s reading, next to two unselected aggregations.
+- **Tier 3 has no metric.** A description of something outside the vocabulary cannot be
+  scored against annotations at all; the only honest score for it is the simulator
+  correlation, which is why Stage C is not optional.
+- **Queue, not compute, is the bottleneck.** `acc_debug` rejects every submission with
+  `QOSMaxSubmitJobPerUserLimit` on an empty queue — a leaked per-user counter, most likely
+  from the 2026-11-13 `scontrol update qos=acc_debug` promote followed by a cancel. It
+  needs a slurmctld restart or a BSC ticket; until then everything runs on `acc_bsccs`
+  with ~20 h waits.
