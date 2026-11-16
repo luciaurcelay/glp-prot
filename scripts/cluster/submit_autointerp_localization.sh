@@ -46,6 +46,7 @@ python scripts/autointerp_localization.py \
   --config "$CONFIG" --eval-dir "$EVAL_DIR" --probing "$PROBING" --out "$OUT" \
   --split "${SPLIT:-test}" --n-shards "${N_SHARDS:-1}" --draws "${DRAWS:-1}" \
   --n-random "${N_RANDOM:-1000}" --u-random "${U_RANDOM:-0.9}" \
-  --top-proteins "${TOP_PROTEINS:-20}" --min-proteins "${MIN_PROTEINS:-3}" \
+  --top-proteins "${TOP_PROTEINS:-20}" \
+  --n-random-proteins "${N_RANDOM_PROTEINS:-50}" \
   --n-perm "${N_PERM:-10}" --max-units "${MAX_UNITS:-0}" \
   --batch-size "${BATCH_SIZE:-1024}" "${@:5}"
