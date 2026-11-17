@@ -195,7 +195,7 @@ comparison is, as long as both arms get the identical model, prompt and decoding
 
 ---
 
-## 5. Stage C — simulate (designed, unbuilt)
+## 5. Stage C — simulate (BUILT 2026-11-17)
 
 The protocol InterPLM and Banerjee et al. share, and the reason to prefer them over Luo et
 al. here: Luo's judge returns consistency/complexity 1–5, which is an opinion; a simulator
@@ -213,10 +213,24 @@ described from protein-level properties.
 The simulator never sees activations, marks, bands, the arm, the group, or any probing
 number — pinned by `test_simulator_prompt_hides_activations`.
 
-Still to build: the held-out protein sampler, the candidate loop (`--n-candidates`, T=0.9,
-pick by the *select* split), and the scoring driver. Cost is the binding constraint: 1000
-units × 20 held-out proteins ≈ 22k calls ≈ 17M prefill tokens, which is one to one and a
-half hours of H100 on a 27B model, so it needs either two 2 h jobs or 10 proteins.
+**Built 2026-11-17**: `autointerp_explain.py simulate`,
+`scripts/cluster/submit_autointerp_simulate.sh`, 6 tests. The held-out sampler is
+`--bundle-heldout-per-band` in Stage A (default 4 → 20 per unit, half `select` half
+`report`, no extra GPU); the candidate loop is Stage B's `--n-candidates`; the driver
+scores and summarizes. Two things it refuses to do, both because they would look like
+results: it **exits** on a bundle with no `heldout_proteins` rather than scoring on the
+proteins the explainer was shown, and it reports `nan` rather than 0.0 for a unit whose
+held-out spread has no gradation to predict.
+
+**One blocker to run it: the existing 650M bundle predates the flag**, so Stage A's
+bundle-writing must run again. `bundle_unit` was deliberately restructured so the SHOWN
+proteins do not depend on `heldout_per_band` (pinned by test) — therefore the 20
+descriptions already in `docs/autointerp/650m_explain/` stay valid and Stage B does
+**not** need re-running.
+
+Cost: the 20-unit control is ~400 calls, minutes. The 1000-unit random sample is ~20k
+calls ≈ 17M prefill tokens, one to one and a half hours of H100 on a 27B model, so either
+two 2 h jobs or `--bundle-heldout-per-band 2`.
 
 ---
 
