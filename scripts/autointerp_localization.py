@@ -498,55 +498,22 @@ def main() -> None:
                 continue
             is_winner = unit in winners
 
-            # ---- ORIENTATION. Meta-neurons are SIGNED -- SiLU(gate_proj(x) *
-            # time_proj(t)) * up_proj(x) takes either sign -- unlike SAE features, which
-            # are non-negative, so this never arises in InterPLM and has no precedent to
-            # copy. A unit may carry its concept in its NEGATIVE tail. The 1-D probe we
-            # are compared against is direction-agnostic (its logistic coefficient may be
-            # negative), while ranking activations ascending is not, so an inhibitory unit
-            # scores near 0: perfect localization read as total failure. Measured on the
-            # 2026-11-16 650M pass, 91 of 168 winner rows (54%) sat below 0.5, bimodally
-            # (74 rows in [0.0,0.1], 60 in [0.9,1.0]), and folding to max(auc,1-auc)
-            # reproduced the probing AUC to 0.042 mean absolute -- i.e. the pass was right
-            # and only its sign convention was missing.
+            # NO per-unit orientation here, deliberately: `fca1a2b` settled that and
+            # settled it against us. Flipping a unit by its tails was OUR convention, not
+            # Luo et al.'s, whose released code touches sign in exactly one place --
+            # `glp/script_probe.py:73`, abs() on the diff-of-means -- which decides which
+            # unit WINS, not how to read one. The ranking stays on the raw value and the
+            # inverted case is made VISIBLE instead, by `corpus_percentiles`
+            # (p0.1 / median / p99.9) in each bundle entry.
             #
-            # Orient ONCE per unit, here, before anything downstream consumes v_np: AP and
-            # the activation-selected protein set are direction-sensitive and cannot be
-            # fixed by folding the AUC afterwards, and `bundle_unit` is max-oriented
-            # throughout (argsort(-pmax), peak=argmax, marks on high values), so for an
-            # inverted unit the explainer would be shown the wrong tail of the corpus.
-            # For rank-based AUC, AUC(-v) == 1 - AUC(v), so flipping is analytic.
-            ref = None
-            if is_winner:
-                own = [name_to_col.get(r.concept)
-                       for r in sel[sel.feature_index == unit].itertuples()]
-                own = [c for c in own if c is not None and not np.isnan(auc_g[c])]
-                if own:
-                    ref = max(own, key=lambda c: abs(auc_g[c] - 0.5))
-            if ref is not None:
-                sign = -1.0 if auc_g[ref] < 0.5 else 1.0
-                sign_ref = concept_names[ref]
-            else:
-                # A random unit has no concept given a priori, and orienting it by
-                # argmax|auc-0.5| over the concept scan would choose the sign using the
-                # same data the tier-2 z-score is then measured against -- selection bias
-                # straight into Gate 3's null. Use an intrinsic, concept-INDEPENDENT
-                # convention instead: put the unit's long tail on the positive side. A
-                # meta-neuron that detects something is sparsely active, so the detecting
-                # tail is the skewed one, and the choice cannot borrow from the labels.
-                x = v_np.astype(np.float32)
-                x = x - x.mean()
-                sd = float(x.std()) or 1.0
-                sign = -1.0 if float((x ** 3).mean()) / sd ** 3 < 0 else 1.0
-                sign_ref = "__skew__"
-            if sign < 0:
-                v_np = (-(v_np.astype(np.float32))).astype(v_np.dtype)
-                auc_g = 1.0 - auc_g
-                if len(nulls):
-                    nulls = 1.0 - nulls
-
+            # Orienting winners by their own probed concept would be worse than the
+            # convention already rejected, because that concept is the LABEL: it would let
+            # the describability pipeline see the annotation before the explainer does, and
+            # asymmetrically, since SAE features are non-negative and have no orientation
+            # to gain. Stage D's GLP-vs-SAE comparison is the publishable result and it
+            # cannot afford that. Direction belongs in the AUC READING (`*_global_auc_folded`
+            # below), which is analysis, never in the activations the pipeline consumes.
             base = {
-                "sign": sign, "sign_ref_concept": sign_ref,
                 "unit_index": unit, "u": u,
                 "group": "winner" if is_winner else "random",
                 "own_u": own_u.get(unit), "matched_u_pass": bool(matched),
@@ -583,6 +550,17 @@ def main() -> None:
                 return {
                     f"{prefix}_concept": concept_names[col],
                     f"{prefix}_global_auc": float(auc_g[col]),
+                    # Direction-agnostic reading of the SAME number, reported beside it and
+                    # never substituted for it. Gate 2 compares this pass against a 1-D
+                    # probe whose logistic coefficient may be negative, so the probe is
+                    # direction-agnostic and a raw ascending rank is not: an inhibitory
+                    # unit scores near 0, which is perfect localization read as failure.
+                    # On the 2026-11-16 650M pass the raw own-concept AUC had median 0.229
+                    # against the probe's 0.971 and correlation +0.012, while this folded
+                    # column lands within 0.042 mean absolute, 125/168 inside 0.05 -- i.e.
+                    # Gate 2 passes and only the reading was missing. Folding here keeps
+                    # that fact in the analysis without flipping any activation.
+                    f"{prefix}_global_auc_folded": float(max(auc_g[col], 1.0 - auc_g[col])),
                     f"{prefix}_global_ap": float(average_precision_score(lab, v_np.astype(np.float32))),
                     f"{prefix}_n_proteins_with_concept": int(len(pres)),
                     f"{prefix}_random_proteins_auc": a_r,
