@@ -335,3 +335,15 @@ that one field if you need this path exercised.
 - **Login-node shells may have a low `ulimit -t` (CPU time) cap** (300s as of
   2026-07-28) that can kill a `pip install` mid-`torch`-build. Check `ulimit -St`;
   if hit, use `--only-binary=:all:` or install packages one at a time.
+- **The login nodes HAVE GPUs, and the 300s cap is what makes them nearly useless.**
+  `alogin4` carries 4x H100 64 GB, usually with one or two idle, so a 52 GB model does
+  load and run there — tempting when `acc_debug` is leaked and `acc_bsccs` is an hour
+  deep. It does not finish. Measured 2026-11-17: `autointerp_explain.py` with
+  gemma-3-27b-it got through **11 of 20** units, then `SIGKILL` (exit 137) with no
+  traceback and no kernel OOM record — ~75 s of model load plus ~20 s/unit is the 300 s
+  cap almost exactly. The cap is CPU time, not wall time, and **`ulimit -Ht` is also 300**,
+  so it cannot be raised from the shell (only a soft limit below the hard one can).
+  Budget ~2-3 min of real work per login-node invocation, or use a compute node.
+  Corollary: anything run there must checkpoint incrementally if it is to be resumable —
+  `autointerp_explain.py` appends to `explanations.jsonl` and resumes from it by default
+  (`--restart` to ignore), which is the only reason those 11 units were not lost.
