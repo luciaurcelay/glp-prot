@@ -20,8 +20,14 @@
 #
 # The model is read from disk (scratch, from the nla_sae project) and nothing is
 # downloaded: compute nodes have no network, and env_mn5.sh sets HF_HUB_OFFLINE=1 for
-# exactly that reason. gemma-3-27b-it is 52 GB in bf16, which fits an 80 GB H100 with
-# room for the ~4k-token prompts; GLP_LLM_PATH=gemma2-2b-it is the fast plumbing check.
+# exactly that reason. gemma-3-27b-it is 52 GB in bf16; GLP_LLM_PATH=gemma2-2b-it is the
+# fast plumbing check.
+#
+# BATCH_SIZE IS 1, and that is not conservatism. MN5's acc H100s are the 64 GB SXM part,
+# not the 80 GB one this header used to assume: the node reports 65247 MiB, so 52 GB of
+# weights leave ~11 GB, and four concurrent ~4k-token prompts do not fit. Job 49111402
+# (2026-11-16) died at BATCH_SIZE=4 with `OutOfMemory: tried to allocate 894.00 MiB` in
+# Gemma3's MLP during the FIRST chunk's prefill. Raise it only with --gres=gpu:2.
 #
 # Needs Stage A's outputs, so submit it with a dependency on that job:
 #   sbatch --dependency=afterok:<stage-A-jobid> scripts/cluster/submit_autointerp_explain.sh
@@ -30,6 +36,11 @@
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:-.}"
 source scripts/cluster/env_mn5.sh
+
+# 52 GB of weights in a 64 GB card leaves little headroom, so hand the allocator back the
+# reserved-but-unallocated blocks instead of letting fragmentation turn into an OOM (the
+# 49111402 traceback's own suggestion: 1.78 GB was reserved and unused when it died).
+export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
 
 BUNDLE="${1:-docs/autointerp/650m_localization/explainer_bundle.json}"
 LOC="${2:-docs/autointerp/650m_localization/localization.csv}"
@@ -48,10 +59,10 @@ nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || true
 if [ "$MODE" = "control" ]; then
   python scripts/autointerp_explain.py positive-control \
     --bundle "$BUNDLE" --localization "$LOC" --out "$OUT" \
-    --n "${N_CONTROL:-20}" --batch-size "${BATCH_SIZE:-4}" \
+    --n "${N_CONTROL:-20}" --batch-size "${BATCH_SIZE:-1}" \
     --max-new-tokens "${MAX_NEW_TOKENS:-256}" ${GLP_LLM_PATH:+--model "$GLP_LLM_PATH"}
 else
   python scripts/autointerp_explain.py explain \
-    --bundle "$BUNDLE" --out "$OUT" --batch-size "${BATCH_SIZE:-4}" \
+    --bundle "$BUNDLE" --out "$OUT" --batch-size "${BATCH_SIZE:-1}" \
     --max-new-tokens "${MAX_NEW_TOKENS:-256}" ${GLP_LLM_PATH:+--model "$GLP_LLM_PATH"}
 fi
