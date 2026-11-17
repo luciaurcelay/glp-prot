@@ -381,22 +381,44 @@ Two things this is **not**:
 
 ### What replaces it
 
-Gate 1 splits in two, both reported, neither sufficient alone:
+**The annotations stay in the prompt.** Both references print them and we follow them;
+nothing in this amendment changes the pipeline's inputs. What was wrong is narrower, and
+it is ours alone: Gate 1 is the only place in this project that scores a description by
+**whether it names the concept**, and that is the one scoring rule the printed annotation
+can satisfy for free.
 
-- **Gate 1a — contract and judge sanity.** On the 20 control rows: ≥18/20 must meet the
-  output contract, and on the subset where the concept IS printed, ≥6/7 must name it.
-  Failing 1a means the harness or the model is broken, which is the only thing the original
-  gate could actually detect. Measured: **20/20 and 7/7 — passes.**
-- **Gate 1b — describability, blinded.** Re-run the same 20 units with
-  `concepts_at_marked_residues` **withheld**, scored against the held-out probed concept.
-  This is the number Stage C and Stage D need, because a GLP-vs-SAE describability
-  comparison is only meaningful if neither arm is being handed its own label. Threshold:
-  ≥8/20, i.e. clearly above the 2/13 floor the unblinded run already shows for unprinted
-  concepts. **Not yet run — this is the next compute, and it is cheap (one 20-unit pass).**
+Neither reference scores naming. InterPLM and Banerjee et al. both score by **simulation**
+(§5): hand the description to a second model, ask it to predict the activation on
+**held-out** proteins, and correlate against the truth. Under that rule an annotation in
+the explainer's prompt gives nothing away, because the answer is a number about proteins
+the simulator never saw. That is why they can print the concept and still measure
+something. InterPLM says as much from the other direction (§3.5): there is "only a weak
+dependence between a feature's Swiss-Prot concept prediction performance and its LLM
+description accuracy".
 
-The sequencing consequence: **Stage C is not abandoned on the current numbers.** The
-original gate would have stopped it; the stop was triggered by the metric, not by the
-judge, and the decision is deferred to Gate 1b.
+So Gate 1 is not re-specified to fix the prompt. It is **cut back to what it was for**:
+
+- **Gate 1 (as amended) — contract and judge sanity, annotations included.** On the 20
+  unblinded control rows: ≥ 18/20 must meet the output contract, and on the subset where
+  the concept IS printed, ≥ 6/7 must name it. That is the whole gate, and it is all the
+  original could actually detect — "is the judge wired up and does it read the prompt it
+  is given", asked before paying for Stage C. Measured: **20/20 and 7/7 — passes.**
+- **Describability is Stage C's measurement, not Gate 1's.** The original gate was
+  overloaded: a 12/20 naming threshold was asked to stand in for a correlation that only
+  the simulator can produce. The honest sequencing consequence is therefore that **Stage C
+  is not abandoned, and is the thing actually blocking** — it is designed and unbuilt.
+- **`--blind` is a diagnostic, demoted.** It withholds the marked-residue features and the
+  annotation block while keeping sequence, activations, composition and properties. It has
+  one real job, in **Stage D**: the GLP and SAE arms must not receive the printed-concept
+  hint at different rates, since a difference in hint rate would read as a difference in
+  describability. Measure the hint rate per arm first (it is free, computed from the
+  bundle); run the blinded arm only if the two arms differ. Do **not** treat a blinded
+  naming score as the headline describability number — that would be a metric no
+  reference uses, on a prompt no reference runs.
+
+For the record, since it is a real measurement even if it is not the gate: blinded naming
+performance on these 20 is **unrun**, and the unblinded 2/13 on unprinted concepts is the
+nearest thing to a floor we have.
 
 ### Harness defect this uncovered
 
