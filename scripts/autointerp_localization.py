@@ -270,7 +270,8 @@ BANDS = (("top", 0.0), ("high", 0.01), ("mid", 0.10), ("low", 0.50), ("inactive"
 def bundle_unit(v: np.ndarray, spans: pd.DataFrame, labels: np.ndarray,
                 concept_names: list[str], meta: pd.DataFrame, meta_cols: list[str],
                 per_band: int, window: int, mark_frac: float,
-                props: pd.DataFrame | None) -> list[dict]:
+                props: pd.DataFrame | None,
+                heldout_per_band: int = 0) -> tuple[list[dict], list[dict]]:
     """Proteins at several activation levels, with marked residues and annotations.
 
     LEVELS, not just the top, because that is InterPLM's load-bearing design choice
@@ -278,6 +279,24 @@ def bundle_unit(v: np.ndarray, spans: pd.DataFrame, labels: np.ndarray,
     at different levels"). Given only top-activating proteins an explainer writes "fires
     on X" and a simulator has no gradation left to predict, so the correlation it scores
     would be vacuous.
+
+    Returns (shown, heldout). `heldout` is Stage C's target set and the explainer never
+    sees it: `heldout_per_band` further proteins are taken from each band, disjoint from
+    the shown ones by the same `seen` set. Without it Stage C has nothing to score --
+    the simulator would be asked to predict activations on the very proteins whose
+    activations were printed in the prompt that produced the description, which measures
+    recall of the prompt, not describability.
+
+    Heldout rows carry the TRUTH (`window_activations_normalized`,
+    `max_activation_normalized`) because the scorer needs it, and deliberately omit
+    `marked_positions_1idx` / `concepts_at_marked_residues`: `simulator_prompt` reads
+    neither, so omitting them means a future edit there cannot leak the answer even by
+    accident. `tests/test_autointerp_explain.py::test_simulator_prompt_hides_activations`
+    is the standing guard.
+
+    Each heldout row is tagged `split`: `select` chooses among candidate descriptions
+    (Banerjee et al.'s design, only when --n-candidates > 1) and `report` is what gets
+    reported. The two never mix, because selection otherwise hides inside the number.
 
     MARKING IS NORMALIZED BY THE UNIT'S CORPUS MAXIMUM, not by each protein's own max.
     Luo et al. divide by the document max, which is right when every document shown is a
@@ -289,55 +308,79 @@ def bundle_unit(v: np.ndarray, spans: pd.DataFrame, labels: np.ndarray,
     pmax = np.array([v[s:e].max() for s, e in zip(starts, ends)])
     order = np.argsort(-pmax)
     scale = float(np.abs(pmax[order[0]])) or 1.0
-    out, seen = [], set()
-    for band, frac in BANDS:
-        at = int(frac * (len(order) - 1))
-        # walk forward past proteins an earlier band already took: with a small corpus
-        # the band offsets collide (0.01 * 14 == 0), and the same protein showing up as
-        # both `top` and `high` would tell the explainer the levels are meaningless.
-        picked = 0
-        for pi in order[at:]:
-            if picked >= per_band:
-                break
-            if int(pi) in seen:
-                continue
-            seen.add(int(pi)); picked += 1
-            s, e = int(starts[pi]), int(ends[pi])
-            seq = str(spans.sequence.iloc[pi])
-            loc = v[s:e].astype(np.float32)
-            norm = loc / scale
-            peak = int(np.argmax(loc))
-            half = window // 2
-            w0, w1 = max(0, peak - half), min(len(seq), peak + half + 1)
-            marked = np.flatnonzero(norm[w0:w1] >= mark_frac) + w0
-            at_marked: dict[str, int] = {}
-            if len(marked):
-                hits = labels[s + marked].sum(axis=0)
-                at_marked = {concept_names[c]: int(hits[c])
-                             for c in np.flatnonzero(hits)}
-            row = {
-                "accession": str(meta["Entry"].iloc[pi]), "band": band,
-                "protein_rank_by_activation": int(np.where(order == pi)[0][0]) + 1,
-                "max_activation": float(loc[peak]),
-                "max_activation_normalized": float(norm[peak]),
-                "peak_position_1idx": peak + 1,
-                "window_start_1idx": w0 + 1,
-                "window_sequence": seq[w0:w1],
-                "window_activations_normalized": [round(float(x), 3) for x in norm[w0:w1]],
-                "marked_positions_1idx": [int(p) + 1 for p in marked],
-                "concepts_at_marked_residues": at_marked,
-                "protein_annotations": {c: (None if c not in meta.columns
-                                            or pd.isna(meta[c].iloc[pi])
-                                            else str(meta[c].iloc[pi]))
-                                        for c in meta_cols},
-            }
-            if props is not None:
-                acc = row["accession"]
-                if acc in props.index:
-                    row["properties"] = {k: float(x) for k, x in
-                                         props.loc[acc].items() if np.isfinite(x)}
-            out.append(row)
-    return out
+    out, heldout, seen = [], [], set()
+    # TWO PASSES OVER THE BANDS, shown first, and this ordering is load-bearing: `seen`
+    # is shared across bands, so interleaving would let the `top` band's held-out picks
+    # consume the proteins the `high` band would otherwise SHOW. The shown set would then
+    # depend on heldout_per_band -- i.e. turning Stage C on would silently change Stage
+    # B's prompts and invalidate every description already written. Caught by
+    # test_heldout_proteins_are_disjoint_and_stripped, which pins shown == shown at
+    # heldout_per_band 0 and 4.
+    for want_heldout, n_want in ((False, per_band), (True, heldout_per_band)):
+        if n_want <= 0:
+            continue
+        for band, frac in BANDS:
+            at = int(frac * (len(order) - 1))
+            # walk forward past proteins an earlier band already took: with a small
+            # corpus the band offsets collide (0.01 * 14 == 0), and the same protein
+            # showing up as both `top` and `high` would tell the explainer the levels
+            # are meaningless. A corpus too small for the LAST band simply yields fewer
+            # proteins there; it never duplicates.
+            picked = 0
+            for pi in order[at:]:
+                if picked >= n_want:
+                    break
+                if int(pi) in seen:
+                    continue
+                seen.add(int(pi))
+                is_heldout = want_heldout
+                # alternate, so neither subset is systematically the higher-activating
+                # one within its band
+                ho_split = "select" if picked % 2 == 0 else "report"
+                picked += 1
+                s, e = int(starts[pi]), int(ends[pi])
+                seq = str(spans.sequence.iloc[pi])
+                loc = v[s:e].astype(np.float32)
+                norm = loc / scale
+                peak = int(np.argmax(loc))
+                half = window // 2
+                w0, w1 = max(0, peak - half), min(len(seq), peak + half + 1)
+                marked = np.flatnonzero(norm[w0:w1] >= mark_frac) + w0
+                at_marked: dict[str, int] = {}
+                if len(marked):
+                    hits = labels[s + marked].sum(axis=0)
+                    at_marked = {concept_names[c]: int(hits[c])
+                                 for c in np.flatnonzero(hits)}
+                row = {
+                    "accession": str(meta["Entry"].iloc[pi]), "band": band,
+                    "protein_rank_by_activation": int(np.where(order == pi)[0][0]) + 1,
+                    "max_activation": float(loc[peak]),
+                    "max_activation_normalized": float(norm[peak]),
+                    "peak_position_1idx": peak + 1,
+                    "window_start_1idx": w0 + 1,
+                    "window_sequence": seq[w0:w1],
+                    "window_activations_normalized": [round(float(x), 3) for x in norm[w0:w1]],
+                    "marked_positions_1idx": [int(p) + 1 for p in marked],
+                    "concepts_at_marked_residues": at_marked,
+                    "protein_annotations": {c: (None if c not in meta.columns
+                                                or pd.isna(meta[c].iloc[pi])
+                                                else str(meta[c].iloc[pi]))
+                                            for c in meta_cols},
+                }
+                if is_heldout:
+                    # Drop what only the explainer needs. The truth stays (the scorer reads
+                    # it); the marks and the concepts covering them go, so no future edit to
+                    # `simulator_prompt` can print the answer by accident.
+                    for k in ("marked_positions_1idx", "concepts_at_marked_residues"):
+                        row.pop(k)
+                    row["split"] = ho_split
+                if props is not None:
+                    acc = row["accession"]
+                    if acc in props.index:
+                        row["properties"] = {k: float(x) for k, x in
+                                             props.loc[acc].items() if np.isfinite(x)}
+                (heldout if is_heldout else out).append(row)
+    return out, heldout
 
 
 def main() -> None:
@@ -372,6 +415,13 @@ def main() -> None:
                           "several activation levels with marked residues and the "
                           "annotations covering them (input for autointerp_explain.py)")
     ap_.add_argument("--bundle-per-band", type=int, default=2)
+    ap_.add_argument("--bundle-heldout-per-band", type=int, default=4,
+                     help="further proteins per band, written to heldout_proteins and "
+                          "NEVER shown to the explainer: Stage C's target set. 4 gives "
+                          "20 per unit, half tagged `select` (choosing among candidate "
+                          "descriptions) and half `report`. 0 reproduces the pre-Stage-C "
+                          "bundle. Costs no extra GPU -- the activations are already in "
+                          "hand when this runs.")
     ap_.add_argument("--bundle-window", type=int, default=121)
     ap_.add_argument("--bundle-mark-frac", type=float, default=0.7,
                      help="mark residues at >= this fraction of the unit's CORPUS max "
@@ -579,10 +629,11 @@ def main() -> None:
                         "p0_1": float(np.percentile(v_np.astype(np.float32), 0.1)),
                         "median": float(np.median(v_np.astype(np.float32))),
                         "p99_9": float(np.percentile(v_np.astype(np.float32), 99.9))},
-                    "proteins": bundle_unit(
+                    **dict(zip(("proteins", "heldout_proteins"), bundle_unit(
                         v_np.astype(np.float32), spans, labels, concept_names,
                         prot_meta, META_COLS, args.bundle_per_band,
-                        args.bundle_window, args.bundle_mark_frac, props),
+                        args.bundle_window, args.bundle_mark_frac, props,
+                        args.bundle_heldout_per_band))),
                 })
 
             b = int(np.nanargmax(auc_g))
@@ -623,6 +674,7 @@ def main() -> None:
                      "per_band": args.bundle_per_band,
                      "window": args.bundle_window,
                      "mark_frac": args.bundle_mark_frac,
+                     "heldout_per_band": args.bundle_heldout_per_band,
                      "marking": "fraction of the UNIT'S CORPUS max, not the "
                                 "protein max -- see bundle_unit()"},
             "units": bundles}, indent=1))

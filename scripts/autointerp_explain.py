@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -375,6 +376,236 @@ def score_residue_prediction(predicted_1idx: list[int], acts: list[float],
     return float(auc[0])
 
 
+# ---------------------------------------------------------------------------------
+#  Stage C -- simulate: the number that makes a description a measurement
+# ---------------------------------------------------------------------------------
+def heldout_rows(unit: dict, split: str | None = None) -> list[dict]:
+    """The unit's Stage C target proteins, optionally one `split` of them.
+
+    Empty for a bundle written before `--bundle-heldout-per-band` existed; the driver
+    treats that as a hard error rather than scoring on the shown proteins, because
+    scoring a description on the proteins that produced it measures recall of the
+    prompt and would look like a result.
+    """
+    ho = unit.get("heldout_proteins") or []
+    return [p for p in ho if split is None or p.get("split") == split]
+
+
+def simulate_targets(p: dict, level: str) -> tuple[list[float], tuple[int, int]]:
+    """(truth, window bounds) for one held-out protein at one level.
+
+    protein level: a single number, the peak activation as a fraction of the unit's
+    corpus maximum -- the same scale the explainer's prompt used, so "10" means "as
+    strongly as this unit ever fires".
+    residue level: the per-residue profile, scored by ranking, so its scale is free.
+    """
+    w0 = p.get("window_start_1idx", 1)
+    acts = p.get("window_activations_normalized") or []
+    hi = w0 + len(acts) - 1
+    if level == "protein":
+        return [float(p.get("max_activation_normalized") or 0.0)], (w0, hi)
+    return [float(x) for x in acts], (w0, hi)
+
+
+def score_unit_level(rows: list[dict], level: str) -> dict:
+    """Aggregate one unit's per-protein simulator answers into Stage C's score.
+
+    protein level: Pearson AND Spearman of predicted-vs-true across the unit's held-out
+    proteins, which is InterPLM's and Banerjee et al.'s metric. It needs >= 3 answered
+    proteins and non-constant truth; a unit whose held-out band spread collapsed to one
+    value has no gradation to predict and is reported as nan, never as 0.
+    residue level: the mean per-protein ranking AUC, our addition, with the count of
+    proteins it averaged over -- a mean over 2 proteins is not the same measurement as
+    a mean over 10, and the n must travel with it.
+    """
+    from scipy.stats import pearsonr, spearmanr
+
+    ok = [r for r in rows if r.get("parsed_ok")]
+    if level == "protein":
+        pred = [r["predicted"] for r in ok]
+        true = [r["true"] for r in ok]
+        out = {"n_proteins": len(ok), "n_asked": len(rows),
+               "pearson": float("nan"), "spearman": float("nan")}
+        if len(ok) >= 3 and len(set(true)) > 1 and len(set(pred)) > 1:
+            out["pearson"] = float(pearsonr(pred, true).statistic)
+            out["spearman"] = float(spearmanr(pred, true).statistic)
+        return out
+    aucs = [r["auc"] for r in ok if r.get("auc") is not None
+            and not math.isnan(r["auc"])]
+    return {"n_proteins": len(aucs), "n_asked": len(rows),
+            "residue_auc": float(np.mean(aucs)) if aucs else float("nan"),
+            "residue_auc_median": float(np.median(aucs)) if aucs else float("nan")}
+
+
+def simulate_one(chat, description: str, prots: list[dict], level: str,
+                 batch_size: int, temperature: float, seed: int) -> list[dict]:
+    """Ask the simulator about every protein in `prots` and score each answer."""
+    rows: list[dict] = []
+    for i in range(0, len(prots), batch_size):
+        chunk = prots[i:i + batch_size]
+        raws = chat.chat([simulator_prompt(description, p, level) for p in chunk],
+                         temperature=temperature, seed=seed)
+        for p, raw in zip(chunk, raws):
+            truth, (lo, hi) = simulate_targets(p, level)
+            rec = {"accession": p["accession"], "band": p.get("band"),
+                   "split": p.get("split"), "level": level, "raw": raw}
+            if level == "protein":
+                v = parse_protein_level(raw)
+                rec.update(parsed_ok=v is not None, predicted=v, true=truth[0])
+            else:
+                pos = parse_residue_positions(raw, lo, hi)
+                rec.update(parsed_ok=pos is not None,
+                           n_predicted=None if pos is None else len(pos))
+                rec["auc"] = (score_residue_prediction(pos, truth, lo)
+                              if pos else float("nan"))
+            rows.append(rec)
+    return rows
+
+
+def run_simulate(args) -> None:
+    """Stage C driver. Scores descriptions Stage B already wrote; writes no descriptions.
+
+    SELECTION IS SEPARATED FROM REPORTING, which is the whole reason the held-out set is
+    split in two. With several candidate descriptions per unit (Banerjee et al. sample m
+    at T=0.9), the `select` proteins choose the winner and the `report` proteins score
+    it. Choosing and reporting on one set would report the maximum of m noisy
+    correlations as if it were one measurement -- upward-biased by construction, and the
+    bias grows with m, so it would reward sampling harder rather than describing better.
+    """
+    from llm_local import LocalChat, resolve_model
+
+    bundle = json.loads(Path(args.bundle).read_text())
+    by_index = {u["unit_index"]: u for u in bundle["units"]}
+    exp = [json.loads(l) for l in
+           Path(args.explanations).read_text().splitlines() if l.strip()]
+    kept = [r for r in exp if r.get("parsed_ok") and r.get("description")]
+    if not kept:
+        sys.exit(f"no parsed descriptions in {args.explanations} -- Stage B first")
+    print(f"[sim] {len(kept)}/{len(exp)} descriptions usable")
+
+    cands: dict[int, list[dict]] = {}
+    for r in kept:
+        cands.setdefault(r["unit_index"], []).append(r)
+    missing = [i for i in cands if not heldout_rows(by_index.get(i, {}))]
+    if missing:
+        sys.exit(f"{len(missing)} units have no heldout_proteins (e.g. {missing[:3]}). "
+                 "This bundle predates --bundle-heldout-per-band; re-run Stage A with "
+                 "it. Refusing to score on the proteins the explainer was shown.")
+
+    out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
+    per_protein = out / "simulations.jsonl"
+    per_unit = out / "simulation_scores.jsonl"
+    done: set[tuple] = set()
+    if per_unit.exists() and not args.restart:
+        done = {(json.loads(l)["unit_index"], json.loads(l)["level"])
+                for l in per_unit.read_text().splitlines() if l.strip()}
+        print(f"[sim] resuming, {len(done)} (unit, level) pairs already scored")
+    elif args.restart:
+        for f in (per_protein, per_unit):
+            f.unlink(missing_ok=True)
+
+    levels = args.levels.split(",")
+    todo = [(i, lv) for i in sorted(cands) for lv in levels if (i, lv) not in done]
+    print(f"[sim] model={resolve_model(args.model)}  units={len(cands)}  "
+          f"levels={levels}  to do={len(todo)}", flush=True)
+    if not todo:
+        return
+
+    chat = LocalChat(model_path=args.model or "",
+                     max_new_tokens=args.max_new_tokens).load()
+    for n, (idx, level) in enumerate(todo, 1):
+        unit = by_index[idx]
+        group = cands[idx]
+        # ---- selection, only when there is something to select among ----------------
+        chosen, selection = group[0], None
+        if len(group) > 1:
+            sel_prots = heldout_rows(unit, "select")
+            scored = []
+            for c in group:
+                rows = simulate_one(chat, c["description"], sel_prots, "protein",
+                                    args.batch_size, args.sim_temperature, args.seed)
+                s = score_unit_level(rows, "protein")
+                scored.append((s["pearson"], c, s))
+            # nan-safe: a candidate the simulator could not score never wins
+            scored.sort(key=lambda t: (-1e9 if math.isnan(t[0]) else t[0]),
+                        reverse=True)
+            chosen = scored[0][1]
+            selection = {"n_candidates": len(group), "on": "select",
+                         "pearson_by_candidate": [
+                             {"candidate": c.get("candidate"), **s}
+                             for _, c, s in scored],
+                         "chosen_candidate": chosen.get("candidate")}
+        # ---- reporting ---------------------------------------------------------------
+        rep_prots = heldout_rows(unit, "report")
+        rows = simulate_one(chat, chosen["description"], rep_prots, level,
+                            args.batch_size, args.sim_temperature, args.seed)
+        score = score_unit_level(rows, level)
+        with open(per_protein, "a") as f:
+            for r in rows:
+                f.write(json.dumps({"unit_index": idx, **r}) + "\n")
+        rec = {"unit_index": idx, "level": level, "group": unit.get("group"),
+               "u": unit.get("u"), "block": unit.get("block"),
+               "neuron_in_block": unit.get("neuron_in_block"),
+               "description": chosen["description"],
+               "locus": chosen.get("locus"), "confidence": chosen.get("confidence"),
+               "explainer_model": chosen.get("model"),
+               "explainer_blind": chosen.get("blind"),
+               "simulator_model": chat.model_path,
+               "sim_temperature": args.sim_temperature, "seed": args.seed,
+               "on": "report", **score}
+        if selection:
+            rec["selection"] = selection
+        if "_control" in unit:
+            rec["control"] = unit["_control"]
+        with open(per_unit, "a") as f:
+            f.write(json.dumps(rec) + "\n")
+        key = "pearson" if level == "protein" else "residue_auc"
+        print(f"[sim] {n}/{len(todo)}  unit {idx} {level}: {key}="
+              f"{score.get(key):.3f} on {score['n_proteins']}/{score['n_asked']}",
+              flush=True)
+
+    summarize_simulations(per_unit, levels)
+
+
+def summarize_simulations(per_unit: Path, levels: list[str]) -> None:
+    """Print the distributions, and InterPLM's own usability threshold beside them."""
+    recs = [json.loads(l) for l in per_unit.read_text().splitlines() if l.strip()]
+    print("\n=== STAGE C ===")
+    for level in levels:
+        rs = [r for r in recs if r["level"] == level]
+        if not rs:
+            continue
+        if level == "protein":
+            v = np.array([r["pearson"] for r in rs], dtype=float)
+            v = v[~np.isnan(v)]
+            if not len(v):
+                print(f"{level}: no scorable units"); continue
+            # InterPLM's dashboard calls a description usable at Correlation > 0.5
+            # (`InterPLM/interplm/dashboard/app.py:128`). Quoted as THEIR threshold on a
+            # different model and corpus, so it is a reference line, not our criterion.
+            print(f"{level}: n={len(v)}  mean Pearson {v.mean():.3f}  "
+                  f"median {np.median(v):.3f}  >0.5: {int((v > 0.5).sum())}/{len(v)}")
+            s = np.array([r["spearman"] for r in rs], dtype=float)
+            s = s[~np.isnan(s)]
+            print(f"{'':9} mean Spearman {s.mean():.3f}  median {np.median(s):.3f}")
+        else:
+            v = np.array([r["residue_auc"] for r in rs], dtype=float)
+            v = v[~np.isnan(v)]
+            if not len(v):
+                print(f"{level}: no scorable units"); continue
+            print(f"{level}: n={len(v)}  mean AUC {v.mean():.3f}  "
+                  f"median {np.median(v):.3f}  >0.6: {int((v > 0.6).sum())}/{len(v)}  "
+                  f"(0.5 is chance)")
+    byloc: dict = {}
+    for r in recs:
+        if r["level"] == "protein" and not math.isnan(r.get("pearson", float("nan"))):
+            byloc.setdefault(r.get("locus"), []).append(r["pearson"])
+    if len(byloc) > 1:
+        print("\nby the explainer's own locus call (does it know what it described?):")
+        for k, vs in sorted(byloc.items(), key=lambda kv: -len(kv[1])):
+            print(f"  {str(k):8} n={len(vs):3}  mean Pearson {np.mean(vs):.3f}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -409,6 +640,12 @@ def main() -> None:
         q.add_argument("--seed", type=int, default=0)
         q.add_argument("--restart", action="store_true",
                        help="ignore an existing explanations.jsonl instead of resuming")
+        q.add_argument("--n-candidates", type=int, default=1,
+                       help="sample this many descriptions per unit and let Stage C's "
+                            "`select` proteins choose among them -- Banerjee et al.'s "
+                            "design (Appendix B: m hypotheses at T=0.9, keep the one "
+                            "maximizing the simulator's Pearson). >1 forces a sampling "
+                            "temperature, since m greedy draws are m copies.")
         q.add_argument("--blind", action="store_true",
                        help="withhold the Swiss-Prot features on the marked residues and "
                             "the protein annotation block, so the judge cannot read the "
@@ -425,6 +662,34 @@ def main() -> None:
                            help="column to take the top --n winners on; the default is "
                                 "the unbiased per-protein aggregation, not the "
                                 "activation-selected one")
+    p_sim = sub.add_parser("simulate",
+                           help="Stage C: score the descriptions by how well they "
+                                "predict activation on HELD-OUT proteins")
+    p_sim.add_argument("--bundle", required=True,
+                       help="must carry heldout_proteins (Stage A with "
+                            "--bundle-heldout-per-band)")
+    p_sim.add_argument("--explanations", required=True,
+                       help="explanations.jsonl from Stage B")
+    p_sim.add_argument("--out", required=True)
+    p_sim.add_argument("--model", default=None,
+                       help="simulator model. Default is the explainer's model, which "
+                            "is the comparable choice (all three references use one "
+                            "model for both); point it elsewhere only to test judge "
+                            "sensitivity, and say so when quoting the number.")
+    p_sim.add_argument("--levels", default="protein,residue",
+                       help="protein (InterPLM/Banerjee's metric), residue (ours), or "
+                            "both. Gate 4 wants a difference to survive on both.")
+    p_sim.add_argument("--batch-size", type=int, default=1)
+    p_sim.add_argument("--max-new-tokens", type=int, default=64,
+                       help="the simulator answers a number or a short position list, "
+                            "so this is far smaller than the explainer's budget")
+    p_sim.add_argument("--sim-temperature", type=float, default=0.0,
+                       help="greedy: the simulator is a measuring instrument, and "
+                            "sampling it would add variance to the score itself")
+    p_sim.add_argument("--seed", type=int, default=0)
+    p_sim.add_argument("--restart", action="store_true",
+                       help="discard existing simulation files instead of resuming")
+
     args = ap.parse_args()
 
     if args.cmd == "prompt":
@@ -450,6 +715,8 @@ def main() -> None:
                 print(f"----- {m['role']} -----\n{m['content']}\n")
     elif args.cmd in ("explain", "positive-control"):
         run_explain(args)
+    elif args.cmd == "simulate":
+        run_simulate(args)
 
 
 def _select_units(bundle: dict, args) -> list[dict]:
@@ -519,16 +786,29 @@ def run_explain(args) -> None:
     units = _select_units(bundle, args)
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     jsonl = out / "explanations.jsonl"
-    done: set[int] = set()
+    # m candidate descriptions per unit (Banerjee et al.); m greedy draws would be m
+    # identical strings, so >1 requires sampling. Raise temperature rather than silently
+    # producing duplicates the selector then "chooses" between.
+    m = max(1, args.n_candidates)
+    temperature = args.temperature
+    if m > 1 and temperature <= 0.0:
+        temperature = 0.9
+        print(f"[explain] --n-candidates {m} with greedy decoding would give {m} "
+              f"identical draws; using temperature 0.9 (Banerjee et al.'s value)")
+
+    done: set[tuple[int, int]] = set()
     if jsonl.exists() and not args.restart:
-        done = {json.loads(l)["unit_index"]
+        done = {(json.loads(l)["unit_index"], json.loads(l).get("candidate", 0))
                 for l in jsonl.read_text().splitlines() if l.strip()}
-        print(f"[explain] resuming, {len(done)} units already described")
+        print(f"[explain] resuming, {len(done)} (unit, candidate) pairs already done")
     elif args.restart and jsonl.exists():
         jsonl.unlink()
-    todo = [u for u in units if u["unit_index"] not in done]
-    print(f"[explain] model={resolve_model(args.model)}  units={len(todo)}  "
-          f"temperature={args.temperature}", flush=True)
+    # Candidate-major, so an interrupted run leaves every unit with the same number of
+    # candidates rather than the first few units with all m and the rest with none.
+    todo = [(u, c) for c in range(m) for u in units
+            if (u["unit_index"], c) not in done]
+    print(f"[explain] model={resolve_model(args.model)}  units={len(units)}  "
+          f"candidates={m}  prompts={len(todo)}  temperature={temperature}", flush=True)
     if not todo:
         return
 
@@ -536,16 +816,23 @@ def run_explain(args) -> None:
                      max_new_tokens=args.max_new_tokens).load()
     for i in range(0, len(todo), args.batch_size):
         chunk = todo[i:i + args.batch_size]
-        raws = chat.chat([explainer_prompt(u, blind=args.blind) for u in chunk],
-                         temperature=args.temperature, seed=args.seed)
+        # Each candidate gets its own seed, or sampling with a fixed seed returns the
+        # same draw m times and the selection step becomes a no-op dressed as a choice.
+        raws: list[str] = []
+        for cand in sorted({c for _, c in chunk}):
+            part = [u for u, c in chunk if c == cand]
+            raws += chat.chat([explainer_prompt(u, blind=args.blind) for u in part],
+                              temperature=temperature, seed=args.seed + cand)
+        chunk = sorted(chunk, key=lambda uc: uc[1])
         with open(jsonl, "a") as f:
-            for u, raw in zip(chunk, raws):
+            for (u, cand), raw in zip(chunk, raws):
                 parsed = parse_explanation(raw)
                 rec = {"unit_index": u["unit_index"], "u": u["u"],
                        "group": u["group"], "block": u["block"],
                        "neuron_in_block": u["neuron_in_block"],
-                       "model": chat.model_path, "temperature": args.temperature,
-                       "seed": args.seed, "blind": bool(args.blind),
+                       "model": chat.model_path, "temperature": temperature,
+                       "seed": args.seed + cand, "candidate": cand,
+                       "blind": bool(args.blind),
                        "parsed_ok": parsed is not None,
                        **(parsed or {}), "raw": raw}
                 if "_control" in u:

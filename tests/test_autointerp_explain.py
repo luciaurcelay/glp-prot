@@ -208,9 +208,160 @@ def test_explain_end_to_end_with_a_mock_model(tmp_path, monkeypatch):
     out = tmp_path / "o"
     args = types.SimpleNamespace(cmd="explain", bundle=str(bundle), out=str(out),
                                  model=None, batch_size=2, max_new_tokens=32,
-                                 temperature=0.0, seed=0, restart=False)
+                                 temperature=0.0, seed=0, restart=False,
+                                 blind=False, n_candidates=1)
     ax.run_explain(args)
     recs = [json.loads(l) for l in (out / "explanations.jsonl").read_text().splitlines()]
     assert len(recs) == 1 and recs[0]["parsed_ok"] and recs[0]["locus"] == "RESIDUE"
     ax.run_explain(args)          # resume: nothing new
     assert len((out / "explanations.jsonl").read_text().strip().splitlines()) == 1
+
+
+# ---------------------------------------------------------------------------------
+#  Stage C -- the scoring is where a wrong number looks like a result
+# ---------------------------------------------------------------------------------
+def _heldout(band="top", peak=1.0, split="report", acc="P00002"):
+    """A held-out row as `bundle_unit` writes it: truth kept, marks and concepts gone."""
+    return {"accession": acc, "band": band, "max_activation": 5.0,
+            "max_activation_normalized": peak, "peak_position_1idx": 4,
+            "window_start_1idx": 11, "window_sequence": "ACDEFGHIK",
+            "window_activations_normalized": [0.1, 0.2, 0.9, 1.0, 0.8,
+                                              0.1, 0.0, 0.0, 0.0],
+            "protein_annotations": {"Protein names": "Held out"},
+            "properties": {"gravy": 0.1}, "split": split}
+
+
+def test_heldout_rows_filter_by_split_and_default_to_empty():
+    from scripts.autointerp_explain import heldout_rows
+
+    unit = {"heldout_proteins": [_heldout(split="select"), _heldout(split="report")]}
+    assert len(heldout_rows(unit)) == 2
+    assert [p["split"] for p in heldout_rows(unit, "report")] == ["report"]
+    # a pre-Stage-C bundle must come back empty, so the driver can refuse rather than
+    # silently fall back to the proteins the explainer was shown
+    assert heldout_rows({"proteins": [_protein()]}) == []
+
+
+def test_simulate_targets_scale_matches_the_explainer_prompt():
+    from scripts.autointerp_explain import simulate_targets
+
+    p = _heldout(peak=0.42)
+    truth, (lo, hi) = simulate_targets(p, "protein")
+    assert truth == [0.42]            # fraction of the unit's CORPUS max, as shown
+    assert (lo, hi) == (11, 19)       # window bounds, 1-indexed, inclusive
+    prof, _ = simulate_targets(p, "residue")
+    assert len(prof) == len(p["window_activations_normalized"])
+
+
+def test_score_unit_level_refuses_to_score_without_gradation():
+    from scripts.autointerp_explain import score_unit_level
+    import math as _m
+
+    # constant truth: nothing to correlate with, and 0.0 would read as "failed"
+    flat = [{"parsed_ok": True, "predicted": float(i), "true": 1.0} for i in range(5)]
+    assert _m.isnan(score_unit_level(flat, "protein")["pearson"])
+    # too few answers
+    few = [{"parsed_ok": True, "predicted": 1.0, "true": 0.1},
+           {"parsed_ok": True, "predicted": 9.0, "true": 0.9}]
+    assert _m.isnan(score_unit_level(few, "protein")["pearson"])
+    # a perfect monotone description scores 1.0, and n_asked keeps the unparsed rows
+    good = [{"parsed_ok": True, "predicted": v * 10, "true": v}
+            for v in (0.1, 0.3, 0.5, 0.9)] + [{"parsed_ok": False}]
+    s = score_unit_level(good, "protein")
+    assert s["pearson"] == pytest.approx(1.0) and s["spearman"] == pytest.approx(1.0)
+    assert s["n_proteins"] == 4 and s["n_asked"] == 5
+
+
+def test_score_unit_level_residue_mean_carries_its_n():
+    from scripts.autointerp_explain import score_unit_level
+
+    rows = [{"parsed_ok": True, "auc": 1.0}, {"parsed_ok": True, "auc": 0.5},
+            {"parsed_ok": True, "auc": float("nan")}, {"parsed_ok": False}]
+    s = score_unit_level(rows, "residue")
+    assert s["residue_auc"] == pytest.approx(0.75)
+    assert s["n_proteins"] == 2 and s["n_asked"] == 4
+
+
+def test_simulate_end_to_end_selects_on_one_set_and_reports_on_the_other(tmp_path,
+                                                                        monkeypatch):
+    """Two candidates, and the one chosen on `select` is the one reported on `report`.
+
+    The mock simulator answers with the candidate's own number, so candidate 1 correlates
+    perfectly with the truth and candidate 0 anti-correlates. If selection ever leaked
+    into reporting, the reported Pearson would be the max of the two by construction.
+    """
+    import types
+
+    import scripts.autointerp_explain as ax
+    from scripts.llm_local import LocalChat
+
+    peaks = [0.1, 0.4, 0.7, 1.0]
+    ho = ([_heldout(peak=v, split="select", acc=f"S{i}") for i, v in enumerate(peaks)]
+          + [_heldout(peak=v, split="report", acc=f"R{i}")
+             for i, v in enumerate(peaks)])
+    unit = {"unit_index": 7, "u": 0.9, "group": "random", "block": 0,
+            "neuron_in_block": 7, "proteins": [_protein()], "heldout_proteins": ho}
+    bundle = tmp_path / "b.json"
+    bundle.write_text(json.dumps({"meta": {}, "units": [unit]}))
+
+    exp = tmp_path / "explanations.jsonl"
+    exp.write_text("\n".join(json.dumps(
+        {"unit_index": 7, "candidate": c, "parsed_ok": True,
+         "description": f"CAND{c}", "locus": "PROTEIN", "confidence": 3,
+         "model": "MOCK"}) for c in (0, 1)) + "\n")
+
+    def mock(msgs):
+        user = msgs[-1]["content"]
+        acc = [w for w in user.split() if w.startswith(("S", "R"))][0]
+        rank = int(acc[1])
+        # CAND1 tracks the truth; CAND0 runs backwards
+        return str(rank * 2.5) if "CAND1" in user else str(10 - rank * 2.5)
+
+    fake = types.SimpleNamespace(
+        LocalChat=lambda **kw: LocalChat(mock=mock, **{
+            k: v for k, v in kw.items() if k in ("model_path", "max_new_tokens")}),
+        resolve_model=lambda p: "MOCK")
+    monkeypatch.setitem(__import__("sys").modules, "llm_local", fake)
+
+    out = tmp_path / "o"
+    args = types.SimpleNamespace(cmd="simulate", bundle=str(bundle),
+                                 explanations=str(exp), out=str(out), model=None,
+                                 levels="protein", batch_size=2, max_new_tokens=16,
+                                 sim_temperature=0.0, seed=0, restart=False)
+    ax.run_simulate(args)
+    recs = [json.loads(l) for l in
+            (out / "simulation_scores.jsonl").read_text().splitlines()]
+    assert len(recs) == 1
+    r = recs[0]
+    assert r["selection"]["chosen_candidate"] == 1
+    assert r["description"] == "CAND1"
+    assert r["on"] == "report" and r["n_proteins"] == 4
+    assert r["pearson"] == pytest.approx(1.0)
+    # the per-protein file must hold the REPORT accessions, not the select ones
+    rows = [json.loads(l) for l in (out / "simulations.jsonl").read_text().splitlines()]
+    assert {x["accession"] for x in rows} == {"R0", "R1", "R2", "R3"}
+
+    ax.run_simulate(args)         # resume: nothing re-scored
+    assert len((out / "simulation_scores.jsonl").read_text().strip().splitlines()) == 1
+
+
+def test_simulate_refuses_a_bundle_without_heldout_proteins(tmp_path, monkeypatch):
+    """The failure mode that would look like a result: scoring on the shown proteins."""
+    import types
+
+    import scripts.autointerp_explain as ax
+
+    unit = {"unit_index": 1, "proteins": [_protein()]}
+    bundle = tmp_path / "b.json"
+    bundle.write_text(json.dumps({"meta": {}, "units": [unit]}))
+    exp = tmp_path / "e.jsonl"
+    exp.write_text(json.dumps({"unit_index": 1, "parsed_ok": True,
+                               "description": "Fires on X."}) + "\n")
+    args = types.SimpleNamespace(cmd="simulate", bundle=str(bundle),
+                                 explanations=str(exp), out=str(tmp_path / "o"),
+                                 model=None, levels="protein", batch_size=1,
+                                 max_new_tokens=16, sim_temperature=0.0, seed=0,
+                                 restart=False)
+    with pytest.raises(SystemExit) as e:
+        ax.run_simulate(args)
+    assert "heldout" in str(e.value)
