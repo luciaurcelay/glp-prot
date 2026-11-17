@@ -9,6 +9,8 @@ Status at the time of writing: Stage A is built and queued, Stage B is built and
 behind it as a positive control only, Stage C is designed and unbuilt, Stage D is designed
 and unbuilt. Nothing below is a result.
 
+**Current status and the next session's starting point: §9 (session log), at the end.**
+
 ---
 
 ## 0. The gap this has to fill, given what the workshop paper already concedes
@@ -467,3 +469,56 @@ that fix must be re-parsed before its counts are quoted.
   from the 2026-11-13 `scontrol update qos=acc_debug` promote followed by a cancel. It
   needs a slurmctld restart or a BSC ticket; until then everything runs on `acc_bsccs`
   with ~20 h waits.
+
+---
+
+## 9. Session log — resume here
+
+### 2026-11-17 (evening): Stage C's first run is queued
+
+**Where it stands.** Stage A ran on 110 winners and 1000 random units (job 49148707).
+Gate 2 passes when folded (§7). Stage B has run for the **20 positive controls only**, and
+the amended Gate 1 passes (20/20, 7/7). Stage C has **never produced a number**. Gate 3's
+inputs are in `650m_localization/localization_summary.json`, but **no verdict has been
+written**: random `best` z is 1.22 against the winners' 1.37, both nulls are 0.871, and the
+composition share is 0.0. Record a verdict, with the per-unit spread and not only the mean,
+before the 1000-unit run.
+
+**In the queue (submitted 2026-11-17, both on `acc_bsccs`).** `acc_debug` was tried first
+and still rejects with `QOSMaxSubmitJobPerUserLimit`, the leaked counter, day 5.
+
+| job | what | output |
+|---|---|---|
+| 49162214 | Stage A re-run, defaults + `--bundle-heldout-per-band 4` (the default), so the bundle carries 20 held-out proteins per unit (10 `select`, 10 `report`) | `docs/autointerp/650m_localization_ho/` (a **new** dir; the original `650m_localization/` is untouched) |
+| 49162215 | Stage C on the 20 controls, `--dependency=afterok:49162214`, protein + residue level | `docs/autointerp/650m_simulate/` |
+
+The shown proteins are independent of the held-out flag (pinned by test), so the 20
+descriptions in `650m_explain/explanations.jsonl` stay valid against the new bundle.
+**Check first:** that the new `localization.csv` matches the old one (same seed, so it
+should be identical; a difference means something changed). Then read
+`650m_simulate`. When both jobs were submitted, SLURM gave no start estimate.
+
+**If the queue stalls: the login node is a partial fallback.** `alogin4` has H100s, but a
+process is killed at 300 s of CPU time (see `scripts/cluster/README.md`). Stage C resumes
+per (unit, level), so it can be finished in about 10–15 relaunches. Stage A at full size
+will not fit; a winners-only version (`--n-random 0 --n-perm 0`) might, and is all the
+controls need. **Not measured.** If it is done this way, cancel the queued jobs.
+
+**The 20-control result is a pipeline check, not the describability number.** These are
+the best-localizing winners, selected twice over. If their simulator correlations are
+near 0, stop and debug the simulator before the ~20k-call 1000-unit run.
+
+**Decide before the 1000-unit run: n=10 vs n=20 per unit.** With `--n-candidates 1` (the
+default), `cmd_simulate` scores only the 10 `report` proteins and the 10 `select` ones go
+unused, so each unit's Pearson rests on n=10, which is very noisy. The two options:
+
+- **A.** Several candidate descriptions (Banerjee et al.): `select` chooses, `report`
+  measures. This costs more calls and is still n=10.
+- **B.** With one candidate, score on all 20 held-out proteins. There is no selection, so
+  there is no bias to guard against. This is a one-line change in `cmd_simulate`'s
+  reporting step, and no re-run is needed. **Recommended.**
+
+**Then, in order:** Stage B + C on the 1000 random units (two 2 h jobs, or
+`--bundle-heldout-per-band 2`). Then Stage D, starting with the per-arm hint rate, which
+is free from the bundle. Then §6.5 tests 1 and 2, then test 3 (k*), which decides Gate 5.
+
