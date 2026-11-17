@@ -46,6 +46,11 @@ BUNDLE="${1:-docs/autointerp/650m_localization/explainer_bundle.json}"
 LOC="${2:-docs/autointerp/650m_localization/localization.csv}"
 OUT="${3:-docs/autointerp/650m_explain}"
 MODE="${MODE:-control}"
+# BLIND=1 runs Gate 1b (plan §7.1): the same units with the Swiss-Prot annotations
+# withheld, so the judge cannot read the concept name off its own prompt. Point it at a
+# different OUT than the unblinded run -- the two files are not row-comparable.
+BLIND_FLAG=""
+[ "${BLIND:-0}" = "1" ] && BLIND_FLAG="--blind"
 
 for f in "$BUNDLE" "$LOC"; do
   [ -s "$f" ] || { echo "missing or empty: $f -- did Stage A finish?" >&2; exit 2; }
@@ -60,9 +65,11 @@ if [ "$MODE" = "control" ]; then
   python scripts/autointerp_explain.py positive-control \
     --bundle "$BUNDLE" --localization "$LOC" --out "$OUT" \
     --n "${N_CONTROL:-20}" --batch-size "${BATCH_SIZE:-1}" \
-    --max-new-tokens "${MAX_NEW_TOKENS:-256}" ${GLP_LLM_PATH:+--model "$GLP_LLM_PATH"}
+    --max-new-tokens "${MAX_NEW_TOKENS:-256}" $BLIND_FLAG \
+    ${GLP_LLM_PATH:+--model "$GLP_LLM_PATH"}
 else
   python scripts/autointerp_explain.py explain \
     --bundle "$BUNDLE" --out "$OUT" --batch-size "${BATCH_SIZE:-1}" \
-    --max-new-tokens "${MAX_NEW_TOKENS:-256}" ${GLP_LLM_PATH:+--model "$GLP_LLM_PATH"}
+    --max-new-tokens "${MAX_NEW_TOKENS:-256}" $BLIND_FLAG \
+    ${GLP_LLM_PATH:+--model "$GLP_LLM_PATH"}
 fi

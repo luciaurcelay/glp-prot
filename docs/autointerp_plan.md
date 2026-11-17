@@ -307,9 +307,22 @@ stops the stage rather than reframing it.
   naming the right biology, the judge is the bottleneck: stop, and either change model or
   abandon Stage C. The `hint_mentions_concept` flag is a skim aid, **not** the criterion —
   paraphrases miss it ("linker histone" for `Domain_H15`).
+  **AMENDED 2026-11-17 after the first run, which it mis-scores — see §7.1.**
 - **Gate 2 (Stage A, tier 1).** If the winners' own-concept `global` AUC does not
   reproduce their probing AUC to within ~0.05, the pass is mis-wired (wrong `u`, wrong
   column join) and nothing downstream is interpretable.
+  **PASSES (2026-11-17), but only read folded.** Raw, the 110 winners' own-concept
+  `global_auc` is 0.449 against a probe mean of 0.932, which looks like a catastrophic
+  miss and is not one: meta-neurons are **signed** where SAE features are not, so a unit
+  can carry its concept in either tail, and `AUC(-v) = 1 - AUC(v)`. The distribution is
+  bimodal around 0.5, not centred on it. `max(auc, 1-auc)` reproduces the probe to **0.042
+  mean absolute**, inside the ~0.05 tolerance. Direction is therefore a property of the
+  *reading*, not of the pass, and `*_global_auc_folded` is the column to read.
+  **This is not licence to orient units.** Flipping a unit by its own probed concept was
+  tried and reverted twice (`fca1a2b`, `d082a0f`): the probed concept is the LABEL, so
+  orienting by it leaks into Stage D asymmetrically, since SAE features cannot be flipped
+  at all. Luo et al. touch sign in exactly one place, `glp/script_probe.py:73`, and it
+  decides which unit *wins*, not how to read one.
 - **Gate 3 (Stage A, tier 2).** The claim "meta-neurons are monosemantic in general"
   requires the random sample's `bestbio` z to be positive and separated from zero. A
   positive `best` z with a null `bestbio` z means we found composition detectors, and must
@@ -331,11 +344,83 @@ selection explains, and the SAE and GLP describability distributions overlap.
 
 ---
 
+## 7.1 Gate 1, as written, scores label-copying — the 2026-11-17 amendment
+
+Gate 1 ran on 20 gemma-3-27b-it rows (`docs/autointerp/650m_explain/explanations.jsonl`,
+20/20 met the output contract, no placeholders, median description 66 chars — the run
+itself is clean). By the gate's own criterion it **fails**: 9 descriptions clearly name the
+right biology and 1 is partial, against a threshold of 12.
+
+The gate should not be read that way, because of what decides those 10. Following
+InterPLM §3.5, the prompt prints the Swiss-Prot features on the marked residues, and for
+**7 of the 20** units the probed concept is itself one of them. Split on that:
+
+| true concept in the prompt | n | correct |
+|---|---|---|
+| yes | 7 | **7/7** |
+| no | 13 | **2/13** |
+
+Those are two different measurements wearing one number. Where the answer is printed the
+model gets it every time; where it is not, it is near the floor. So "fewer than 12 → change
+model or abandon Stage C" acts on a quantity that is mostly **whether the annotation
+happened to be in the prompt**, which is a property of Swiss-Prot coverage on those
+proteins, not of the judge and not of the meta-neuron.
+
+Two things this is **not**:
+
+- **not a prompt bug.** Printing the annotations is InterPLM's released protocol (§3.5,
+  "the Swiss-Prot concept information including text information not applicable for
+  classification"), and it is not a leak for their metric, whose target is predicting the
+  annotation columns on held-out data. It is a leak for *ours*, because Gate 1 asks the
+  judge to *name* the concept.
+- **not evidence that a bigger explainer fixes it.** The alternative tested the same day
+  (Qwen3.8-27B, `650m_explain_qwen38`) measured nothing: it is a reasoning model whose
+  chain-of-thought exhausts `--max-new-tokens 256`, so no tagged answer ever arrives. The
+  group's shared space tops out at the 27B class, so "use a stronger model" buys a tie on
+  size at best.
+
+### What replaces it
+
+Gate 1 splits in two, both reported, neither sufficient alone:
+
+- **Gate 1a — contract and judge sanity.** On the 20 control rows: ≥18/20 must meet the
+  output contract, and on the subset where the concept IS printed, ≥6/7 must name it.
+  Failing 1a means the harness or the model is broken, which is the only thing the original
+  gate could actually detect. Measured: **20/20 and 7/7 — passes.**
+- **Gate 1b — describability, blinded.** Re-run the same 20 units with
+  `concepts_at_marked_residues` **withheld**, scored against the held-out probed concept.
+  This is the number Stage C and Stage D need, because a GLP-vs-SAE describability
+  comparison is only meaningful if neither arm is being handed its own label. Threshold:
+  ≥8/20, i.e. clearly above the 2/13 floor the unblinded run already shows for unprinted
+  concepts. **Not yet run — this is the next compute, and it is cheap (one 20-unit pass).**
+
+The sequencing consequence: **Stage C is not abandoned on the current numbers.** The
+original gate would have stopped it; the stop was triggered by the metric, not by the
+judge, and the decision is deferred to Gate 1b.
+
+### Harness defect this uncovered
+
+`parse_explanation` reported `parsed_ok=True` for 9 rows containing no answer — 8 the
+literal `...` placeholder, 1 the instruction line echoed back — in a function whose own
+comment says it is strict "because a silently mis-parsed answer becomes a fake
+measurement". Fixed 2026-11-17 (`_is_nondescription`): both modes now return `None`. The
+qwen file goes 9 → 0 parsed, the gemma file stays 20 → 20. Any explainer rerun predating
+that fix must be re-parsed before its counts are quoted.
+
+---
+
 ## 8. Known risks, recorded now
 
 - **The judge is a confound.** A weak judge degrades both arms and compresses the
   difference. Gate 1 bounds it; a sanity re-run of a subset on a stronger model is the fix
   if a key ever appears.
+- **The prompt contains the answer for some units, and nothing in the original gates
+  noticed.** The annotations printed on the marked residues include the probed concept for
+  7/20 controls, which inflates any score that rewards naming it (§7.1). This is the
+  bigger risk for **Stage D** than for Stage B: the SAE arm's winners are selected on the
+  same Swiss-Prot columns, so both arms get the hint, but not necessarily at the same rate
+  — and a difference in hint rate would read as a difference in describability. Measure the
+  hint rate per arm and report it beside the comparison, or run Stage D blinded.
 - **`top_proteins` is selected on activation** and will flatter every unit. It is reported
   because it is Luo et al.'s reading, next to two unselected aggregations.
 - **Tier 3 has no metric.** A description of something outside the vocabulary cannot be

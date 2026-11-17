@@ -104,6 +104,27 @@ SIMULATOR_RESIDUE_SYSTEM = """Task: given a description of a neuron inside a pro
 Answer with nothing but a comma-separated list of 1-indexed positions, at most 25 of them, ordered from the position you are most confident about to the least. If the neuron would not activate anywhere in this sequence, answer NONE."""
 
 
+# The two bullets of EXPLAINER_SYSTEM that promise annotations, and what replaces them
+# under --blind. The system message MUST be edited alongside the user message: a prompt
+# that announces inputs it then withholds is a different prompt from both arms, and the
+# model will hunt for the missing lines instead of reasoning from the sequence.
+EXPLAINER_ANNOTATION_BULLETS = """- the Swiss-Prot annotations that cover the marked residues, if any;
+- the protein's Swiss-Prot annotations and computed biochemical properties."""
+
+EXPLAINER_BLIND_BULLETS = """- the amino-acid composition at the marked residues and the protein's computed
+  biochemical properties.
+
+No database annotations are provided: identify what the neuron responds to from the
+sequences and activations alone."""
+
+
+def explainer_system(blind: bool = False) -> str:
+    if not blind:
+        return EXPLAINER_SYSTEM
+    return EXPLAINER_SYSTEM.replace(EXPLAINER_ANNOTATION_BULLETS,
+                                    EXPLAINER_BLIND_BULLETS)
+
+
 def mark_sequence(seq: str, acts: list[float], marked_1idx: list[int]) -> str:
     """The window with activating residues wrapped in <<>>, Luo et al.'s convention.
 
@@ -187,8 +208,20 @@ def split_concepts(at_marked: dict) -> tuple[dict, dict]:
     return bio, comp
 
 
-def protein_block(p: dict, window_start: int | None = None) -> str:
-    """One protein as the explainer sees it. Same shape for every arm and every unit."""
+def protein_block(p: dict, window_start: int | None = None, blind: bool = False) -> str:
+    """One protein as the explainer sees it. Same shape for every arm and every unit.
+
+    `blind=True` withholds every line that could NAME the biology -- the Swiss-Prot
+    features on the marked residues and the protein-level annotation block -- and keeps
+    everything the model would have to reason from: the marked sequence, the activation
+    profile, the amino-acid composition at the marks, and the whole-sequence properties.
+    It exists because Gate 1 asks the judge to name the concept while the unblinded prompt
+    prints that concept for 7 of the 20 controls (§7.1 of `docs/autointerp_plan.md`):
+    unblinded scores 7/7 where the name is printed and 2/13 where it is not, so one
+    number was measuring two different things. Blinding is OUR arm, not InterPLM's -- they
+    print the annotations on purpose (§3.5) and are right to, because their target is
+    predicting the annotation columns, not naming them.
+    """
     w0 = p.get("window_start_1idx", 1)
     seq = p["window_sequence"]
     rel = [q - w0 + 1 for q in p.get("marked_positions_1idx", [])]
@@ -206,13 +239,14 @@ def protein_block(p: dict, window_start: int | None = None) -> str:
         lines.append("  highest residues: " + ", ".join(
             f"{seq[i]}{i + w0}={acts[i]:.2f}" for i in sorted(top, key=lambda i: -acts[i])))
     bio, comp = split_concepts(p.get("concepts_at_marked_residues") or {})
-    lines.append("  Swiss-Prot features on the marked residues: "
-                 + (", ".join(f"{k} ({v} residues)" for k, v in
-                              sorted(bio.items(), key=lambda kv: -kv[1])) or "none"))
+    if not blind:
+        lines.append("  Swiss-Prot features on the marked residues: "
+                     + (", ".join(f"{k} ({v} residues)" for k, v in
+                                  sorted(bio.items(), key=lambda kv: -kv[1])) or "none"))
     if comp:
         lines.append("  amino acids at the marked residues: " + ", ".join(
             f"{k}x{v}" for k, v in sorted(comp.items(), key=lambda kv: -kv[1])))
-    ann = prompt_annotations(p)
+    ann = {} if blind else prompt_annotations(p)
     if ann:
         lines.append("  protein annotations: " + "; ".join(
             f"{k}: {v}" for k, v in ann.items()))
@@ -222,14 +256,14 @@ def protein_block(p: dict, window_start: int | None = None) -> str:
     return "\n".join(lines)
 
 
-def explainer_prompt(unit: dict) -> list[dict]:
+def explainer_prompt(unit: dict, blind: bool = False) -> list[dict]:
     """(system, user) messages for one unit. Reads nothing about which model it came from."""
     ps = sorted(unit["proteins"],
                 key=lambda p: -(p.get("max_activation_normalized") or 0.0))
-    body = "\n".join(protein_block(p) for p in ps)
+    body = "\n".join(protein_block(p, blind=blind) for p in ps)
     user = ("The proteins below span this neuron's activation range, strongest first.\n\n"
             f"{body}\n\nDescribe the neuron.")
-    return [{"role": "system", "content": EXPLAINER_SYSTEM},
+    return [{"role": "system", "content": explainer_system(blind)},
             {"role": "user", "content": user}]
 
 
@@ -257,14 +291,41 @@ def simulator_prompt(description: str, p: dict, level: str) -> list[dict]:
 # ---------------------------------------------------------------------------------
 #  parsers -- strict, because a silently mis-parsed answer becomes a fake measurement
 # ---------------------------------------------------------------------------------
+def _is_nondescription(text: str) -> bool:
+    """True when the tags are present but hold no answer.
+
+    Two failure modes, both observed on 2026-11-17 with a reasoning model
+    (`docs/autointerp/650m_explain_qwen38`): the model returned the literal `...`
+    placeholder (8 of 9 "parsed" rows) or echoed the instruction line from the template
+    back verbatim (the 9th). Both came out of `parse_explanation` as `parsed_ok=True`,
+    i.e. nine fake measurements in the file this stage's gate is read from. Anything that
+    survives this check is a claim the model made; anything caught here is not.
+    """
+    t = re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+    if not t:                                    # empty, or punctuation/ellipsis only
+        return True
+    instruction = re.sub(r"[^a-z0-9]+", " ",
+                         "one sentence, as few words as possible, "
+                         "no introductory phrase").strip()
+    if t == instruction or instruction in t:
+        return True
+    # A substring of the instruction is an echo too (models truncate it), but only test
+    # that for something long enough that the overlap cannot be coincidence: a real
+    # one-word answer like "zinc" must not be thrown away.
+    return len(t) >= 20 and t in instruction
+
+
 def parse_explanation(raw: str) -> dict | None:
     """-> {description, locus, confidence} or None if the contract was not met."""
     d = re.search(r"<neuron_description>(.*?)</neuron_description>", raw, re.S)
     if not d:
         return None
+    desc = " ".join(d.group(1).split())
+    if _is_nondescription(desc):
+        return None
     locus = re.search(r"<locus>\s*(RESIDUE|PROTEIN|NEITHER)\s*</locus>", raw, re.I)
     conf = re.search(r"<confidence>\s*([1-5])\s*</confidence>", raw)
-    return {"description": " ".join(d.group(1).split()),
+    return {"description": desc,
             "locus": locus.group(1).upper() if locus else None,
             "confidence": int(conf.group(1)) if conf else None}
 
@@ -328,6 +389,8 @@ def main() -> None:
                           help="also print a simulator prompt for the first protein")
     p_prompt.add_argument("--description", default="EXAMPLE DESCRIPTION",
                           help="description to put in the simulator prompt")
+    p_prompt.add_argument("--blind", action="store_true",
+                          help="print the blinded prompt (Gate 1b) instead")
 
     for name, helptext in (("positive-control",
                             "describe the units whose concept localization is already "
@@ -346,6 +409,14 @@ def main() -> None:
         q.add_argument("--seed", type=int, default=0)
         q.add_argument("--restart", action="store_true",
                        help="ignore an existing explanations.jsonl instead of resuming")
+        q.add_argument("--blind", action="store_true",
+                       help="withhold the Swiss-Prot features on the marked residues and "
+                            "the protein annotation block, so the judge cannot read the "
+                            "concept name off the prompt. This is Gate 1b (plan §7.1): "
+                            "unblinded, the concept is printed for 7/20 controls and the "
+                            "model scores 7/7 there against 2/13 elsewhere. Write it to a "
+                            "DIFFERENT --out than the unblinded run: the two are not "
+                            "comparable row by row and must never land in one file.")
         if name == "positive-control":
             q.add_argument("--localization", required=True,
                            help="localization.csv from Stage A, for own_* AUCs")
@@ -370,7 +441,7 @@ def main() -> None:
         print(f"### unit {unit['unit_index']} (block {unit['block']}, neuron "
               f"{unit['neuron_in_block']}, group {unit['group']}, u={unit['u']}), "
               f"{len(unit['proteins'])} proteins\n")
-        for m in explainer_prompt(unit):
+        for m in explainer_prompt(unit, blind=args.blind):
             print(f"===== {m['role'].upper()} =====\n{m['content']}\n")
         if args.simulator:
             print(f"===== SIMULATOR ({args.simulator}) =====")
@@ -465,7 +536,7 @@ def run_explain(args) -> None:
                      max_new_tokens=args.max_new_tokens).load()
     for i in range(0, len(todo), args.batch_size):
         chunk = todo[i:i + args.batch_size]
-        raws = chat.chat([explainer_prompt(u) for u in chunk],
+        raws = chat.chat([explainer_prompt(u, blind=args.blind) for u in chunk],
                          temperature=args.temperature, seed=args.seed)
         with open(jsonl, "a") as f:
             for u, raw in zip(chunk, raws):
@@ -474,7 +545,8 @@ def run_explain(args) -> None:
                        "group": u["group"], "block": u["block"],
                        "neuron_in_block": u["neuron_in_block"],
                        "model": chat.model_path, "temperature": args.temperature,
-                       "seed": args.seed, "parsed_ok": parsed is not None,
+                       "seed": args.seed, "blind": bool(args.blind),
+                       "parsed_ok": parsed is not None,
                        **(parsed or {}), "raw": raw}
                 if "_control" in u:
                     rec["control"] = u["_control"]
