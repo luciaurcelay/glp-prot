@@ -504,8 +504,14 @@ batch 1, greedy, n=10 `report`). Three login-node launches, resumed per (unit, l
   scored) **0.174**; None (4) 0.224. That is §7.1's label-copying worry reappearing at
   Stage C: the five best descriptions are the five whose prompt printed the concept. Do not
   quote 0.369 as describability without that split.
-- **Residue level is near chance** (0.536), and 6 units score on ≤6 of 10 proteins (no
-  marked residues in the window), so it rests on even less than n=10.
+- **Residue level is near chance** (0.536), and 6 units score on ≤6 of 10 proteins, so it
+  rests on even less than n=10. Of the 200 residue answers, 146 were scored, **50 were
+  `NONE`** (the simulator says the unit fires nowhere, which leaves no ranking to score),
+  and 4 gave only positions outside the window (counting from 1 when the window started
+  at 65–150; dropped, not clipped, by design). A `NONE` is currently a silent drop. It
+  should probably count as a prediction (all-negative → AUC 0.5, or a separate
+  "abstained" rate), or the unit mean is computed only over the proteins where the
+  simulator committed.
 
 **Next:** the n=10 vs n=20 decision (option B below) is more pressing now, since n=10 and
 a 5-vs-10 hint split is all these numbers rest on. Then the 1000-unit run.
