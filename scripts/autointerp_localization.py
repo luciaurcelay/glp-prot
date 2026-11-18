@@ -414,6 +414,12 @@ def main() -> None:
                      help="also write explainer_bundle.json: per unit, proteins at "
                           "several activation levels with marked residues and the "
                           "annotations covering them (input for autointerp_explain.py)")
+    ap_.add_argument("--bundle-only", action="store_true",
+                     help="write explainer_bundle.json and nothing else: skip the "
+                          "own-u passes and every per-unit score. Bundle rows are "
+                          "byte-identical to a full run's (they read only the u_random "
+                          "bank). For the login node, whose 300 s CPU cap the scoring "
+                          "exceeds; implies --bundle")
     ap_.add_argument("--bundle-per-band", type=int, default=2)
     ap_.add_argument("--bundle-heldout-per-band", type=int, default=4,
                      help="further proteins per band, written to heldout_proteins and "
@@ -471,6 +477,7 @@ def main() -> None:
     assert len(prot_meta) == len(spans), \
         f"metadata/spans mismatch: {len(prot_meta)} vs {len(spans)}"
     props = None
+    args.bundle = args.bundle or args.bundle_only
     if args.bundle:
         from glp_plm.eval.continuous_properties import properties_for_proteins
         props = properties_for_proteins(prot_meta["Entry"].astype(str).tolist(),
@@ -530,6 +537,8 @@ def main() -> None:
         [np.array(sorted(winners), dtype=np.int64), random_units,
          passes.get(ur, np.array([], dtype=np.int64))]))
 
+    if args.bundle_only:
+        passes = {ur: passes[ur]}
     rows: list[dict] = []
     bundles: list[dict] = []
     for u, units in sorted(passes.items()):
@@ -636,6 +645,8 @@ def main() -> None:
                         args.bundle_heldout_per_band))),
                 })
 
+            if args.bundle_only:
+                continue
             b = int(np.nanargmax(auc_g))
             auc_bio = np.where(is_comp, np.nan, auc_g)
             row = {**base, **report(b, "best"),
@@ -664,7 +675,8 @@ def main() -> None:
         del bank
 
     df = pd.DataFrame(rows)
-    df.to_csv(out / "localization.csv", index=False, float_format="%.6f")
+    if not args.bundle_only:
+        df.to_csv(out / "localization.csv", index=False, float_format="%.6f")
     if args.bundle:
         (out / "explainer_bundle.json").write_text(json.dumps({
             "meta": {"config": args.config, "split": args.split,
@@ -680,6 +692,8 @@ def main() -> None:
             "units": bundles}, indent=1))
         print(f"[loc] wrote {out / 'explainer_bundle.json'} "
               f"({len(bundles)} units)")
+    if args.bundle_only:
+        return
 
     # ---- the comparison this script exists for ------------------------------------
     m = df[df.matched_u_pass]

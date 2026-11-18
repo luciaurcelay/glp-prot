@@ -474,6 +474,42 @@ that fix must be re-parsed before its counts are quoted.
 
 ## 9. Session log — resume here
 
+### 2026-11-18: Stage C's first number, run on the login node
+
+**The queued jobs were left alone, and 49162214 is broken as submitted.** Its submit line
+has no `--bundle` (the 2026-11-16 run 49148707 passed it as arg 5), so it will write
+`localization.csv` but no `explainer_bundle.json`, and 49162215 will exit on the missing
+input. Its `localization.csv` is still the same-seed identity check from the entry below.
+
+**Stage A, winners only, on `alogin4`:** new `--bundle-only` flag (writes the bundle and
+nothing else: skips the own-u passes and all per-unit scoring, which is what exceeded the
+300 s CPU cap). 3 min wall / ~245 s CPU. Output `650m_localization_ho_login/` (untracked,
+like the original bundle). **Checked:** `proteins` and `corpus_percentiles` identical to
+`650m_localization/` for 101/101 units; every control has 20 held-out (10/10), all with
+properties. A first version of the flag dropped `properties` (it set `--bundle` after they
+were computed); caught by that diff, fixed before Stage C ran.
+
+**Stage C on the 20 controls** (`650m_simulate_login/`, same flags as 49162215: gemma-3-27b,
+batch 1, greedy, n=10 `report`). Three login-node launches, resumed per (unit, level):
+
+| level | n | mean | median | threshold |
+|---|---|---|---|---|
+| protein Pearson | 19 | 0.369 | 0.453 | >0.5: 7/19 |
+| residue AUC | 19 | 0.536 | 0.555 | >0.6: 5/19 |
+
+- **The simulator works**; this is not a near-0 pipeline failure. Unit 84548 is NaN because
+  the simulator answered 6 for all 10 proteins (constant prediction), not a parse failure.
+- **The protein-level signal is carried by the hinted controls.** Split by
+  `hint_mentions_concept`: True (5 units) mean Pearson **0.875**, all ≥0.80; False (10
+  scored) **0.174**; None (4) 0.224. That is §7.1's label-copying worry reappearing at
+  Stage C: the five best descriptions are the five whose prompt printed the concept. Do not
+  quote 0.369 as describability without that split.
+- **Residue level is near chance** (0.536), and 6 units score on ≤6 of 10 proteins (no
+  marked residues in the window), so it rests on even less than n=10.
+
+**Next:** the n=10 vs n=20 decision (option B below) is more pressing now, since n=10 and
+a 5-vs-10 hint split is all these numbers rest on. Then the 1000-unit run.
+
 ### 2026-11-17 (evening): Stage C's first run is queued
 
 **Where it stands.** Stage A ran on 110 winners and 1000 random units (job 49148707).
