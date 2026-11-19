@@ -365,3 +365,46 @@ def test_simulate_refuses_a_bundle_without_heldout_proteins(tmp_path, monkeypatc
     with pytest.raises(SystemExit) as e:
         ax.run_simulate(args)
     assert "heldout" in str(e.value)
+
+
+def test_simulate_single_candidate_scores_on_all_heldout(tmp_path, monkeypatch):
+    """One candidate: no selection, so both halves are scored (n=20 per unit, not 10)."""
+    import types
+
+    import scripts.autointerp_explain as ax
+    from scripts.llm_local import LocalChat
+
+    peaks = [0.1, 0.4, 0.7, 1.0]
+    ho = ([_heldout(peak=v, split="select", acc=f"S{i}") for i, v in enumerate(peaks)]
+          + [_heldout(peak=v, split="report", acc=f"R{i}")
+             for i, v in enumerate(peaks)])
+    unit = {"unit_index": 7, "u": 0.9, "group": "random", "block": 0,
+            "neuron_in_block": 7, "proteins": [_protein()], "heldout_proteins": ho}
+    bundle = tmp_path / "b.json"
+    bundle.write_text(json.dumps({"meta": {}, "units": [unit]}))
+    exp = tmp_path / "explanations.jsonl"
+    exp.write_text(json.dumps({"unit_index": 7, "candidate": 0, "parsed_ok": True,
+                               "description": "CAND0", "locus": "PROTEIN",
+                               "confidence": 3, "model": "MOCK"}) + "\n")
+
+    def mock(msgs):
+        user = msgs[-1]["content"]
+        acc = [w for w in user.split() if w.startswith(("S", "R"))][0]
+        return str(int(acc[1]) * 2.5)
+
+    fake = types.SimpleNamespace(
+        LocalChat=lambda **kw: LocalChat(mock=mock, **{
+            k: v for k, v in kw.items() if k in ("model_path", "max_new_tokens")}),
+        resolve_model=lambda p: "MOCK")
+    monkeypatch.setitem(__import__("sys").modules, "llm_local", fake)
+
+    out = tmp_path / "o"
+    args = types.SimpleNamespace(cmd="simulate", bundle=str(bundle),
+                                 explanations=str(exp), out=str(out), model=None,
+                                 levels="protein", batch_size=2, max_new_tokens=16,
+                                 sim_temperature=0.0, seed=0, restart=False)
+    ax.run_simulate(args)
+    r = json.loads((out / "simulation_scores.jsonl").read_text().splitlines()[0])
+    assert r["on"] == "all" and r["n_asked"] == 8 and "selection" not in r
+    rows = [json.loads(l) for l in (out / "simulations.jsonl").read_text().splitlines()]
+    assert {x["accession"] for x in rows} == {f"{s}{i}" for s in "SR" for i in range(4)}

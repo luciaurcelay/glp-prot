@@ -474,6 +474,29 @@ that fix must be re-parsed before its counts are quoted.
 
 ## 9. Session log — resume here
 
+### 2026-11-19: acc_debug is back; bundle for the 1000-unit run submitted
+
+- **The leaked `acc_debug` counter has cleared.** The user's row is gone from the
+  `assoc_mgr` listing, and a submit was accepted.
+- **Job 49231740** (`acc_debug`, 1 h) runs Stage A with `--bundle-only` on winners + 1000
+  random units (seed 0, `--bundle-heldout-per-band 4`). Output goes to
+  `docs/autointerp/650m_localization_ho1000/explainer_bundle.json`, a **new** dir, because
+  the broken 49162214/49162215 (`acc_bsccs`) are still queued and write to
+  `650m_localization_ho`. Cancelling them was not done this session, and they are
+  harmless: 49162214 writes no bundle, and 49162215 exits on the default bundle. They
+  should still be cancelled.
+- **Option B is implemented.** With one candidate per unit, Stage C now scores on all 20
+  held-out proteins (`"on": "all"`). With several candidates it still selects on `select`
+  and reports on `report`. This is pinned by
+  `test_simulate_single_candidate_scores_on_all_heldout`. The 11-18 numbers in
+  `650m_simulate_login/` remain n=10 (`"on": "report"`). Do not resume into that dir: the
+  rows would mix. Re-run the controls to a new dir if a like-for-like n=20 is wanted.
+
+**Next, one debug job at a time:** (1) once 49231740 finishes, check its bundle has
+1000 `random` units, each with 20 `heldout_proteins`. (2) Run Stage B with `MODE=explain`
+on that bundle, into a new dir (it resumes, so expect 2 h chunks). (3) Run Stage C on its
+output. (4) Write the Gate 3 verdict, which is still owed from 11-17.
+
 ### 2026-11-18: Stage C's first number, run on the login node
 
 **The queued jobs were left alone, and 49162214 is broken as submitted.** Its submit line

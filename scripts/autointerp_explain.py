@@ -536,7 +536,12 @@ def run_simulate(args) -> None:
                              for _, c, s in scored],
                          "chosen_candidate": chosen.get("candidate")}
         # ---- reporting ---------------------------------------------------------------
-        rep_prots = heldout_rows(unit, "report")
+        # With ONE candidate nothing is selected, so the `select` half carries no bias to
+        # guard against and holding it out would only halve n (20 -> 10 per unit, which
+        # is what the 2026-11-18 control numbers rest on). Score on every held-out
+        # protein then; with several candidates, `report` alone, as above.
+        on = "report" if selection else "all"
+        rep_prots = heldout_rows(unit, "report" if selection else None)
         rows = simulate_one(chat, chosen["description"], rep_prots, level,
                             args.batch_size, args.sim_temperature, args.seed)
         score = score_unit_level(rows, level)
@@ -552,7 +557,7 @@ def run_simulate(args) -> None:
                "explainer_blind": chosen.get("blind"),
                "simulator_model": chat.model_path,
                "sim_temperature": args.sim_temperature, "seed": args.seed,
-               "on": "report", **score}
+               "on": on, **score}
         if selection:
             rec["selection"] = selection
         if "_control" in unit:
