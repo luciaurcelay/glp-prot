@@ -492,6 +492,28 @@ that fix must be re-parsed before its counts are quoted.
   `650m_simulate_login/` remain n=10 (`"on": "report"`). Do not resume into that dir: the
   rows would mix. Re-run the controls to a new dir if a like-for-like n=20 is wanted.
 
+**Later the same day.**
+- Stage B finished on all 1101 units (jobs 49232730, 49236341, 49241590), with 1101/1101
+  parsed. `locus` came out RESIDUE for 1099 and PROTEIN for 2, so it carries no signal.
+- Stage C ran on the login node on 10 random units (seed 0), n=20 each, into
+  `650m_simulate_ho1000_sub10/`. Protein-level mean Pearson was **0.188** (1/10 above 0.5);
+  residue-level mean AUC was **0.469**. The specific descriptions (peptidase S1, EF-hand,
+  zinc finger) scored best; the generic "disordered, K/R-rich" ones scored at or below 0.
+- **The residue level is broken by design, not by indexing.** Truth and sequence are
+  aligned. (130/22020 rows have a `peak_position` that disagrees with the argmax of the
+  window profile; probably ties, not checked.) But the simulator cannot locate positions
+  in a 121-residue string. Its predicted positions hit the amino acids its own description
+  names at the chance rate (e.g. R/K 0.17 vs 0.12, C/L 0.12 vs 0.14), and its answers are
+  arithmetic runs ("6, 9, 11, 13, 16, ..."). Residue AUC measures LLM counting. Fix this
+  before quoting it: number each residue in the prompt, or have the simulator mark the
+  sequence instead of listing positions.
+- **Job 49243892** runs protein-level Stage C on all 1101 units (`LEVELS=protein`,
+  `BATCH_SIZE=4`, which is untested at this size) into `650m_simulate_ho1000/`. Rate
+  estimate from the login run: ~55 calls/min at batch 1, i.e. ~22k calls ≈ 6-7 h at batch
+  1. So it needs several resumed 2 h jobs unless batching speeds it up.
+- Still owed before quoting describability: the permuted-description null (unit A scored
+  with unit B's description), and the Gate 3 verdict.
+
 **Next, one debug job at a time:** (1) once 49231740 finishes, check its bundle has
 1000 `random` units, each with 20 `heldout_proteins`. (2) Run Stage B with `MODE=explain`
 on that bundle, into a new dir (it resumes, so expect 2 h chunks). (3) Run Stage C on its
