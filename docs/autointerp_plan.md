@@ -581,8 +581,22 @@ seeded 100-unit subset, to match the SAE arm's 100:
 - It also explains the InterPLM gap honestly: our pipeline is harsher (gemma, random
   units), **and** SAE features really are easier to describe. 0.589 on the SAE winners
   with our own judge is within reach of InterPLM's 0.72 median.
-- **Still owed before this goes in the paper:** the SAE arm's permuted-description null
-  (chained after the crossfm job as `650m_sae_simulate_pilot100_perm1`), the 1000-unit
+- **The SAE arm's permuted null is measured** (49270203, 16 min,
+  `650m_sae_simulate_pilot100_perm1/`), and it does not rescue the GLP. Both arms clear
+  their own null, the SAE by more:
+
+  | arm | set | true | null | diff | Wilcoxon p | true > null |
+  |---|---|---|---|---|---|---|
+  | GLP | random (990) | 0.229 | 0.025 | +0.205 | 1.4e-44 | 69% |
+  | GLP | winners (99) | 0.268 | −0.022 | +0.290 | 4.0e-09 | 78% |
+  | SAE | random (100) | 0.369 | 0.080 | +0.289 | 2.2e-10 | 76% |
+  | SAE | winners (87) | **0.589** | 0.087 | **+0.501** | 1.1e-12 | 85% |
+
+  The SAE's null sits slightly higher (0.08 vs 0.02), consistent with its zero-inflation
+  giving generic descriptions something to predict, but the margin over null is still
+  +0.501 against the GLP's +0.290 on winners. Reading the gap as null-relative does not
+  change the direction.
+- **Still owed before this goes in the paper:** the 1000-unit
   SAE random sample (this is 100), and §6.5's concentration tests, which now matter more
   — a describability lead for the SAE is exactly what Gate 5 was written to catch.
 - **CORRECTION: the circular null changes nothing, and my "anti-conservative" claim above
