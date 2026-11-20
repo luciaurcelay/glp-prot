@@ -5071,3 +5071,79 @@ p=6.0e-35, significant at all seven α, attenuated to ~5% of the activation-spac
 paper asserts a negative its own data refutes, and the sentence has to become the
 attenuated positive. The §19.3 ban on *absolute* diffusion loss as a quality metric is
 unaffected.
+
+## §58 Cross-flow conditioning instead of steer+correct, isolated at one round (2026-11-20, DESIGNED, one gate queued)
+
+The checkpoint is `bsc070459`'s `uniref50_100m_4096_b12_crossfm/checkpoints/crossfm_final_num_epochs_1.pt`
+— an MMDiT cross-flow on the same host as our 8M steering (ESM-2-8M, layer 4, d=320),
+conditioned on up to 16 tokens from an **880-entry Swiss-Prot concept vocabulary**
+(`.../pool/concepts/selected_min100/concepts.tsv`; token 879 = MASK, and all-mask was 69%
+of training rows). Idea under test: replace "push by `α·v`, then repair with `glp_correct`"
+with **generating the activation conditioned on the concept**, so there is nothing
+off-manifold to repair.
+
+**The vocabulary has no hydrophobicity concept, but it has a measured hydropathy axis.**
+Mean Kyte-Doolittle of the residues each column actually labels, over a 2.4M-residue slice
+of the training pool (first 40k proteins in label-matrix row order; corpus mean **−0.291**):
+
+| col | concept | residues in slice | mean KD | vs corpus |
+|---|---|---|---|---|
+| 1 | Transmembrane_Helical | 147,332 | +2.10 | **+2.39** |
+| 18 | Signal peptide | 78,192 | +1.64 | +1.94 |
+| 0 | Helix | 35,019 | −0.04 | +0.25 |
+| 14 | Compositional bias_Polar | 9,035 | −1.11 | −0.82 |
+| 26 | Compositional bias_Basic | 23,903 | −1.83 | −1.54 |
+| 12 | Comp. bias_Basic and acidic | 18,121 | −1.84 | −1.55 |
+| 27 | Compositional bias_Acidic | 2,515 | −2.35 | **−2.06** |
+
+`Region_Hydrophobic` (col 403) is named right and unusable: 155 residues in the slice, 313
+instances corpus-wide. So the poles are **col 1 (hydrophobic) vs col 27 or 12
+(hydrophilic)**, span ~4.4 KD units, and **col 0 `Helix` is the null token** — a structural
+concept sitting at corpus mean. If `Helix` moves GRAVY as much as `Transmembrane_Helical`,
+the readout is not hydrophobicity. Script: `scratchpad/kd_by_concept.py` (reproduce by
+re-running; `index.tsv` is **not** offset-ordered, sort it first).
+
+**The continuous knob is the guidance weight, not an interpolated token.** `text_embedder`
+is a plain `nn.Embedding(880, 64)` (`mmdit.py:698`, applied at `:856`), so a 64-d convex
+combination is well-typed but lives where training never visited — the table was only ever
+seen at 880 integer points. Use instead
+`v = v(z,t | mask) + w·[v(z,t | c_hydro) − v(z,t | c_philic)]`, `w` swept through zero:
+both endpoints are trained conditioning points. `forward()` already returns velocity for
+given tokens, so this is a sampler change, not new model code. All-mask is a legitimate
+base but means "nothing annotated here", **not** unconditional — say so when quoting.
+A genuine real-valued dial would need a new conditioning channel (the run config's
+`unisteer` block, `cond_dim: 64`, `cond_dropout: 0.1`, looks like scaffolding) and a
+fine-tune; not worth paying before the gate below.
+
+**Gate, queued (`hydro_isolated`, `--stages detect gen --max-concepts 40`).** `detect` is
+a diffusion classifier over the same conditioning path: if `score_c` cannot detect
+`Transmembrane_Helical`, conditioning cannot steer it and nothing downstream is
+interpretable. `gen` is then the isolated measurement **already implemented** — in
+activation space, no decoder: `auc_gen_c_vs_gen_mask` (property axis),
+`fd_gen_vs_test`/`fd_gen_vs_pool` against `fd_mask_vs_test` (quality axis), real pos-vs-neg
+as the ceiling, and `gen_convergence.json` at 50/200/1000 steps because FD without its step
+count is sampler error (§CLAUDE.md). The 40-concept cap keeps all seven columns above.
+
+**Then the isolated steering experiment: ONE round.** Rationale is measured — the decoding
+loop's fixed point is reached by round 10 (§30 incidental: random control pTM 0.444 → 0.265
+→ 0.267 at r1/r10/r30), so at r1 the Gibbs collapse has not happened and what is measured
+is the **edit's** own foldability cost rather than the loop's. Three arms, same starts, same
+decoder, **matched efficacy not matched alpha** (one round of T edits is a small
+perturbation): `naive` (`α·v` only, the Huang-style default), `corrected`
+(`α·v + glp_correct`, GPS-0's efficacy half), `crossflow` (conditional generation, `w`
+sweep). The operator plugs into the existing `correct_fn` hook (`run_steering.py:2982`,
+`:3065`, `:3123`, `:3386`). No r1 arms exist on disk, so both references must be run too.
+
+**Two things not to get wrong when this is read.**
+- **r1 is the cell where GPS-0 is weakest.** §29 measured the density-selection half at r1
+  and it **reverses** (−0.18 pLDDT at r1 vs +8.47 at r30). A crossflow win at r1 therefore
+  says nothing about r30, and vice versa. Quote the round count with every number.
+- **Conditioning on `Transmembrane_Helical` is not "hydrophobicity".** The token carries
+  membrane topology and Leu/Ile/Val composition together, so the readout is the steered ×
+  measured matrix (`analyze_property_specificity.py`'s logic) over GRAVY, charge and
+  instability, read against the natural correlation panel — plus the degeneracy gate, and
+  effects **gated and ungated** (§13 finding 6).
+- Expectation worth recording before the numbers: this attacks the **efficacy** axis and
+  the per-edit cost. It does **not** touch §13 finding 5 (the start-independent fixed
+  point), which is a property of the decoding loop, so it cannot by itself fix the
+  naturalness claim; that is GPS-D's job (§44).
