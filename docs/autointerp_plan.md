@@ -514,6 +514,22 @@ that fix must be re-parsed before its counts are quoted.
   protein-level variance explains", which is §7's null clause. A remaining caveat even
   with the circular null: a best concept on 1–5 proteins is protein identity, not
   biology. Consider a support floor (e.g. ≥ 20 proteins) for the `bestbio` search.
+- **Permuted null, measured** (49263629, 63 min, `650m_simulate_ho1000_perm1/`).
+  Null mean Pearson **0.021** (3.5% > 0.5). Paired per unit, true − null: random
+  **+0.205 [0.179, 0.229]** (n=990, Wilcoxon p=1e-44, true > null for 69% of units);
+  winners **+0.290 [0.216, 0.372]** (n=99, p=4e-9, 78%). 27% of units beat the null's
+  95th percentile (0.464). The shared-protein-factor worry is **refuted**: other units'
+  descriptions predict nothing. So the 0.23 is unit-specific signal. It is real, and weak.
+- **Why 0.23 sits so far under InterPLM's median 0.72.** None of these is measured
+  separately. (i) Their SAE features are sparse, and they excluded those with < 20
+  proteins in the top bins, which makes the prediction almost binary ("is this family X")
+  and readable from the protein name. Our meta-neurons are dense and we sample them at
+  random. (ii) Their judge is Claude-3.5 Sonnet; gemma-3-27b gives a median of 4 distinct
+  values per unit (6 is its default answer; corr(pred sd, Pearson) = 0.54). (iii) The
+  pipeline can produce high numbers: the hinted controls scored 0.875. **Stage D** (SAE
+  features through this exact pipeline) is what separates "harsher pipeline" from "less
+  describable".
+- Circular-null Stage A was submitted by the chain as **job 49266254**.
 - The uncommitted SAE-arm edits in `autointerp_localization.py` (`sae_unit_bank`,
   `best_sae_units`) predate this session and were left out of its commit.
 
