@@ -5168,3 +5168,58 @@ sweep). The operator plugs into the existing `correct_fn` hook (`run_steering.py
   the per-edit cost. It does **not** touch §13 finding 5 (the start-independent fixed
   point), which is a property of the decoding loop, so it cannot by itself fix the
   naturalness claim; that is GPS-D's job (§44).
+
+### §58.1 The gate FAILS as measured — but read the two attribution caveats first (2026-11-20)
+
+Job 49270768, 7.3 min, `--stages detect gen --max-concepts 40`, `CROSSFM_CODE=d3a88014`,
+output `$GLP_RUNS_ROOT/crossfm_eval/hydro_isolated/metrics/`. Strict load OK, 8,224,048
+params.
+
+**`detect` — the conditioning path carries no concept signal.** Over 40 concepts, the
+diffusion-classifier AUC is **0.534** at the selected t (95% CI 0.496–0.572) and **0.452**
+at mean t, while a **linear probe on the identical residues gets 0.957**. The crossfm beats
+the probe on **0 of 40** concepts (Wilcoxon p=1.8e-12). The annotation head is also null
+(`text_auc_test` 0.509), which the §-header of `eval_crossfm.py` already predicted for a
+branch trained on clean tokens against `g - x0`.
+
+**`gen` — conditioning does not move the probe, and the samples are far off-manifold.**
+`auc_gen_c_vs_gen_mask` averages **0.420** over 21 concepts and clears 0.5 for only 6, with
+the probe ceiling (real pos vs real neg) at 0.948. The hydropathy axis specifically:
+`Transmembrane_Helical` **0.480**, `Compositional bias_Basic` 0.508, `Acidic` 0.459,
+`Signal peptide` 0.381, `Helix` 0.343. On many concepts `p_gen_c` is 0.000 where real
+positives score 0.97, i.e. generated activations are not recognised as the concept at all.
+Frechet, in standardized space, **200 steps**: `fd_gen_vs_test` **1731** and
+`fd_mask_vs_test` **1599** against `fd_pool_vs_test` (real vs real) **39.6** — about 44x
+worse. **This is not sampler error**: on the convergence grid FD is flat (Helix 1699 /
+1691 / 1689 at 50 / 200 / 1000 steps), which is what the project's
+"quote FD with its step count" rule exists to catch.
+
+Space and time conventions were checked and are consistent: reals are standardized
+(`eval_crossfm.py:146`), sampling starts from `randn` in that same space, and
+`z_t = (1-t) z0 + t eps` with target `eps - z0` and integration t=1 -> 0 matches
+`glp_plm/diffusion/flow_matching.py`.
+
+**Two caveats, both live, and neither is resolved — do not yet write "the cross-flow cannot
+do this".**
+1. **Only the DISCRETE path was exercised.** `sample()` passes integer token ids, so
+   everything above went through `nn.Embedding`, not the `text_simplex_embedder` this
+   checkpoint also carries (§58 correction). If training moved to the Dirichlet-FM simplex
+   formulation, the discrete table may be stale in this checkpoint and every conditioning
+   number above measures the wrong input door. Cheap discriminator: feed a **one-hot float
+   simplex** `(B, 16, 880)` and re-run `detect`. Until that is done, `detect`'s 0.53 is
+   evidence about the harness-model pairing, not about the model.
+2. **The `loss` stage was skipped, which was my error.** It is the designed check that this
+   harness reproduces the training log (`run_summary.md` final_loss **1.0333**), and it is
+   the cheapest stage. Queued as **job 49271213** (`--stages loss`). If the pool's
+   true-token loss does not come back near 1.03, the detect/gen numbers above are measuring
+   a broken pairing and must be discarded, not quoted.
+3. Smaller, but note it: `TIME_SHIFT_ALPHA = 3.0` is defined in `eval_crossfm.py` and
+   **never applied** in `forward`/`sample`, while the run config sets
+   `sampler.time_shift_alpha: 3`. Training warped the t distribution; this sampler
+   integrates uniform t.
+
+**Consequence for the plan: the r1 steering experiment is ON HOLD.** Building the
+`correct_fn` cross-flow operator is not worth it against a checkpoint whose conditioning
+reads 0.5 and whose unconditional samples sit 44x further from real activations than real
+activations sit from each other. Resolve caveats 1 and 2 first; they are one short job and
+one small patch, and they decide whether this is a dead checkpoint or a wrong harness.
