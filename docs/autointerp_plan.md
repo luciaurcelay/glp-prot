@@ -547,6 +547,44 @@ that fix must be re-parsed before its counts are quoted.
   features through this exact pipeline) is what separates "harsher pipeline" from "less
   describable".
 - Circular-null Stage A was submitted by the chain as **job 49266254**.
+
+### 2026-11-20 (later): Stage D pilot — the SAE is MORE describable than GLP meta-neurons
+
+Chain finished: Stage A circular (49266254, 10 min) → SAE Stage B (49266949, 52 min,
+187/187 parsed) → SAE Stage C (49269659, 12 min). Both arms used identical prompts and
+flags; `explain` mode prints no concept, so neither arm is hinted (the `hint_*` fields
+exist only on `positive-control` rows).
+
+Protein level, both preregistered readings of §6 ((a) all 20 held-out proteins, (b) the
+`top`/`high`/`mid` bands only, which are graded on both arms). GLP random units are a
+seeded 100-unit subset, to match the SAE arm's 100:
+
+| set | reading | GLP | SAE | diff | Mann-Whitney p |
+|---|---|---|---|---|---|
+| random (100 vs 100) | (a) all 20 | 0.243 (26% > 0.5) | **0.369** (33%) | −0.126 | 0.008 |
+| random | (b) graded | 0.239 | 0.272 | −0.033 | **0.46** |
+| winners (101 vs 87) | (a) all 20 | 0.267 (24%) | **0.589** (68%) | −0.322 | 5.1e-10 |
+| winners | (b) graded | 0.232 | **0.490** (62%) | −0.258 | 2.5e-05 |
+
+- **The signs agree in both sets, so §6's rule permits quoting it**, with two
+  qualifications. The **random-unit** gap is mostly the zero-inflation the preregistration
+  predicted: it drops from −0.126 to −0.033 and goes null under reading (b). The
+  **winners'** gap survives both readings and is large.
+- **This is the opposite of the hoped-for direction** (§0: "GLP meta-neurons describable
+  in natural language — and more so than SAE features"). On this pilot the SAE's
+  annotation-aligned features are **more** simulator-predictable than the GLP's, by
+  +0.26 Pearson on the conservative reading, and 62% of them clear InterPLM's 0.5 bar
+  against 26%.
+- **Level-specific, so Gate 4 is not satisfied either way.** Only the protein level ran;
+  the residue level is the broken one (it measures LLM counting, see above). Gate 4 wants
+  both levels or an explicit level-specific report. This is the latter.
+- It also explains the InterPLM gap honestly: our pipeline is harsher (gemma, random
+  units), **and** SAE features really are easier to describe. 0.589 on the SAE winners
+  with our own judge is within reach of InterPLM's 0.72 median.
+- **Still owed before this goes in the paper:** the SAE arm's permuted-description null
+  (chained after the crossfm job as `650m_sae_simulate_pilot100_perm1`), the 1000-unit
+  SAE random sample (this is 100), and §6.5's concentration tests, which now matter more
+  — a describability lead for the SAE is exactly what Gate 5 was written to catch.
 - **CORRECTION: the circular null changes nothing, and my "anti-conservative" claim above
   was wrong for this data.** Job 49266254 (`650m_localization_circ/`, 10 min). Random
   units: null mean 0.871 → 0.885, `bestbio` z 1.22 → **1.16**, and 8% above 2. Winners:
