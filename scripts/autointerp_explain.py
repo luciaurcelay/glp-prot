@@ -492,13 +492,40 @@ def run_simulate(args) -> None:
                  "This bundle predates --bundle-heldout-per-band; re-run Stage A with "
                  "it. Refusing to score on the proteins the explainer was shown.")
 
+    # ---- permuted-description null -----------------------------------------------------
+    # Unit A is scored on ITS held-out proteins with unit B's description. A generic
+    # description ("disordered, K/R-rich") can correlate with many units at once through a
+    # shared protein-level factor, so the true-description Pearson only means something
+    # against this. Derangement within `group`, so random units draw random descriptions.
+    desc_from: dict[int, int] = {}
+    perm_seed = getattr(args, "permute_descriptions", None)
+    if perm_seed is not None:
+        rng = np.random.default_rng(perm_seed)
+        by_group: dict[str, list[int]] = {}
+        for i in sorted(cands):
+            by_group.setdefault(by_index[i].get("group"), []).append(i)
+        for g, idxs in by_group.items():
+            if len(idxs) < 2:
+                sys.exit(f"group {g!r} has {len(idxs)} unit(s); cannot derange")
+            # a random cyclic shift of a random order is a derangement by construction
+            order = list(rng.permutation(idxs))
+            for a, b in zip(order, order[1:] + order[:1]):
+                desc_from[int(a)] = int(b)
+        cands = {a: cands[b] for a, b in desc_from.items()}
+        print(f"[sim] PERMUTED-DESCRIPTION NULL, seed {perm_seed}: every unit scored "
+              f"with another unit's description (within group)")
+
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     per_protein = out / "simulations.jsonl"
     per_unit = out / "simulation_scores.jsonl"
     done: set[tuple] = set()
     if per_unit.exists() and not args.restart:
-        done = {(json.loads(l)["unit_index"], json.loads(l)["level"])
-                for l in per_unit.read_text().splitlines() if l.strip()}
+        prev = [json.loads(l) for l in per_unit.read_text().splitlines() if l.strip()]
+        seeds = {r.get("permute_seed") for r in prev}
+        if prev and seeds != {perm_seed}:
+            sys.exit(f"{per_unit} holds rows with permute_seed {seeds}, this run is "
+                     f"{perm_seed}; resuming would mix true and null rows. New --out.")
+        done = {(r["unit_index"], r["level"]) for r in prev}
         print(f"[sim] resuming, {len(done)} (unit, level) pairs already scored")
     elif args.restart:
         for f in (per_protein, per_unit):
@@ -560,6 +587,9 @@ def run_simulate(args) -> None:
                "on": on, **score}
         if selection:
             rec["selection"] = selection
+        if desc_from:
+            rec["permute_seed"] = perm_seed
+            rec["description_from"] = desc_from[idx]
         if "_control" in unit:
             rec["control"] = unit["_control"]
         with open(per_unit, "a") as f:
@@ -694,6 +724,9 @@ def main() -> None:
     p_sim.add_argument("--seed", type=int, default=0)
     p_sim.add_argument("--restart", action="store_true",
                        help="discard existing simulation files instead of resuming")
+    p_sim.add_argument("--permute-descriptions", type=int, default=None, metavar="SEED",
+                       help="NULL RUN: score each unit with another unit's description "
+                            "(seeded derangement within group). Write to its own --out.")
 
     args = ap.parse_args()
 

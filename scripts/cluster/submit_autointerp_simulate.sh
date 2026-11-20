@@ -58,6 +58,7 @@ echo "=== simulate: model=${GLP_LLM_PATH:-gemma3-27b-it} levels=${LEVELS:-protei
 echo "    bundle=$BUNDLE"
 echo "    explanations=$EXPL"
 echo "    out=$OUT"
+[ -n "${PERMUTE_SEED:-}" ] && echo "    PERMUTED-DESCRIPTION NULL, seed=$PERMUTE_SEED"
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || true
 
 python scripts/autointerp_explain.py simulate \
@@ -65,4 +66,5 @@ python scripts/autointerp_explain.py simulate \
   --levels "${LEVELS:-protein,residue}" \
   --batch-size "${BATCH_SIZE:-1}" \
   --max-new-tokens "${MAX_NEW_TOKENS:-64}" \
+  ${PERMUTE_SEED:+--permute-descriptions "$PERMUTE_SEED"} \
   ${GLP_LLM_PATH:+--model "$GLP_LLM_PATH"}

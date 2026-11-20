@@ -408,3 +408,57 @@ def test_simulate_single_candidate_scores_on_all_heldout(tmp_path, monkeypatch):
     assert r["on"] == "all" and r["n_asked"] == 8 and "selection" not in r
     rows = [json.loads(l) for l in (out / "simulations.jsonl").read_text().splitlines()]
     assert {x["accession"] for x in rows} == {f"{s}{i}" for s in "SR" for i in range(4)}
+
+
+def test_simulate_permuted_null_derangement_and_resume_guard(tmp_path, monkeypatch):
+    """--permute-descriptions: no unit keeps its own description, groups never mix,
+    and a null run refuses to resume into a true-description dir."""
+    import types
+
+    import pytest
+
+    import scripts.autointerp_explain as ax
+    from scripts.llm_local import LocalChat
+
+    units, exps = [], []
+    for i in range(6):
+        grp = "winner" if i < 2 else "random"
+        ho = [_heldout(peak=v, split="report", acc=f"R{k}")
+              for k, v in enumerate([0.1, 0.5, 0.9])]
+        units.append({"unit_index": i, "u": 0.9, "group": grp, "block": 0,
+                      "neuron_in_block": i, "proteins": [_protein()],
+                      "heldout_proteins": ho})
+        exps.append(json.dumps({"unit_index": i, "candidate": 0, "parsed_ok": True,
+                                "description": f"DESC{i}", "locus": "RESIDUE",
+                                "confidence": 3, "model": "MOCK"}))
+    bundle = tmp_path / "b.json"
+    bundle.write_text(json.dumps({"meta": {}, "units": units}))
+    exp = tmp_path / "explanations.jsonl"
+    exp.write_text("\n".join(exps) + "\n")
+    fake = types.SimpleNamespace(
+        LocalChat=lambda **kw: LocalChat(mock=lambda m: "3", **{
+            k: v for k, v in kw.items() if k in ("model_path", "max_new_tokens")}),
+        resolve_model=lambda p: "MOCK")
+    monkeypatch.setitem(__import__("sys").modules, "llm_local", fake)
+
+    def args(out, seed):
+        return types.SimpleNamespace(
+            cmd="simulate", bundle=str(bundle), explanations=str(exp), out=str(out),
+            model=None, levels="protein", batch_size=3, max_new_tokens=16,
+            sim_temperature=0.0, seed=0, restart=False, permute_descriptions=seed)
+
+    out = tmp_path / "null"
+    ax.run_simulate(args(out, 1))
+    recs = [json.loads(l) for l in (out / "simulation_scores.jsonl").read_text().splitlines()]
+    grp = {u["unit_index"]: u["group"] for u in units}
+    assert len(recs) == 6
+    for r in recs:
+        src = r["description_from"]
+        assert src != r["unit_index"] and grp[src] == grp[r["unit_index"]]
+        assert r["description"] == f"DESC{src}" and r["permute_seed"] == 1
+    assert sorted(r["description_from"] for r in recs) == list(range(6))  # a bijection
+
+    true = tmp_path / "true"
+    ax.run_simulate(args(true, None))
+    with pytest.raises(SystemExit):
+        ax.run_simulate(args(true, 1))

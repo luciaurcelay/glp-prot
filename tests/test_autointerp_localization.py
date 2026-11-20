@@ -136,3 +136,34 @@ def test_heldout_proteins_are_disjoint_and_stripped():
                              mark_frac=0.7, props=None, heldout_per_band=4)
     assert len(he_s) < 4 * len(BANDS)
     assert len({p["accession"] for p in sh_s} & {p["accession"] for p in he_s}) == 0
+
+
+def test_circular_null_prices_protein_clustered_labels():
+    """Activation = per-protein level + noise, labels = whole proteins, NO relation.
+    The residue-shuffle null is far too narrow for that (anti-conservative); the
+    circular null keeps the protein blocks and is about as wide as the real spread."""
+    import numpy as np
+    import torch
+
+    from scripts.autointerp_localization import global_auc_torch
+
+    rng = np.random.default_rng(0)
+    P, L = 200, 50
+    N = P * L
+    gen = torch.Generator().manual_seed(0)
+    real, sd = [], {"residue": [], "circular": []}
+    for rep in range(30):
+        v = torch.tensor(np.repeat(rng.normal(size=P), L) + 0.1 * rng.normal(size=N),
+                         dtype=torch.float32)
+        lab = np.zeros((N, 1), np.float32)
+        for p in rng.choice(P, 5, replace=False):
+            lab[p * L:(p + 1) * L] = 1
+        lab_t = torch.tensor(lab)
+        npos = lab_t.sum(0).double()
+        for kind in sd:
+            auc, nulls = global_auc_torch(v, lab_t, npos, 20, gen, null_kind=kind)
+            sd[kind].append(nulls[:, 0].std())
+        real.append(auc[0])
+    spread = np.std(real)
+    assert np.mean(sd["residue"]) < 0.2 * spread       # residue null: ~9x too narrow
+    assert 0.5 * spread < np.mean(sd["circular"]) < 2 * spread

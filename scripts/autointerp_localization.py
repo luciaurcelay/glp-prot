@@ -162,12 +162,20 @@ def mid_ranks_torch(v: torch.Tensor) -> torch.Tensor:
 
 
 def global_auc_torch(v: torch.Tensor, labels_t: torch.Tensor, npos: torch.Tensor,
-                     n_perm: int, gen: torch.Generator) -> tuple[np.ndarray, np.ndarray]:
+                     n_perm: int, gen: torch.Generator,
+                     null_kind: str = "residue") -> tuple[np.ndarray, np.ndarray]:
     """Corpus-wide AUC per concept for one unit, plus the permuted null PER CONCEPT.
 
     The null is returned per concept, not already maxed, because the max has to be taken
     over the same column subset as the statistic it prices: a best-of-204 is a smaller
     maximum than a best-of-224, so reusing one null for both would misprice one of them.
+
+    null_kind: "residue" shuffles the ranking over all N residues. That destroys the
+    within-protein clustering real labels have, so for a concept on ~5 proteins it is
+    ANTI-CONSERVATIVE: any unit whose activation varies by protein beats it (2026-11-20,
+    autointerp_plan.md §9). "circular" rolls the ranking by a random offset instead, which
+    keeps the autocorrelation and the protein blocks and only breaks their alignment with
+    the labels. "residue" stays the default so earlier runs reproduce.
 
     labels_t: (N, C) float32 on the same device. Pooling every residue of every protein is
     the aggregation with no selection in it, which is why the best-concept SEARCH runs
@@ -181,8 +189,16 @@ def global_auc_torch(v: torch.Tensor, labels_t: torch.Tensor, npos: torch.Tensor
     auc = ((ranks.float() @ labels_t).double() - corr) / denom
     nulls = []
     for _ in range(n_perm):
-        perm = torch.randperm(N, generator=gen, device=v.device)
-        a = ((ranks[perm].float() @ labels_t).double() - corr) / denom
+        if null_kind == "circular":
+            # keep the offset away from 0 and N so the roll moves blocks across proteins
+            off = int(torch.randint(N // 20, N - N // 20, (1,), generator=gen,
+                                    device=v.device))
+            r = torch.roll(ranks, off)
+        elif null_kind == "residue":
+            r = ranks[torch.randperm(N, generator=gen, device=v.device)]
+        else:
+            raise ValueError(f"null_kind {null_kind!r}")
+        a = ((r.float() @ labels_t).double() - corr) / denom
         nulls.append(a.cpu().numpy())
     return auc.cpu().numpy(), (np.stack(nulls) if nulls
                                else np.zeros((0, auc.numel())))
@@ -405,6 +421,9 @@ def main() -> None:
                      help="proteins drawn at random from those containing the concept")
     ap_.add_argument("--n-perm", type=int, default=10,
                      help="permutations of the ranking for the best-concept null")
+    ap_.add_argument("--null-kind", choices=["residue", "circular"], default="residue",
+                     help="residue: shuffle residues (anti-conservative for few-protein "
+                          "concepts); circular: random roll, keeps protein structure")
     ap_.add_argument("--draws", type=int, default=1, help="Luo et al. use one seeded draw")
     ap_.add_argument("--batch-size", type=int, default=1024)
     ap_.add_argument("--seed", type=int, default=0)
@@ -551,7 +570,8 @@ def main() -> None:
             v_np = bank[:, n]
             v_t = torch.from_numpy(v_np.astype(np.float32)).to(device)
             gen = torch.Generator(device=device).manual_seed(args.seed + unit)
-            auc_g, nulls = global_auc_torch(v_t, labels_t, npos_t, args.n_perm, gen)
+            auc_g, nulls = global_auc_torch(v_t, labels_t, npos_t, args.n_perm, gen,
+                                            args.null_kind)
             del v_t
             if np.all(np.isnan(auc_g)):
                 continue
@@ -704,6 +724,7 @@ def main() -> None:
         "n_probed_concepts": int(len(sel)), "draws": args.draws, "seed": args.seed,
         "u_random": ur, "top_proteins": args.top_proteins,
         "n_random_proteins": args.n_random_proteins, "n_perm": args.n_perm,
+        "null_kind": args.null_kind,
         "note": ("best_* is a MAX over concepts: read it against "
                  "null_best_global_auc_*, never against 0.5. own_* is confirmatory "
                  "(concept given) and its null IS 0.5. *_top_proteins_* selects "

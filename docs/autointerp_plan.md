@@ -474,6 +474,49 @@ that fix must be re-parsed before its counts are quoted.
 
 ## 9. Session log — resume here
 
+### 2026-11-20: Stage C on all 1101 units; Gate 3's null is anti-conservative
+
+- **Stage C, protein level, finished** (job 49243892, 59 min at `BATCH_SIZE=4`, so
+  batching beat the 6–7 h estimate roughly 6×). It scored 1098/1101 units, n=20 each, in
+  `650m_simulate_ho1000/`. Mean Pearson **0.233**, median 0.222, and 243/1098 above 0.5.
+  By group: random (n=997) **0.230** (median 0.223, q10/q90 −0.18/0.67, 22% > 0.5);
+  winners (n=101) **0.267** (median 0.219, 24% > 0.5). The winners barely beat random
+  units. **Not quotable yet:** there is no null beside it.
+- **Permuted-description null, built and submitted.** The new flag `simulate
+  --permute-descriptions SEED` (env `PERMUTE_SEED` in the launcher) scores unit A on its
+  own held-out proteins with unit B's description, using a seeded derangement within
+  `group`. Each row records `description_from`. The run refuses to resume into a dir
+  whose rows have a different seed. This is pinned by
+  `test_simulate_permuted_null_derangement_and_resume_guard`. **Job 49263629**
+  (`acc_debug`, same flags as 49243892, seed 1) writes to `650m_simulate_ho1000_perm1/`.
+  Read the true 0.230 against the null mean, paired per unit. If the null comes out well
+  above 0, generic descriptions are tracking a protein-level factor (length,
+  composition) that is shared across units.
+- **Gate 3 verdict: as computed it passes, and it cannot be read.** Random-unit `bestbio`
+  z (in `650m_localization/localization.csv`): mean 1.22, median 1.23, sd 0.63. 97% of
+  units are above 0 (t = 61), but only 21% are above 1.645, 9% above 2 and 1% above 3.
+  Winners: mean 1.40, 12% above 2. Three things say the null is wrong, not the units:
+  (i) the best concept rests on a **median of 5 proteins** (q10: 1; 68% ≤ 5; none ≥ 50);
+  (ii) **148/1000** random units pick the same concept (`Active site_S-palmitoyl
+  cysteine intermediate`), and the next ones are similarly rare PTMs; (iii) the null
+  (`global_auc_torch`) **shuffles the ranking over all ~630k residues**. That destroys
+  the within-protein clustering the real labels have, so any unit whose activation
+  varies by protein beats it on some few-protein concept. On a synthetic corpus with no
+  concept signal, the residue null is about **9× narrower** than the real AUC's spread
+  (`test_circular_null_prices_protein_clustered_labels`). So z ≈ 1.2 everywhere is what
+  this null produces with no monosemanticity at all.
+- **Fix, built:** `autointerp_localization.py --null-kind circular` rolls the ranking by
+  a random offset, which keeps the protein blocks. `residue` stays the default so earlier
+  runs reproduce. **Not run yet** (one `acc_debug` job at a time). Next, after 49263629:
+  Stage A with the 49148707 args, no `--bundle`, plus `--null-kind circular`, into
+  `650m_localization_circ/` (about 11 min). Gate 3 is decided on that. If the random
+  units' z collapses, the honest report is "random meta-neurons localize no better than
+  protein-level variance explains", which is §7's null clause. A remaining caveat even
+  with the circular null: a best concept on 1–5 proteins is protein identity, not
+  biology. Consider a support floor (e.g. ≥ 20 proteins) for the `bestbio` search.
+- The uncommitted SAE-arm edits in `autointerp_localization.py` (`sae_unit_bank`,
+  `best_sae_units`) predate this session and were left out of its commit.
+
 ### 2026-11-19: acc_debug is back; bundle for the 1000-unit run submitted
 
 - **The leaked `acc_debug` counter has cleared.** The user's row is gone from the
