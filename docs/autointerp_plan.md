@@ -547,6 +547,25 @@ that fix must be re-parsed before its counts are quoted.
   features through this exact pipeline) is what separates "harsher pipeline" from "less
   describable".
 - Circular-null Stage A was submitted by the chain as **job 49266254**.
+- **CORRECTION: the circular null changes nothing, and my "anti-conservative" claim above
+  was wrong for this data.** Job 49266254 (`650m_localization_circ/`, 10 min). Random
+  units: null mean 0.871 → 0.885, `bestbio` z 1.22 → **1.16**, and 8% above 2. Winners:
+  1.40 → 1.28. The synthetic test labels **whole proteins**. The concepts that win here
+  are **single-residue** annotations, and labels on isolated residues are not clustered,
+  so a roll prices them like a shuffle. Keep `--null-kind circular` (it is the right
+  null for region-level concepts), but the residue null was not Gate 3's problem.
+- **Gate 3 verdict: FAILS as a monosemanticity claim. Random meta-neurons are
+  residue-identity detectors.** Measured from the label matrix: for **61% of random units**
+  the winning `bestbio` concept's labelled residues are ≥ 90% one amino acid (median
+  purity **1.00**, median **8** labelled residues; S-palmitoyl cysteine is 5/5 C,
+  PolyADP-ribosyl Glu is 1/1 E). These are composition columns under a PTM name, picked
+  as the max over tiny samples. The `bestbio` filter excludes only the `amino_acid_*`
+  columns, so this is §7's own failure clause ("we found composition detectors")
+  arriving through the back door. The z for the pure and impure subsets is similar (1.24
+  vs 1.03), so the impure 39% are not clearly better either. Winners: purity median
+  0.61, 47% ≥ 0.9. **Before Gate 3 can be re-asked,** `bestbio` must also exclude
+  concepts with residue purity ≥ 0.9 and apply a support floor (e.g. ≥ 20 labelled
+  proteins; only 29/1000 random units' best concept clears it, at z 0.86). Not built.
 - The SAE-arm edits in `autointerp_localization.py` (`sae_unit_bank`,
   `best_sae_units`, `--arm sae`) predated this session. They were smoke-tested on alogin4 (24 s) and committed with the Stage D pilot. That pilot (§6) is chained after 49266254: Stage B, then C.
 
