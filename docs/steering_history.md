@@ -5103,6 +5103,27 @@ concept sitting at corpus mean. If `Helix` moves GRAVY as much as `Transmembrane
 the readout is not hydrophobicity. Script: `scratchpad/kd_by_concept.py` (reproduce by
 re-running; `index.tsv` is **not** offset-ordered, sort it first).
 
+**CORRECTION (same day, from the first failed run): the checkpoint already HAS a trained
+continuous conditioning path, so the guidance-weight recommendation below is superseded.**
+Job 49270027 died in 33 s on `load_state_dict(strict=True)` with unexpected keys
+`text_simplex_embedder.{weight,bias}`. That is not a corrupt checkpoint: it is a
+**Dirichlet flow-matching text path** present in the newer code snapshot
+`/gpfs/projects/bsc70/pipelines/glp-prot/d3a88014` (`mmdit.py:699-703`, used at `:863-868`)
+and absent from `aa176034`, which is `submit_eval_crossfm.sh`'s default `CROSSFM_CODE`.
+`text_simplex_embedder` is `nn.Linear(880 -> 64)` beside the discrete
+`nn.Embedding(880, 64)`, and `forward` branches on `text_tokens.is_floating_point()`:
+integer `(B, S)` ids take the lookup table, **float `(B, S, 880)` takes the simplex
+projection**. So a mixture such as `0.7 * Transmembrane_Helical + 0.3 * Acidic` is an
+input the model was trained to accept, not an off-distribution interpolation of embedding
+rows — which is exactly the continuous dial, obtained without CFG and without a fine-tune.
+**Two things to check before reading any number off it:** the path was trained on *noised*
+simplex points `x_t` along a Dirichlet flow, so a clean mixture is that flow's `t -> 1`
+endpoint and the text time matters (the discrete path's annotation time is hardcoded
+`T_ANN = 0.5` in `eval_crossfm.py`); and the text head emits a **simplex velocity, not
+logits**, when the input is float (`:915-917`), so anything reading the annotation branch
+has to switch with it. **Gotcha worth keeping:** point `CROSSFM_CODE` at `d3a88014` for
+this checkpoint, or the strict load fails.
+
 **The continuous knob is the guidance weight, not an interpolated token.** `text_embedder`
 is a plain `nn.Embedding(880, 64)` (`mmdit.py:698`, applied at `:856`), so a 64-d convex
 combination is well-typed but lives where training never visited — the table was only ever
