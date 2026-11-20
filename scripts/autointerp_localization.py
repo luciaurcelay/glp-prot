@@ -260,6 +260,46 @@ def unit_bank_pass(model, z0: torch.Tensor, units: np.ndarray, u: float, draws: 
     return acc.astype(np.float16)
 
 
+def sae_unit_bank(sae, acts: torch.Tensor, units: np.ndarray, device: str,
+                  batch_size: int) -> np.ndarray:
+    """(n_residues, n_units) fp16 InterPLM SAE activations of `units` on RAW activations.
+
+    The same encoding the probing used (`glp_plm.eval.baselines.sae_bank`):
+    `encode_feat_subset` applies the SAE's own input normalization, and
+    `normalize_features=True` divides by the released per-feature max. Only the asked
+    columns are encoded, so the cost does not scale with the 10,240-feature dictionary.
+    """
+    feats = [int(x) for x in units]
+    out = np.zeros((acts.shape[0], len(feats)), dtype=np.float16)
+    with torch.no_grad():
+        for i in range(0, acts.shape[0], batch_size):
+            chunk = acts[i:i + batch_size].float().to(device)
+            out[i:i + chunk.shape[0]] = sae.encode_feat_subset(
+                chunk, feats, normalize_features=True).cpu().numpy()
+    print(f"[loc] sae pass: {len(feats)} features done", flush=True)
+    return out
+
+
+def best_sae_units(probing_jsonl: Path, u_label: float) -> pd.DataFrame:
+    """The SAE feature that won each concept, selected on val_auc like the GLP winners.
+
+    SAE features have no timestep; `u` is set to the run's `u_random` only so the single
+    pass below treats every unit alike. It is a label, not a parameter of the SAE.
+    """
+    rows = [json.loads(l) for l in probing_jsonl.read_text().splitlines() if l.strip()]
+    best: dict[str, dict] = {}
+    for r in rows:
+        if r["method"] != "sae":
+            continue
+        if r["concept"] not in best or r["val_auc"] > best[r["concept"]]["val_auc"]:
+            best[r["concept"]] = r
+    if not best:
+        sys.exit(f"no method=sae rows in {probing_jsonl}")
+    df = pd.DataFrame(best.values())
+    df["u"] = float(u_label)
+    return df[["concept", "feature_index", "u", "val_auc", "test_auc"]]
+
+
 def per_protein_auc(v: np.ndarray, labels_col: np.ndarray, spans: pd.DataFrame,
                     rows: np.ndarray) -> tuple[float, float, int]:
     """Mean (AUC, AP) of one concept over the given protein rows, and how many were usable.
@@ -451,6 +491,10 @@ def main() -> None:
     ap_.add_argument("--bundle-mark-frac", type=float, default=0.7,
                      help="mark residues at >= this fraction of the unit's CORPUS max "
                           "(Luo et al. use 0.7 of the document max; see bundle_unit)")
+    ap_.add_argument("--arm", choices=["glp", "sae"], default="glp",
+                     help="whose units to localize/bundle: GLP meta-neurons, or InterPLM's "
+                          "SAE features at the same layer (Stage D's other arm). Everything "
+                          "downstream of the activation bank is identical")
     ap_.add_argument("--out", required=True)
     args = ap_.parse_args()
 
@@ -505,7 +549,8 @@ def main() -> None:
         print(f"[loc] properties for {len(props)} proteins", flush=True)
 
     # ---- unit sample: probing winners + a seeded random draw of the bank ----------
-    sel = best_glp_units(Path(args.probing))
+    sel = (best_sae_units(Path(args.probing), args.u_random) if args.arm == "sae"
+           else best_glp_units(Path(args.probing)))
     if args.max_units:
         sel = sel.sort_values("test_auc", ascending=False).head(args.max_units)
     name_to_col = {c: i for i, c in enumerate(concept_names)}
@@ -514,7 +559,14 @@ def main() -> None:
         print(f"[loc] WARNING {len(missing)} probed concepts absent from this "
               f"vocabulary; own-concept scores skipped: {missing[:5]}", flush=True)
 
-    n_units_total = cfg.model.n_blocks * cfg.model.d_mlp
+    sae = None
+    if args.arm == "sae":
+        from interplm.sae.inference import load_sae_from_hf
+        plm = "esm2-8m" if "8M" in cfg.data.model_name else "esm2-650m"
+        sae = load_sae_from_hf(plm, cfg.data.layer).to(device).eval()
+        n_units_total = int(sae.dict_size)
+    else:
+        n_units_total = cfg.model.n_blocks * cfg.model.d_mlp
     rng = np.random.default_rng(args.seed)
     winners = {int(x) for x in sel.feature_index}
     pool = np.setdiff1d(np.arange(n_units_total), np.array(sorted(winners)))
@@ -524,14 +576,18 @@ def main() -> None:
           f"{len(random_units)} random units out of {n_units_total}", flush=True)
 
     # ---- model --------------------------------------------------------------------
-    ckpt_dir = Path(cfg.output_dir) / "checkpoints"
-    if os.environ.get("GLP_RUNS_ROOT"):
-        ckpt_dir = Path(os.environ["GLP_RUNS_ROOT"]) / Path(cfg.output_dir).name / "checkpoints"
-    scaler = Scaler.load(args.scaler or ckpt_dir / "rep_statistics.pt")
-    model = GLPDenoiser(cfg.model).to(device).eval()
-    model.load_state_dict(torch.load(args.ckpt or ckpt_dir / "glp_final.pt",
-                                     map_location=device))
-    z0 = scaler.standardize(acts.float()); del acts
+    if sae is not None:
+        z0 = acts          # the SAE reads RAW activations; never the GLP's standardized ones
+    else:
+      ckpt_dir = Path(cfg.output_dir) / "checkpoints"
+      if os.environ.get("GLP_RUNS_ROOT"):
+          ckpt_dir = Path(os.environ["GLP_RUNS_ROOT"]) / Path(cfg.output_dir).name / "checkpoints"
+      scaler = Scaler.load(args.scaler or ckpt_dir / "rep_statistics.pt")
+      model = GLPDenoiser(cfg.model).to(device).eval()
+      model.load_state_dict(torch.load(args.ckpt or ckpt_dir / "glp_final.pt",
+                                       map_location=device))
+      z0 = scaler.standardize(acts.float())
+    del acts
 
     # `amino_acid_*` columns annotate the identity of the residue itself, so a unit that
     # fires on lysines localizes `amino_acid_K` perfectly without encoding any biological
@@ -562,8 +618,10 @@ def main() -> None:
     bundles: list[dict] = []
     for u, units in sorted(passes.items()):
         print(f"[loc] pass u={u}: {len(units)} units", flush=True)
-        bank = unit_bank_pass(model, z0, units, u, args.draws, device,
-                              args.batch_size, args.seed)
+        bank = (sae_unit_bank(sae, z0, units, device, args.batch_size)
+                if sae is not None else
+                unit_bank_pass(model, z0, units, u, args.draws, device,
+                               args.batch_size, args.seed))
         matched = abs(u - ur) < 1e-9
         for n, unit in enumerate(units):
             unit = int(unit)
@@ -596,8 +654,9 @@ def main() -> None:
                 "unit_index": unit, "u": u,
                 "group": "winner" if is_winner else "random",
                 "own_u": own_u.get(unit), "matched_u_pass": bool(matched),
-                "block": unit // cfg.model.d_mlp,
-                "neuron_in_block": unit % cfg.model.d_mlp,
+                "block": None if sae is not None else unit // cfg.model.d_mlp,
+                "neuron_in_block": unit if sae is not None else unit % cfg.model.d_mlp,
+                "arm": args.arm,
             }
             # max over the full vocabulary and over the non-composition columns, each
             # against a null maxed over the SAME columns
@@ -653,7 +712,7 @@ def main() -> None:
             if args.bundle and matched:
                 bundles.append({
                     **{k: base[k] for k in ("unit_index", "u", "group", "own_u",
-                                            "block", "neuron_in_block")},
+                                            "block", "neuron_in_block", "arm")},
                     "corpus_percentiles": {
                         "p0_1": float(np.percentile(v_np.astype(np.float32), 0.1)),
                         "median": float(np.median(v_np.astype(np.float32))),
@@ -699,7 +758,7 @@ def main() -> None:
         df.to_csv(out / "localization.csv", index=False, float_format="%.6f")
     if args.bundle:
         (out / "explainer_bundle.json").write_text(json.dumps({
-            "meta": {"config": args.config, "split": args.split,
+            "meta": {"config": args.config, "split": args.split, "arm": args.arm,
                      "u": ur, "draws": args.draws, "seed": args.seed,
                      "n_proteins": int(len(spans)), "n_residues": n_res,
                      "bands": [b for b, _ in BANDS],
@@ -718,7 +777,8 @@ def main() -> None:
     # ---- the comparison this script exists for ------------------------------------
     m = df[df.matched_u_pass]
     summary = {
-        "config": args.config, "split": args.split, "n_shards": args.n_shards,
+        "config": args.config, "arm": args.arm, "split": args.split,
+        "n_shards": args.n_shards,
         "n_proteins": int(len(spans)), "n_residues": n_res,
         "n_concepts": int(labels.shape[1]), "all_columns": bool(args.all_columns),
         "n_probed_concepts": int(len(sel)), "draws": args.draws, "seed": args.seed,

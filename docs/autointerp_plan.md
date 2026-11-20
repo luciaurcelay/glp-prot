@@ -255,6 +255,23 @@ Three requirements, each of which can silently void the comparison:
    comparison may be unfair by construction, and it has to be addressed before the run, not
    after: either match on activation quantiles (what the bands already do) and say so, or
    report both and show the conclusion does not turn on it.
+   **Measured on the pilot bundle (2026-11-20), before any SAE simulation.** The bands
+   are rank-based, so both arms are matched on quantiles. Even so, SAE held-out truths
+   are **~35% exactly 0** (bands `low` and `inactive`: median 0.0; `mid` 0.06–0.08). GLP
+   truths are **never 0** (`inactive` 0.06–0.08, `low` 0.15–0.19). A zero-inflated target
+   makes the SAE's Pearson closer to a binary "is it family X" call, which favours the
+   SAE. **Preregistered, so it is fixed before the numbers:** Stage D reports both
+   (a) Pearson on all 20 held-out proteins and (b) Pearson on the `top`/`high`/`mid`
+   bands only (12 proteins, graded on both arms). Each arm is also read against its own
+   permuted-description null. A GLP-vs-SAE conclusion is quoted only if (a) and (b)
+   agree in sign; otherwise it is reported as depending on the zero-inflation.
+
+**Pilot (2026-11-20):** `--arm sae` on the 650M SAE (layer 18, 10,240 features). The
+units are 87 unique SAE winners (110 concepts, `method=sae` rows of
+`probing_partial_frozen110.jsonl`) plus 100 random features, seed 0, in
+`650m_sae_localization_pilot100/`. Stage B and C use the GLP arm's exact flags, into
+`650m_sae_explain_pilot100/` and `650m_sae_simulate_pilot100/`. The GLP arm's
+comparison set is its 101 winners plus a 100-unit random subset (it has 1000).
 
 ---
 
@@ -530,8 +547,8 @@ that fix must be re-parsed before its counts are quoted.
   features through this exact pipeline) is what separates "harsher pipeline" from "less
   describable".
 - Circular-null Stage A was submitted by the chain as **job 49266254**.
-- The uncommitted SAE-arm edits in `autointerp_localization.py` (`sae_unit_bank`,
-  `best_sae_units`) predate this session and were left out of its commit.
+- The SAE-arm edits in `autointerp_localization.py` (`sae_unit_bank`,
+  `best_sae_units`, `--arm sae`) predated this session. They were smoke-tested on alogin4 (24 s) and committed with the Stage D pilot. That pilot (§6) is chained after 49266254: Stage B, then C.
 
 ### 2026-11-19: acc_debug is back; bundle for the 1000-unit run submitted
 
