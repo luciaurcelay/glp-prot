@@ -76,8 +76,23 @@ DATA_ROOT_DEFAULT=/gpfs/scratch/bsc70/bsc070332/glp-prot-data
 export GLP_STEER_CONFIG="$CONFIG"
 export GLP_TRAINED_RUN="${GLP_TRAINED_RUN:-$RUNS_ROOT_DEFAULT/esm650m_100m_4096_d24}"
 export GLP_EVAL_DIR_STEER="${GLP_EVAL_DIR_STEER:-$DATA_ROOT_DEFAULT/esm650m_pilot_l18/swissprot/processed}"
-export GLP_CONTRAST="${GLP_CONTRAST:-$RUNS_ROOT_DEFAULT/esm650m_100m_4096_d24_steer/steering_diffmean_hydro_650m_hydro_up_n40/gravy_contrast.json}"
-export GLP_PROPERTY=gravy
+# The property is overridable so the same 2x2 can be run on charge and instability
+# (§46.1 item 1: GPS-0's coverage is gravy only at BOTH hosts). The 650M contrasts are
+# the ones built beside the gravy one, from the same 650M pool, so a charge cell pairs
+# with the gravy cell on protocol though NOT on inits (each property has its own
+# held-out starts -- never pair rows across properties).
+export GLP_PROPERTY="${GLP_PROPERTY:-gravy}"
+case "$GLP_PROPERTY" in
+  gravy)       _CONTRAST_DEFAULT="$RUNS_ROOT_DEFAULT/esm650m_100m_4096_d24_steer/steering_diffmean_hydro_650m_hydro_up_n40/gravy_contrast.json" ;;
+  charge)      _CONTRAST_DEFAULT="$RUNS_ROOT_DEFAULT/esm650m_100m_4096_d24_steer/steering_diffmean_charge_650m_charge_bidir_n40/charge_contrast.json" ;;
+  instability) _CONTRAST_DEFAULT="$RUNS_ROOT_DEFAULT/esm650m_100m_4096_d24_steer/steering_diffmean_instability_650m_instability_bidir_n40/instability_contrast.json" ;;
+  *) echo "unknown GLP_PROPERTY '$GLP_PROPERTY' (gravy|charge|instability)" >&2; exit 2 ;;
+esac
+export GLP_CONTRAST="${GLP_CONTRAST:-$_CONTRAST_DEFAULT}"
+# Raw alpha stays the default even though CLAUDE.md prefers --alpha-mode relative for
+# cross-property work: every contrast in this 2x2 is WITHIN property and within alpha,
+# and a different alpha grid would change the row count and break the pairing against
+# the gravy cell's protocol (submit_huang_regime.sh's note, §53.3).
 # MUST differ per checkpoint: RunLogger keys metrics/figures on the cell leaf alone, so
 # re-running this 2x2 against another 650M checkpoint under the SAME tag would overwrite
 # the §56 cells' metrics in place while its own CSV looked fine. `_650m` = the 100M-act
@@ -87,17 +102,38 @@ export GLP_CELLS="${GLP_CELLS:-8:4}"
 export GLP_ALPHAS="${GLP_ALPHAS:-0,1,5}"
 export GLP_NSEQ="${GLP_NSEQ:-20}"
 
-CELL_TAG="$([ "${SMOKE:-0}" = "1" ] && echo smoke || echo "r${GLP_CELLS%%:*}_t${GLP_CELLS##*:}_n${GLP_NSEQ}")"
+# One tag per cell: GLP_CELLS may carry several "R:T" pairs (the constant-budget
+# diagonal is "4:8 8:4 16:2"), and the old single-cell expansion printed one wrong path
+# for the whole job -- which is how the 2026-10-22 grid lost its folds.
+CELL_TAGS=()
+if [ "${SMOKE:-0}" = "1" ]; then
+  CELL_TAGS=(smoke)
+else
+  for _c in $GLP_CELLS; do
+    CELL_TAGS+=("r${_c%%:*}_t${_c##*:}_n${GLP_NSEQ}")
+  done
+fi
 # Only used for the fold/read paths printed at the end; must track CONFIG's output_dir.
 OUT_DIR="${GLP_OUT_DIR:-runs/esm650m_100m_4096_d24_steer}"
 DIRS=()
 
 date
-for SEL in off_manifold random; do
+# Which selection rules to run. Both by default (the 2x2 this script was written for),
+# but overridable: the matched-efficacy contrast for the CORRECTION alone needs the full
+# 9-cell grid under ONE rule (`random`), which is 6 cells rather than 12, and the rule
+# table is not what it reads. Keep the order stable -- the fold list printed at the end
+# follows it.
+for SEL in ${GLP_RULES:-off_manifold random}; do
   echo
   echo "######## GPS-0 2x2 at 650M: selection=$SEL"
   GLP_SELECTION="$SEL" bash scripts/cluster/submit_huang_regime.sh "$@"
-  DIRS+=("$OUT_DIR/steering_diffmean_hydro_hre_${SEL}_gravy_${CELL_TAG}_650m")
+  # run_steering builds the leaf as steering_diffmean_<leaf-prop>_..., where leaf-prop
+  # is "hydro" for gravy and the property's own name otherwise (submit_huang_regime.sh's
+  # LEAF_PROP note).
+  case "$GLP_PROPERTY" in gravy) LEAF_PROP=hydro ;; *) LEAF_PROP="$GLP_PROPERTY" ;; esac
+  for _ct in "${CELL_TAGS[@]}"; do
+    DIRS+=("$OUT_DIR/steering_diffmean_${LEAF_PROP}_hre_${SEL}_${GLP_PROPERTY}_${_ct}${GLP_NAME_TAG}")
+  done
 done
 date
 

@@ -244,7 +244,7 @@ def ci(xs: List[float]) -> Tuple[float, float, float]:
 
 
 def bootstrap(data: dict, comp: dict, inits: List[str],
-              n_boot: int, seed: int) -> dict:
+              n_boot: int, seed: int, arm_rule: Optional[str] = None) -> dict:
     """Coherent bootstrap over the starting proteins -> frontier and regression draws.
 
     One resample of the init ids is applied to every rule, cell and arm at once, which
@@ -265,6 +265,15 @@ def bootstrap(data: dict, comp: dict, inits: List[str],
     reg_c: dict = defaultdict(lambda: defaultdict(list))
     reg_s: dict = defaultdict(list)
     reg_cs: dict = defaultdict(list)
+    #: The CORRECTION at matched efficacy, inside one selection rule: the same OLS with
+    #: the arm as the dummy instead of the rule, so `naive` is the reference level and
+    #: the coefficient IS corrected-minus-naive at a held-fixed property change. This is
+    #: the contrast for the method-is-the-correction-alone reading (the audit's branch b),
+    #: and it is NOT what the rule table above reports. `arm_front` is the same question
+    #: on the frontier estimator, for the targets the cells can reach.
+    arm_reg: List[float] = []
+    arm_reg_c: List[float] = []
+    arm_front: dict = defaultdict(list)
     #: Only rules with cells on disk enter the regression. A rule with no cells
     #: contributes no rows, so lstsq returns exactly 0 for its dummy and the table
     #: printed "+0.00 [+0.00, +0.00]" -- an absent condition rendered as a measured null,
@@ -275,6 +284,7 @@ def bootstrap(data: dict, comp: dict, inits: List[str],
         print(f"  note: no cells on disk for {', '.join(absent)} "
               f"-- omitted from the table, not reported as zero")
     for sample in samples:
+        arm_pts: Dict[str, dict] = {}
         for arm_name, flag in ARMS.items():
             per_rule = {}
             for rule, _, _, _ in RULES:
@@ -286,6 +296,7 @@ def bootstrap(data: dict, comp: dict, inits: List[str],
                     if p:
                         pts.append((p[0], p[1], comp.get((rule, (k, t), flag))))
                 per_rule[rule] = pts
+            arm_pts[arm_name] = per_rule
             co = regression(per_rule, rule_names)
             co_c = regression(per_rule, rule_names, with_comp=True)
             if co_c:
@@ -304,8 +315,26 @@ def bootstrap(data: dict, comp: dict, inits: List[str],
                         boot[arm_name][rule][target].append(v)
                         if base is not None and rule != "random":
                             diff[arm_name][rule][target].append(v - base)
+        if arm_rule is not None:
+            # `naive` first: it is the reference level, so the coefficient is the
+            # correction's own offset. Both arms' cells are the SAME (R, T, alpha)
+            # points of one rule, so the common-slope assumption is on firmer ground
+            # here than in the rule table, where the rules own different cells.
+            pr = {a: arm_pts[a].get(arm_rule, []) for a in ("naive", "corrected")}
+            co = regression(pr, ["naive", "corrected"])
+            if co:
+                arm_reg.append(co["corrected"])
+            co_c = regression(pr, ["naive", "corrected"], with_comp=True)
+            if co_c:
+                arm_reg_c.append(co_c["corrected"])
+            for target in TARGETS:
+                b = frontier_at(pr["naive"], target)
+                v = frontier_at(pr["corrected"], target)
+                if b is not None and v is not None:
+                    arm_front[target].append(v - b)
     return {"boot": boot, "diff": diff, "reg": reg, "reg_c": reg_c,
-            "reg_s": reg_s, "reg_cs": reg_cs}
+            "reg_s": reg_s, "reg_cs": reg_cs,
+            "arm_reg": arm_reg, "arm_reg_c": arm_reg_c, "arm_front": arm_front}
 
 
 def main() -> None:
@@ -329,6 +358,12 @@ def main() -> None:
     ap.add_argument("--cells", default=None,
                     help="comma-separated RxT subset, e.g. 4x8,8x4,16x2, for a host "
                          "where only part of the grid was generated")
+    ap.add_argument("--arm-contrast", default=None,
+                    help="also print the CORRECTION at matched efficacy inside this "
+                         "selection rule (e.g. `random`): corrected minus naive with "
+                         "the arm as the dummy and efficacy as the covariate. This is "
+                         "the contrast for a method defined as the correction alone; "
+                         "the rule table answers a different question.")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
@@ -371,9 +406,41 @@ def main() -> None:
         for d in dropped:
             print(f"   {d[0]:>13} {d[1]:>7} {d[2]:>9}  comp={d[3]:.1f}pp")
 
-    b = bootstrap(data, comp, inits, args.n_boot, args.seed)
+    if args.arm_contrast and not data.get(args.arm_contrast):
+        raise SystemExit(f"--arm-contrast {args.arm_contrast}: no cells on disk for "
+                         f"that rule (have: {', '.join(sorted(data)) or 'none'})")
+    b = bootstrap(data, comp, inits, args.n_boot, args.seed,
+                  arm_rule=args.arm_contrast)
     boot, diff = b["boot"], b["diff"]
     reg, reg_c, reg_s, reg_cs = b["reg"], b["reg_c"], b["reg_s"], b["reg_cs"]
+
+    if args.arm_contrast:
+        print(f"\n===== the CORRECTION at matched efficacy, inside "
+              f"`{args.arm_contrast}` site selection =====")
+        print(f"  corrected minus naive, OLS of {ylab} on efficacy + arm dummy, "
+              f"paired per resample")
+        for tag, xs in (("raw", b["arm_reg"]), ("+comp", b["arm_reg_c"])):
+            if xs:
+                m, lo, hi = ci(xs)
+                star = "*" if (lo > 0) == (hi > 0) else " "
+                print(f"    {tag:>6} {m:+8.2f}   [{lo:+.2f}, {hi:+.2f}] {star}")
+            else:
+                print(f"    {tag:>6}      n/a (the fit never had enough points)")
+        print(f"  frontier estimator, same contrast, per preregistered target:")
+        for target in TARGETS:
+            xs = b["arm_front"].get(target)
+            if xs:
+                m, lo, hi = ci(xs)
+                star = "*" if (lo > 0) == (hi > 0) else " "
+                # The COUNT, not a rounded percentage: a target both arms reach in a
+                # handful of resamples printed "0% of resamples" next to a tight
+                # interval built from those same few draws, which reads as a strong
+                # result from no data. Anything under ~100 draws is not an interval.
+                print(f"    {target:>6.2f} {m:+8.2f}   [{lo:+.2f}, {hi:+.2f}] {star}"
+                      f"   ({len(xs)}/{args.n_boot} resamples reached it"
+                      f"{'' if len(xs) >= 100 else ' -- TOO FEW, not an interval'})")
+            else:
+                print(f"    {target:>6.2f}      out of reach for at least one arm")
 
     for arm_name in ARMS:
         print(f"\n===== {arm_name} arm =====")
