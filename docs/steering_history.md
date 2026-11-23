@@ -5223,3 +5223,44 @@ do this".**
 reads 0.5 and whose unconditional samples sit 44x further from real activations than real
 activations sit from each other. Resolve caveats 1 and 2 first; they are one short job and
 one small patch, and they decide whether this is a dead checkpoint or a wrong harness.
+
+### §58.2 The `loss` stage came back 6.6x high — §58.1's verdict is DISCARDED by its own rule (logged 2026-11-23)
+
+Job 49271213 finished 2026-11-20 14:48:02, **four minutes after** commit e998306 wrote
+§58.1. The result sat unread on disk until now;
+`$GLP_RUNS_ROOT/crossfm_eval/hydro_isolated/metrics/loss.json`.
+
+**The check fails.** §58.1 caveat 2 preregistered it: "if the pool's true-token loss does
+not come back near 1.03, the detect/gen numbers above are measuring a broken pairing and
+must be discarded, not quoted." Pool true-token loss is **6.880**; the training log's last
+step is **1.0333** (`loss1` 1.0320, the activation-flow term; verified in
+`/gpfs/projects/bsc70/bsc070459/.../uniref50_100m_4096_b12_crossfm/metrics/train.jsonl`).
+That is 6.6x, on the same objective with the time shift applied (`stage_loss` warps t with
+`TIME_SHIFT_ALPHA`, unlike `forward`/`sample` — §58.1 caveat 3). **So §58.1's 0.53 detect
+AUC, its 0.420 gen AUC and its 44x FD are not quotable as facts about the checkpoint.**
+
+**And the conditioning works, which §58.1 concluded it did not.** On annotated residues the
+true tokens beat MASK by **−0.138** and beat shuffled tokens by **−0.052** (test split,
+both CIs exclude zero), with the expected monotone shape in t — −0.393 / −0.387 / −0.342 /
+−0.123 / +0.031 across t bins 0–0.2 … 0.8–1.0, i.e. the annotation helps most where the
+activation is noisiest and vanishes at t→1. Unannotated rows show no true-vs-mask gap
+(−0.000 pool), exactly as they should, since there the two inputs are the same thing. A
+model whose conditioning path carried no signal could not produce any of that.
+
+**Reading: wrong harness, not a dead checkpoint** — the opposite of §58.1's conclusion. The
+loss stage and the detect/gen stages disagree about the same model, and the loss stage is
+the one anchored to an external number. Something in the detect/gen path (space, time
+convention, or the discrete-vs-simplex door of §58's correction) is wrong in a way that
+`stage_loss` avoids; note `stage_loss` is also the only stage that applies the time shift.
+Caveat 1 of §58.1 (only the discrete embedding door was exercised) is still open and is now
+the leading suspect for detect/gen specifically.
+
+**Minor, recorded so it is not mistaken for a bug later:** `true_minus_mask_annotated`
+(−0.138) sits outside its own `_ci95` (−0.154, −0.143) because the point estimate is the
+pooled residue mean while `boot_ci` resamples **per-protein** means; unequal protein sizes
+make the two estimands differ. Compare like with like before quoting either.
+
+**Status: the r1 steering experiment stays on hold, but for a different reason** — not
+"the checkpoint is dead" (withdrawn) but "the evaluation harness is not yet trusted".
+Next step is unchanged and now better motivated: the one-hot float simplex discriminator
+of §58.1 caveat 1, plus checking the detect/gen path's t convention against `stage_loss`'s.
