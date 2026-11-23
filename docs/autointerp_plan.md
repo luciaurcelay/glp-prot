@@ -520,7 +520,28 @@ value, as Luo et al. do, cannot show it).
   transcription factors. Read by eye, as Luo et al. do, several would pass as
   "consistent". With the labels checked, they do not carry the concept. That is the
   weakness of an eyeball Table 5.
-- Not yet run: the same table for the SAE winners, which is what makes 0.30 comparable.
+- **The SAE arm is measured** (job 49334980, `docs/autointerp/650m_sae_frozen110_full/`),
+  same 110 concepts, same corpus, same protocol. **The SAE wins Luo et al.'s own check**,
+  paired per concept over all 110:
+
+  | ranking | GLP | SAE | diff | Wilcoxon p |
+  |---|---|---|---|---|
+  | raw (Luo-faithful) | 0.158 | **0.467** | +0.309 | 3.4e-08 |
+  | oriented | 0.303 | **0.448** | +0.145 | 0.0032 |
+
+  SAE better on 35% of concepts and worse on 17% (oriented); 3/3 for 30% of SAE units vs
+  18% of GLP's, 0/3 for 43% vs 58%. And the GLP's probe AUC on these same concepts is
+  **higher** (0.932 vs 0.872) — the dissociation in one line: the GLP localizes better
+  inside the right protein, the SAE picks the right proteins.
+- **Signed vs rectified is most of the orientation gap:** 55% of GLP winners sit higher OFF
+  their concept against 4% of SAE features. A ReLU SAE feature is "fires on X" by
+  construction; a meta-neuron is `SiLU(gate.time).up_proj` and takes both signs, so a
+  raw-ranked Table 5 is the wrong reading for half of them. Luo et al. have no analogue of
+  this and rank raw; that choice costs the GLP arm 0.158 -> 0.303 here.
+- This is the third measurement pointing the same way (Stage C protein-level, Stage D
+  winners, and now Table 5): **probing favours the GLP, every describability check favours
+  the SAE.** None of them contradicts Table 1, because Table 1's negatives come from the
+  same proteins as its positives.
 
 ### 2026-11-20: Stage C on all 1101 units; Gate 3's null is anti-conservative
 
