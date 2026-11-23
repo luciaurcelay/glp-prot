@@ -491,6 +491,37 @@ that fix must be re-parsed before its counts are quoted.
 
 ## 9. Session log — resume here
 
+### 2026-11-23: Luo et al. Table 5, reproduced on all 110 probe winners — it does not pass
+
+Job 49331851 (13 min, 3 draws, `docs/autointerp/650m_frozen110_full/`). Same protocol as
+Luo et al. §5.3: the 650M GLP winner per frozen concept, top-3 test proteins by max
+activation, top residues marked. Two additions over their eyeball check:
+`carries_concept` (the protein has >= 1 residue labelled with the concept) and a sign fix
+(`top_proteins_oriented`: 61/110 units sit higher OFF their concept, so ranking on the raw
+value, as Luo et al. do, cannot show it).
+
+| ranking | top-3 proteins carrying the concept | peak residue on the concept |
+|---|---|---|
+| raw (Luo-faithful) | 0.158 | 0.115 |
+| oriented | 0.303 | 0.239 |
+| chance (share of proteins carrying it) | 0.033 | — |
+
+- About 9x chance, but **58% of units have 0/3 top proteins carrying their concept** and
+  only 18% have 3/3. It does not improve with probe AUC: units at AUC >= 0.97 (n=57) score
+  0.31, the same as those under 0.9. Of the top 12 by AUC (all >= 0.995), 10 have 0/3.
+- **Why AUC ~1.0 and still the wrong top proteins:** the probe draws its negatives from
+  the **same proteins** that carry the concept (`balanced_indices`,
+  `glp_plm/eval/probing_1d.py:63`). Its AUC measures *where inside the right protein* the
+  unit fires, and never sees a protein without the concept. Max-activation over the
+  corpus asks the other question. Table 1's AUC is a within-protein localization score,
+  not "this unit fires on the concept".
+- The misses are often **neighbouring families**: Effector region -> septins (also
+  GTPases), NMP -> GET3 / G proteins (P-loop NTPases), H15 -> histone H2A, MADS-box -> HLH
+  transcription factors. Read by eye, as Luo et al. do, several would pass as
+  "consistent". With the labels checked, they do not carry the concept. That is the
+  weakness of an eyeball Table 5.
+- Not yet run: the same table for the SAE winners, which is what makes 0.30 comparable.
+
 ### 2026-11-20: Stage C on all 1101 units; Gate 3's null is anti-conservative
 
 - **Stage C, protein level, finished** (job 49243892, 59 min at `BATCH_SIZE=4`, so

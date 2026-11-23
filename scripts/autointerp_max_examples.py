@@ -105,6 +105,57 @@ def best_glp_units(probing_jsonl: Path) -> pd.DataFrame:
     return df[["concept", "feature_index", "u", "val_auc", "test_auc"]]
 
 
+def orientation(v: np.ndarray, y: np.ndarray) -> int:
+    """+1 if the unit is higher on the concept's residues than elsewhere, else -1.
+
+    The probe absorbs the sign, so it records none; this recovers it from the labels of
+    the split being shown. One bit read off the eval split -- harmless for an
+    illustration, and the raw-ranked table is kept beside it as the Luo-faithful one.
+    """
+    if y.all() or not y.any():
+        return 1
+    return 1 if v[y].mean() >= v[~y].mean() else -1
+
+
+def top_proteins(v: np.ndarray, y: np.ndarray, spans: pd.DataFrame, meta: pd.DataFrame,
+                 sd: np.ndarray, n_top: int, n_res_top: int, window: int) -> list[dict]:
+    """Top-`n_top` proteins by max of `v`, each checked against the concept labels `y`.
+
+    `carries_concept`: the protein has at least one labelled residue -- what "the top
+    document is about the concept" means here. `peak_on_concept` / `top_residues_on_concept`
+    ask the stricter residue-level version: does the unit fire ON the annotated residues.
+    """
+    pmax = np.array([v[s:e].max() for s, e in zip(spans.start, spans.end)])
+    tops = []
+    for pi in np.argsort(-pmax)[:n_top]:
+        s, e = int(spans.start.iloc[pi]), int(spans.end.iloc[pi])
+        seq = str(spans.sequence.iloc[pi])
+        loc, yl = v[s:e], y[s:e]
+        idx = np.argsort(-loc)[:min(n_res_top, len(loc))]
+        peak = int(idx[0])
+        half = window // 2
+        w0, w1 = max(0, peak - half), min(len(seq), peak + half + 1)
+        tops.append({
+            "accession": str(meta["Entry"].iloc[pi]),
+            "max_activation": float(loc[peak]),
+            "max_activation_sd_across_draws": float(sd[s + peak]),
+            "peak_position_1idx": peak + 1,
+            "peak_residue": seq[peak] if peak < len(seq) else "?",
+            "carries_concept": bool(yl.any()),
+            "peak_on_concept": bool(yl[peak]),
+            "top_residues_on_concept": int(yl[idx].sum()),
+            "top_residues": [
+                {"position_1idx": int(p) + 1,
+                 "residue": seq[int(p)] if int(p) < len(seq) else "?",
+                 "activation": float(loc[int(p)]),
+                 "on_concept": bool(yl[int(p)])} for p in idx],
+            "window": {"start_1idx": w0 + 1, "sequence": seq[w0:w1]},
+            "metadata": {c: (None if c not in meta.columns or pd.isna(meta[c].iloc[pi])
+                             else str(meta[c].iloc[pi])) for c in META_COLS},
+        })
+    return tops
+
+
 def unit_columns(model, z0: torch.Tensor, units: np.ndarray, u: float, draws: int,
                  device: str, batch_size: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
     """Per-residue activations of `units` at timestep `u`, averaged over `draws`.
@@ -162,11 +213,15 @@ def main() -> None:
           f"u values {sorted(sel.u.unique())}", flush=True)
 
     # ---- corpus: residue activations + the protein each residue belongs to ----------
-    acts, _, _ = sl.load_split(processed, args.split, cfg.data.layer,
-                              n_shards=args.n_shards, binarize=True)
+    acts, labels_df, _ = sl.load_split(processed, args.split, cfg.data.layer,
+                                       n_shards=args.n_shards, binarize=True)
     spans = sl.protein_spans(processed, args.split, args.n_shards)
     n_res = int(spans["end"].iloc[-1])
     acts = acts[:n_res]
+    missing = sorted(set(sel.concept) - set(labels_df.columns))
+    if missing:
+        sys.exit(f"probing concepts with no label column: {missing[:5]}")
+    labels_df = labels_df[sorted(set(sel.concept))].iloc[:n_res]
     print(f"[maxex] corpus: {len(spans)} proteins, {n_res} residues "
           f"({args.split}, {args.n_shards} shard(s))", flush=True)
 
@@ -202,35 +257,13 @@ def main() -> None:
         for row in grp.itertuples():
             j = col_of[int(row.feature_index)]
             v = mean[:, j]
-            # per-protein maximum and where it falls
-            pmax = np.array([v[s:e].max() for s, e in zip(spans.start, spans.end)])
-            order = np.argsort(-pmax)[:args.top_proteins]
-            tops = []
-            for pi in order:
-                s, e = int(spans.start.iloc[pi]), int(spans.end.iloc[pi])
-                seq = str(spans.sequence.iloc[pi])
-                loc = v[s:e]
-                k = min(args.top_residues, len(loc))
-                idx = np.argsort(-loc)[:k]
-                peak = int(idx[0])
-                half = args.window // 2
-                w0, w1 = max(0, peak - half), min(len(seq), peak + half + 1)
-                tops.append({
-                    "accession": str(meta["Entry"].iloc[pi]),
-                    "max_activation": float(loc[peak]),
-                    "max_activation_sd_across_draws": float(sd[s + peak, j]),
-                    "peak_position_1idx": peak + 1,
-                    "peak_residue": seq[peak] if peak < len(seq) else "?",
-                    "top_residues": [
-                        {"position_1idx": int(p) + 1,
-                         "residue": seq[int(p)] if int(p) < len(seq) else "?",
-                         "activation": float(loc[int(p)])} for p in idx],
-                    "window": {"start_1idx": w0 + 1, "sequence": seq[w0:w1]},
-                    "metadata": {c: (None if c not in meta.columns
-                                     or pd.isna(meta[c].iloc[pi])
-                                     else str(meta[c].iloc[pi]))
-                                 for c in META_COLS},
-                })
+            y = labels_df[row.concept].to_numpy().astype(bool)
+            sign = orientation(v, y)
+            kw = dict(spans=spans, meta=meta, sd=sd[:, j], n_top=args.top_proteins,
+                      n_res_top=args.top_residues, window=args.window)
+            tops = top_proteins(v, y, **kw)                       # Luo-faithful: raw value
+            tops_or = top_proteins(sign * v, y, **kw) if sign < 0 else tops
+            base = float(np.mean([y[s:e].any() for s, e in zip(spans.start, spans.end)]))
             records.append({
                 "concept": row.concept,
                 "probe_val_auc": float(row.val_auc),
@@ -242,7 +275,10 @@ def main() -> None:
                 "corpus_percentile_99_9": float(np.percentile(v, 99.9)),
                 "corpus_percentile_0_1": float(np.percentile(v, 0.1)),
                 "corpus_median": float(np.median(v)),
+                "orientation": sign,
+                "protein_base_rate": base,
                 "top_proteins": tops,
+                "top_proteins_oriented": tops_or,
             })
         del mean, sd
 
@@ -252,8 +288,10 @@ def main() -> None:
         "seed": args.seed, "probing": args.probing,
         "note": ("Illustrative, as in Luo et al. Table 5 -- not a measurement. "
                  "Activations are signed and ranked on the raw value, as in Luo et "
-                 "al.; no per-unit orientation. See scripts/autointerp_max_examples.py "
-                 "docstring point 3."),
+                 "al. (`top_proteins`); `top_proteins_oriented` re-ranks negative-"
+                 "orientation units on the negated value, the sign read off this "
+                 "split's labels. See scripts/autointerp_max_examples.py docstring "
+                 "point 3."),
         "units": records,
     }
     (out / "max_examples.json").write_text(json.dumps(payload, indent=1))
@@ -262,8 +300,28 @@ def main() -> None:
     lines = [f"# Maximally activating proteins per GLP meta-neuron ({args.split}, "
              f"{len(spans)} proteins, {n_res} residues, {args.draws} draws)", "",
              "Illustrative, as in Luo et al. Table 5. Marked residues are the top "
-             f"{args.top_residues} by the unit's activation within that protein; the "
-             "window is centred on the peak.", ""]
+             f"{args.top_residues} by the unit's activation within that protein (`*` = "
+             "labelled with the concept); the window is centred on the peak.", ""]
+
+    def frac(key, field):
+        xs = [t[field] for r in records for t in r[key]]
+        return float(np.mean(xs)) if xs else float("nan")
+
+    base = float(np.mean([r["protein_base_rate"] for r in records]))
+    n_neg = sum(r["orientation"] < 0 for r in records)
+    lines += ["## Summary", "",
+              f"Over {len(records)} concepts x top-{args.top_proteins} proteins. "
+              f"`carries` = the protein has >= 1 residue labelled with the unit's concept; "
+              f"chance is the mean per-concept share of proteins that carry it "
+              f"(**{base:.3f}**). {n_neg}/{len(records)} units are higher OFF the concept "
+              "(negative orientation), so their raw-ranked table cannot show it.", "",
+              "| ranking | carries concept | peak residue on concept |",
+              "|---|---|---|",
+              f"| raw (Luo et al.) | {frac('top_proteins', 'carries_concept'):.3f} | "
+              f"{frac('top_proteins', 'peak_on_concept'):.3f} |",
+              f"| oriented | {frac('top_proteins_oriented', 'carries_concept'):.3f} | "
+              f"{frac('top_proteins_oriented', 'peak_on_concept'):.3f} |", ""]
+
     for r in sorted(records, key=lambda r: -r["probe_test_auc"]):
         lines += [f"## {r['concept']}", "",
                   f"- probe test AUC **{r['probe_test_auc']:.3f}** (val "
@@ -271,12 +329,22 @@ def main() -> None:
                   f"- unit {r['unit_index']} = block {r['block']}, neuron "
                   f"{r['neuron_in_block']}; corpus tails "
                   f"{r['corpus_percentile_0_1']:+.2f} / {r['corpus_median']:+.2f} / "
-                  f"{r['corpus_percentile_99_9']:+.2f} (p0.1 / median / p99.9)", ""]
-        for t in r["top_proteins"]:
-            marks = " ".join(f"{d['residue']}{d['position_1idx']}" for d in t["top_residues"])
+                  f"{r['corpus_percentile_99_9']:+.2f} (p0.1 / median / p99.9)",
+                  f"- orientation {r['orientation']:+d}; {r['protein_base_rate']:.1%} of "
+                  "proteins carry the concept", ""]
+        shown = r["top_proteins_oriented"]
+        if r["orientation"] < 0:
+            lines += ["  (ranked on the NEGATED value; raw-ranked top: "
+                      + ", ".join(f"{t['accession']} carries={'yes' if t['carries_concept'] else 'no'}"
+                                  for t in r["top_proteins"]) + ")", ""]
+        for t in shown:
+            marks = " ".join(f"{d['residue']}{d['position_1idx']}{'*' if d['on_concept'] else ''}"
+                             for d in t["top_residues"])
             lines += [f"  - **{t['accession']}** max {t['max_activation']:.3f} "
                       f"(±{t['max_activation_sd_across_draws']:.3f} across draws) "
-                      f"at {t['peak_residue']}{t['peak_position_1idx']}",
+                      f"at {t['peak_residue']}{t['peak_position_1idx']} — carries concept: "
+                      f"**{'yes' if t['carries_concept'] else 'no'}**, "
+                      f"{t['top_residues_on_concept']}/{len(t['top_residues'])} top residues on it",
                       f"    - top residues: {marks}",
                       f"    - window @{t['window']['start_1idx']}: "
                       f"`{t['window']['sequence']}`",
