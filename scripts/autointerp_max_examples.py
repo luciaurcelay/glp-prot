@@ -198,6 +198,8 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--max-units", type=int, default=0, help="0 = all (smoke-test knob)")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--arm", choices=["glp", "sae"], default="glp",
+                    help="sae = the InterPLM SAE feature that won each concept")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
@@ -206,7 +208,12 @@ def main() -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
-    sel = best_glp_units(Path(args.probing))
+    if args.arm == "sae":
+        # lazy: autointerp_localization imports from this module at top level
+        from autointerp_localization import best_sae_units, sae_unit_bank
+        sel = best_sae_units(Path(args.probing), u_label=0.0)
+    else:
+        sel = best_glp_units(Path(args.probing))
     if args.max_units:
         sel = sel.sort_values("test_auc", ascending=False).head(args.max_units)
     print(f"[maxex] {len(sel)} concepts, {sel.feature_index.nunique()} unique units, "
@@ -233,16 +240,22 @@ def main() -> None:
         ignore_index=True)
     assert len(meta) == len(spans), f"metadata/spans mismatch: {len(meta)} vs {len(spans)}"
 
-    ckpt_dir = Path(cfg.output_dir) / "checkpoints"
-    if os.environ.get("GLP_RUNS_ROOT"):
-        ckpt_dir = Path(os.environ["GLP_RUNS_ROOT"]) / Path(cfg.output_dir).name / "checkpoints"
-    scaler = Scaler.load(args.scaler or ckpt_dir / "rep_statistics.pt")
-    model = GLPDenoiser(cfg.model).to(device).eval()
-    model.load_state_dict(torch.load(args.ckpt or ckpt_dir / "glp_final.pt",
-                                     map_location=device))
-
-    z0 = scaler.standardize(acts.float())
-    del acts
+    if args.arm == "sae":
+        from interplm.sae.inference import load_sae_from_hf
+        plm = "esm2-8m" if "8M" in cfg.data.model_name else "esm2-650m"
+        sae = load_sae_from_hf(plm, cfg.data.layer).to(device).eval()
+        z0 = acts          # the SAE reads RAW activations, as in probing
+    else:
+        ckpt_dir = Path(cfg.output_dir) / "checkpoints"
+        if os.environ.get("GLP_RUNS_ROOT"):
+            ckpt_dir = (Path(os.environ["GLP_RUNS_ROOT"]) / Path(cfg.output_dir).name
+                        / "checkpoints")
+        scaler = Scaler.load(args.scaler or ckpt_dir / "rep_statistics.pt")
+        model = GLPDenoiser(cfg.model).to(device).eval()
+        model.load_state_dict(torch.load(args.ckpt or ckpt_dir / "glp_final.pt",
+                                         map_location=device))
+        z0 = scaler.standardize(acts.float())
+        del acts
 
     # ---- per-unit activations, one pass per distinct probing timestep ---------------
     records: list[dict] = []
@@ -250,8 +263,12 @@ def main() -> None:
         grp = sel[sel.u == u]
         units = np.array(sorted(grp.feature_index.unique()), dtype=np.int64)
         print(f"[maxex] u={u}: {len(units)} units, {len(grp)} concepts", flush=True)
-        mean, sd = unit_columns(model, z0, units, float(u), args.draws, device,
-                                args.batch_size, args.seed)
+        if args.arm == "sae":   # deterministic: no draws, sd is exactly zero
+            mean = sae_unit_bank(sae, z0, units, device, args.batch_size).astype(np.float32)
+            sd = np.zeros_like(mean)
+        else:
+            mean, sd = unit_columns(model, z0, units, float(u), args.draws, device,
+                                    args.batch_size, args.seed)
         col_of = {int(v): j for j, v in enumerate(units)}
 
         for row in grp.itertuples():
@@ -270,8 +287,10 @@ def main() -> None:
                 "probe_test_auc": float(row.test_auc),
                 "u": float(u),
                 "unit_index": int(row.feature_index),
-                "block": int(row.feature_index) // cfg.model.d_mlp,
-                "neuron_in_block": int(row.feature_index) % cfg.model.d_mlp,
+                "block": (None if args.arm == "sae"
+                          else int(row.feature_index) // cfg.model.d_mlp),
+                "neuron_in_block": (None if args.arm == "sae"
+                                    else int(row.feature_index) % cfg.model.d_mlp),
                 "corpus_percentile_99_9": float(np.percentile(v, 99.9)),
                 "corpus_percentile_0_1": float(np.percentile(v, 0.1)),
                 "corpus_median": float(np.median(v)),
@@ -283,7 +302,8 @@ def main() -> None:
         del mean, sd
 
     payload = {
-        "config": args.config, "split": args.split, "n_shards": args.n_shards,
+        "config": args.config, "arm": args.arm, "split": args.split,
+        "n_shards": args.n_shards,
         "n_proteins": int(len(spans)), "n_residues": n_res, "draws": args.draws,
         "seed": args.seed, "probing": args.probing,
         "note": ("Illustrative, as in Luo et al. Table 5 -- not a measurement. "
@@ -297,7 +317,8 @@ def main() -> None:
     (out / "max_examples.json").write_text(json.dumps(payload, indent=1))
 
     # ---- markdown, Luo et al. Table 5 shape ----------------------------------------
-    lines = [f"# Maximally activating proteins per GLP meta-neuron ({args.split}, "
+    unit_kind = "SAE feature" if args.arm == "sae" else "GLP meta-neuron"
+    lines = [f"# Maximally activating proteins per {unit_kind} ({args.split}, "
              f"{len(spans)} proteins, {n_res} residues, {args.draws} draws)", "",
              "Illustrative, as in Luo et al. Table 5. Marked residues are the top "
              f"{args.top_residues} by the unit's activation within that protein (`*` = "
