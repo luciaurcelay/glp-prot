@@ -1,0 +1,84 @@
+# Steering clone for the ESM-2-8M GLP trained on 1B activations
+# (runs/esm8m_1b_stream_d24, 24 blocks, checkpoint 2026-11-09).
+#
+# Why this file exists. The `off_manifold` site-selection rule ranks residues by the GLP's
+# OWN density and the SDEdit correction is the same model, so the prior's training budget
+# is not a nuisance parameter -- it IS the method. Every 8M steering result to date uses
+# the 500M-activation GLP (configs/configs_lucia/esm8m_500m_4096_d24.yaml) while §56's
+# 650M cells used a 100M-activation one, which confounds "does GPS-0 transfer across
+# hosts" with "was the prior undertrained". This config is the 8M corner that closes the
+# host x prior-budget 2x2:
+#
+#   8M    + 500M act   configs/configs_lucia/esm8m_500m_4096_d24.yaml   (legacy, all 8M results)
+#   8M    + 1B   act   THIS FILE
+#   650M  + 100M act   configs/esm650m_100m_4096_d24_steer.yaml         (§56)
+#   650M  + 1B   act   configs/esm650m_1b_stream_d24_steer.yaml
+#
+# Same reasoning as esm650m_1b_stream_d24_steer.yaml, which this mirrors: the training
+# config's output_dir is the TRAINING run dir, and run_steering.py writes cells under
+# `<output_dir>/steering_diffmean_<prop>_<exp-name>/` while record_launch appends to that
+# run's launch ledger -- so pointing steering at it would mix the two families' ledgers
+# and bury the cells under a streamed run's drain logs.
+#
+# Everything the steerer reads is identical to the 500M 8M config -- same host
+# (facebook/esm2_t6_8M_UR50D), same layer 4, same activation_dim 320 / 24 blocks -- so the
+# two 8M steering families differ ONLY in which checkpoint --ckpt/--scaler name, and the
+# existing 8M gravy contrast (320-dim) applies unchanged. The checkpoint is ours:
+#   --ckpt    $GLP_RUNS_ROOT/esm8m_1b_stream_d24/checkpoints/glp_final.pt
+#   --scaler  $GLP_RUNS_ROOT/esm8m_1b_stream_d24/checkpoints/rep_statistics.pt
+# Both must be passed explicitly, because the default looks under THIS output_dir's
+# checkpoints/, which holds nothing.
+#
+# The store fields below are inert for steering (run_steering.py reads cfg.data.model_name,
+# cfg.data.layer, cfg.model.* and cfg.data.eval_dir, never data.store_dir/store_mode) and
+# are kept only so the file loads as a full config. store_mode is `precache` rather than
+# the training run's `stream`, to make it obvious no streaming producer is involved.
+
+device: cuda
+precision: fp32
+seed: 0
+output_dir: runs/esm8m_1b_stream_d24_steer
+
+model:
+  activation_dim: 320       # ESM-2-8M d; -> d_model 640, d_mlp 1280
+  d_model: null
+  d_mlp: null
+  n_blocks: 24
+
+data:
+  model_name: facebook/esm2_t6_8M_UR50D
+  layer: 4
+  n_train_activations: 1000000000
+  store_mode: precache
+  activation_dtype: float16
+  train_fasta: uniref50
+  store_dir: uniref50_100m_4096/train_store
+  eval_uniprot_tsv: null
+  n_shards: 8
+  valid_shard_range: [0, 3]
+  test_shard_range: [4, 7]
+  min_aa_per_concept: 1500
+  min_domains_per_concept: 25
+
+diffusion:
+  num_train_timesteps: 1000
+
+sampler:
+  num_steps: 20
+  fd_num_steps: 1000
+  t_start: 1.0
+
+train:
+  lr: 5.0e-5
+  batch_size: 4096
+  num_epochs: 1
+  warmup_ratio: 0.01
+  lr_initial_factor: 0.01
+  lr_final_factor: 0.1
+  grad_clip: 1.0
+  log_every_n_steps: 50
+
+probing:
+  u_grid: [0.1, 0.5, 0.9]
+  topk: 512
+  seed: 42
