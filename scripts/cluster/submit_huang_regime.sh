@@ -70,10 +70,17 @@
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:-.}"
 source scripts/cluster/env_mn5.sh
+source scripts/cluster/_cell_tag.sh
 
 CONFIG="${GLP_STEER_CONFIG:-configs/configs_lucia/esm8m_500m_4096_d24.yaml}"
 TRAINED="${GLP_TRAINED_RUN:-$GLP_RUNS_ROOT/uniref50_500m_4096_d24}"
 EVAL_DIR="${GLP_EVAL_DIR_STEER:-$GLP_DATA_ROOT/uniref50_100m/swissprot/processed}"
+
+# Where run_steering.py will actually put the cells, read off the config instead of
+# hardcoded: with GLP_STEER_CONFIG pointed at another model (e.g. the 650M steer clone)
+# the fold list printed at the end named 8M paths that do not exist, which is exactly how
+# the 2026-10-22 selection grid lost its folds (see the LEAF_PROP note below).
+OUT_DIR="$(python -c "import yaml; print(yaml.safe_load(open('$CONFIG'))['output_dir'])")"
 
 PROPERTY="${GLP_PROPERTY:-gravy}"
 case "$PROPERTY" in
@@ -95,6 +102,13 @@ case "$PROPERTY" in
 esac
 
 SELECTION="${GLP_SELECTION:-relatedness}"
+# Appended to every cell name. Needed whenever the grid is re-run on a DIFFERENT model:
+# the cell leaf is `steering_diffmean_<prop>_hre_<rule>_<prop>_r<R>_t<T>_n<N>`, and
+# RunLogger redirects metrics/figures to $GLP_RUNS_ROOT/<leaf>/ keyed on the leaf alone,
+# so a 650M re-run of the 8M grid would overwrite the 8M cells' metrics and figures while
+# its own CSV (under the config's output_dir) looked fine. Empty for the 8M grid, which
+# other runs already pair against by name.
+NAME_TAG="${GLP_NAME_TAG:-}"
 ALPHAS="${GLP_ALPHAS:-0,1,5}"
 NSEQ="${GLP_NSEQ:-20}"
 
@@ -114,6 +128,7 @@ fi
 # flag is given. Lambda 1.0 is left untagged: it is the default and tagging it would
 # rename a cell that other runs already pair against.
 LAM_TAG=""
+CORR_TAG=""
 _prev=""
 for _arg in "$@"; do
   if [ "$_prev" = "--selection-lambda" ] && [ "$_arg" != "1.0" ] && [ "$_arg" != "1" ]; then
@@ -135,6 +150,9 @@ for _arg in "$@"; do
   fi
   _prev="$_arg"
 done
+# §59's correct-selection tag comes from the shared helper, because submit_gps0_650m.sh has
+# to reproduce this same leaf to print the fold paths.
+LAM_TAG="${LAM_TAG}$(glp_corr_tag "$@")"
 [ -n "$LAM_TAG" ] && echo "=== sweep point: cells tagged ${LAM_TAG}"
 
 echo "=== Huang regime: selection=$SELECTION, property=$PROPERTY, $(echo "$CELLS" | wc -w) cells"
@@ -155,9 +173,11 @@ for NU in ${GLP_NU_GRID:-__none__}; do
  for CELL in $CELLS; do
   ROUNDS="${CELL%%:*}"
   SITES="${CELL##*:}"
-  if [ "${SMOKE:-0}" = "1" ]; then TAG="smoke"; else TAG="r${ROUNDS}_t${SITES}_n${NSEQ}"; fi
-  NAME="hre_${SELECTION}_${PROPERTY}_${TAG}${NU_TAG}"
-  RUN_DIRS="${RUN_DIRS:-} runs/uniref50_500m_4096_d24_steering/steering_diffmean_${LEAF_PROP}_${NAME}"
+  # Absolute count or percentage of L -- see _cell_tag.sh, which owns both forms.
+  read -ra MASK_ARGS <<<"$(glp_mask_args "$SITES")"
+  if [ "${SMOKE:-0}" = "1" ]; then TAG="smoke"; else TAG="r${ROUNDS}_$(glp_site_tag "$SITES")_n${NSEQ}"; fi
+  NAME="hre_${SELECTION}_${PROPERTY}_${TAG}${NU_TAG}${NAME_TAG}"
+  RUN_DIRS="${RUN_DIRS:-} ${OUT_DIR}/steering_diffmean_${LEAF_PROP}_${NAME}"
   echo
   echo "=== cell: R=$ROUNDS rounds x T=$SITES sites -> steering_diffmean_${LEAF_PROP}_$NAME"
   python scripts/run_steering.py \
@@ -169,7 +189,7 @@ for NU in ${GLP_NU_GRID:-__none__}; do
     --property "$PROPERTY" \
     --directions up,down \
     --mask-selection "$SELECTION" \
-    --n-mutations "$SITES" \
+    "${MASK_ARGS[@]}" \
     --n-rounds "$ROUNDS" \
     --temperature 1.0 \
     --t-start 0.7 \

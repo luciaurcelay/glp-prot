@@ -2907,6 +2907,12 @@ def main():
                         n_correct=args.n_correct,
                         mask_without_replacement=bool(args.mask_without_replacement),
                         n_rounds=args.n_rounds, mask_fraction=args.mask_fraction,
+                        # The budget is k = n_mutations when set, else round(mask_fraction*L)
+                        # (line 718). Only the second was ever logged, so a finished cell's
+                        # summary.json said mask_fraction 0.10 while the cell actually ran a
+                        # fixed T=4 -- inert, as submit_huang_regime.sh's caveat warns in
+                        # prose. With both keys present the pair says which form ran.
+                        n_mutations=args.n_mutations,
                         beam_width=args.beam_width, n_edits=args.n_edits,
                         beam_temperature=args.beam_temperature,
                         alpha_scale=alpha_scale, vector_norm=float(gd["vector_norm"]),

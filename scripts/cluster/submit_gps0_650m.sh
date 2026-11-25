@@ -64,6 +64,7 @@
 
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:-.}"
+source scripts/cluster/_cell_tag.sh
 
 CONFIG="${GLP_STEER_CONFIG:-configs/esm650m_100m_4096_d24_steer.yaml}"
 RUNS_ROOT_DEFAULT=/gpfs/projects/bsc70/bsc070332/glp-prot-runs
@@ -109,8 +110,13 @@ CELL_TAGS=()
 if [ "${SMOKE:-0}" = "1" ]; then
   CELL_TAGS=(smoke)
 else
+  # The site fragment and §59's correct-selection suffix come from _cell_tag.sh, the same
+  # helper submit_huang_regime.sh names the cell with. Expanded by hand here, this line
+  # knew nothing about fractional cells or --correct-selection and would have printed a
+  # fold path for a directory that does not exist -- the failure this block's own note
+  # above records from 2026-10-22.
   for _c in $GLP_CELLS; do
-    CELL_TAGS+=("r${_c%%:*}_t${_c##*:}_n${GLP_NSEQ}")
+    CELL_TAGS+=("r${_c%%:*}_$(glp_site_tag "${_c##*:}")_n${GLP_NSEQ}$(glp_corr_tag "$@")")
   done
 fi
 # Only used for the fold/read paths printed at the end; must track CONFIG's output_dir.
