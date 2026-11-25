@@ -1,0 +1,280 @@
+#!/usr/bin/env python
+"""The seven-alpha R8xT4 gravy grid at FOUR GLP families: host crossed with prior budget.
+
+What this reads. The `_a7` / `_8m1b_a7` / `_650m_a7` / `_650m1b_a7` cells written by
+chain_alpha7.sh + chain_8m1b.sh + chain_a7_fix.sh (2026-11-24), 560 folded rows per cell,
+alphas 0,0.25,0.5,1,2,3,5. alpha=0 is each arm's own per-init baseline, so efficacy is
+steering-attributable (§13 finding 1) and the pairing is per (direction, init).
+
+Why four families rather than §56's two hosts. `off_manifold` ranks residues by the GLP's
+OWN density and the correction is the same model, so the prior's training budget is not a
+nuisance parameter -- it is the operator. §56 compared an 8M host whose GLP saw 500M
+activations against a 650M host whose GLP saw 100M, confounding host with budget. The 2x2
+here holds each fixed in turn.
+
+Two figures:
+  alpha7_contrast_curves_<metric>.png
+      The two half-contrasts of GPS-0 as a function of alpha, one line per family, on both
+      axes of the §41 criterion. Bands are 95% coherent-bootstrap CIs ON THE CONTRAST
+      (paired resamples of the shared inits), so band-excludes-zero IS the significance
+      test here -- unlike cell_tradeoff_by_alpha.py, whose bars are on cell means.
+  alpha7_tradeoff_plane_<metric>.png
+      The (efficacy, foldability) plane per family, with each arm's alpha sweep drawn as a
+      path from alpha=0.25 to alpha=5, so the sweep direction is visible rather than one
+      alpha being picked.
+
+Hue = host (orange 8M, purple 650M); shade + linestyle = the prior's activation budget.
+Families are therefore separable without colour (the ORANGE_DARK/PURPLE_DARK adjacency is
+below style.py's normal-vision dE floor).
+
+Usage:
+    python scripts/plot_alpha7_families.py
+    python scripts/plot_alpha7_families.py --metric ptm
+"""
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+import _bootstrap  # noqa: F401
+
+from glp_plm.experiments import style
+from adhoc_property_axis_hre import load_prop
+from plot_nu_tradeoff import bootstrap, ci
+from plot_cell_tradeoff_by_alpha import per_init_at
+
+# (label, run root, cell tag, colour, linestyle)
+FAMILIES = [
+    ("ESM-2-8M · prior 500M", "runs/uniref50_500m_4096_d24_steering", "_a7",
+     style.ORANGE_LIGHT, "--"),
+    ("ESM-2-8M · prior 1B", "runs/esm8m_1b_stream_d24_steer", "_8m1b_a7",
+     style.ORANGE_DARK, "-"),
+    ("ESM-2-650M · prior 100M", "runs/esm650m_100m_4096_d24_steer", "_650m_a7",
+     style.PURPLE_LIGHT, "--"),
+    ("ESM-2-650M · prior 1B", "runs/esm650m_1b_stream_d24_steer", "_650m1b_a7",
+     style.PURPLE_DARK, "-"),
+]
+ALPHAS = [0.25, 0.5, 1.0, 2.0, 3.0, 5.0]
+
+BASE = "random|naive"            # the Huang-style default
+GPS_BASE = "random|corrected"    # + the correction
+GPS_0 = "off_manifold|corrected"  # + density site selection = GPS-0
+
+# The two halves GPS-0 decomposes into, plus the whole.
+CONTRASTS = [
+    ("the correction\nGPS-base − Huang default", GPS_BASE, BASE),
+    ("the site selection\nGPS-0 − GPS-base", GPS_0, GPS_BASE),
+]
+ARMS = {BASE: ("random + naive", "D", "naive"),
+        GPS_BASE: ("GPS-base (random + corr)", "D", "corrected"),
+        "off_manifold|naive": ("off_manifold + naive", "o", "naive"),
+        GPS_0: ("GPS-0 (off_man + corr)", "o", "corrected")}
+
+
+def load_family(root: str, tag: str):
+    """{arm key: per-init frame} for every alpha, for one family."""
+    arms = {}
+    for rule in ("random", "off_manifold"):
+        run = f"{root}/steering_diffmean_hydro_hre_{rule}_gravy_r8_t4_n20{tag}"
+        for arm, corrected in (("naive", False), ("corrected", True)):
+            d = load_prop(run, "gravy", corrected)
+            if d is not None:
+                arms[f"{rule}|{arm}"] = d
+    return arms
+
+
+def contrasts_and_levels(arms, metric: str, n_boot: int, seed: int):
+    """Per alpha: paired contrast draws for each pair in CONTRASTS, and cell means."""
+    rows, levels = [], []
+    for alpha in ALPHAS:
+        cells = {k: per_init_at(d, alpha) for k, d in arms.items()}
+        cells = {k: v for k, v in cells.items() if len(v)}
+        if BASE not in cells:
+            continue
+        shared, means, draws = bootstrap(cells, metric, n_boot, seed)
+        for k, m in means.items():
+            lo_e, hi_e = ci(draws[k][:, 0])
+            lo_f, hi_f = ci(draws[k][:, 1])
+            levels.append({"alpha": alpha, "arm": k, "n": len(shared),
+                           "eff": m[0], "fold": m[1],
+                           "eff_lo": lo_e, "eff_hi": hi_e,
+                           "fold_lo": lo_f, "fold_hi": hi_f})
+        for name, hi, lo in CONTRASTS:
+            if hi not in cells or lo not in cells:
+                continue
+            row = {"alpha": alpha, "contrast": name, "n": len(shared)}
+            for axis, col in (("eff", 0), ("fold", 1)):
+                dd = draws[hi][:, col] - draws[lo][:, col]
+                c_lo, c_hi = ci(dd)
+                row[axis] = float(np.median(dd))
+                row[f"{axis}_lo"], row[f"{axis}_hi"] = c_lo, c_hi
+            rows.append(row)
+    return pd.DataFrame(rows), pd.DataFrame(levels)
+
+
+def _frame(ax):
+    ax.set_facecolor(style.SURFACE)
+    ax.tick_params(labelsize=7.5, colors=style.MUTED)
+    ax.grid(color=style.GRID, lw=0.5)
+    ax.set_axisbelow(True)
+    for sp in ("top", "right"):
+        ax.spines[sp].set_visible(False)
+    for sp in ("left", "bottom"):
+        ax.spines[sp].set_color(style.GRID)
+
+
+def fig_curves(per_family, metric: str, ylab: str, n: int) -> plt.Figure:
+    fig, axes = plt.subplots(len(CONTRASTS), 2, figsize=(10.2, 7.0), sharex=True)
+    fig.patch.set_facecolor(style.SURFACE)
+    axis_lab = [("eff", "Δ steering-attributable ΔGRAVY"), ("fold", f"Δ {ylab}")]
+
+    for r, (name, _, _) in enumerate(CONTRASTS):
+        for c, (axis, lab) in enumerate(axis_lab):
+            ax = axes[r][c]
+            _frame(ax)
+            ax.axhline(0.0, color=style.INK, lw=0.9, alpha=0.45, zorder=2)
+            for (label, _, _, col, ls), (con, _lv) in per_family.items_pairs():
+                s = con[con["contrast"] == name].sort_values("alpha")
+                if not len(s):
+                    continue
+                ax.fill_between(s["alpha"], s[f"{axis}_lo"], s[f"{axis}_hi"],
+                                color=col, alpha=0.11, lw=0, zorder=3)
+                ax.plot(s["alpha"], s[axis], color=col, ls=ls, lw=1.7, zorder=4,
+                        marker="o", markersize=3.6, label=label)
+                # Filled ring where the paired CI clears zero -- the cell's own test.
+                sig = s[(s[f"{axis}_lo"] > 0) | (s[f"{axis}_hi"] < 0)]
+                ax.scatter(sig["alpha"], sig[axis], s=54, facecolors="none",
+                           edgecolors=col, linewidths=1.6, zorder=5)
+            ax.set_xscale("log")
+            ax.minorticks_off()
+            ax.set_xticks(ALPHAS)
+            ax.set_xticklabels([f"{a:g}" for a in ALPHAS])
+            ax.set_ylabel(lab, fontsize=8, color=style.SECONDARY)
+            if r == 0:
+                ax.set_title(["efficacy axis", "foldability axis"][c],
+                             fontsize=9.5, color=style.INK)
+            if r == len(CONTRASTS) - 1:
+                ax.set_xlabel("steering strength α", fontsize=8,
+                              color=style.SECONDARY)
+        axes[r][0].text(-0.20, 0.5, name, transform=axes[r][0].transAxes,
+                        rotation=90, va="center", ha="center", fontsize=9,
+                        color=style.INK, fontweight="bold")
+
+    handles = [plt.Line2D([], [], color=col, ls=ls, lw=1.8, marker="o",
+                          markersize=4, label=label)
+               for label, _, _, col, ls in FAMILIES]
+    fig.legend(handles=handles, loc="lower center", ncol=4, frameon=False,
+               fontsize=8, bbox_to_anchor=(0.5, 0.0))
+    fig.suptitle(
+        "GPS-0's two half-contrasts against steering strength, at four GLP families "
+        f"(R8×T4, gravy, n={n} inits per cell)\n"
+        "host crossed with the prior's activation budget · bands are 95% "
+        "coherent-bootstrap CIs ON THE CONTRAST (paired); a ringed marker is a cell "
+        "whose CI clears zero\nefficacy is differenced against each arm's own α=0 "
+        f"run; {ylab} is the absolute mean over clean (non-degenerate) rows",
+        fontsize=8.5, color=style.INK, y=0.995, va="top")
+    fig.tight_layout(rect=(0.03, 0.05, 1, 1.0))
+    return fig
+
+
+def fig_plane(per_family, metric: str, ylab: str, n: int) -> plt.Figure:
+    fig, axes = plt.subplots(1, len(FAMILIES), figsize=(13.0, 4.2), sharey=True)
+    fig.patch.set_facecolor(style.SURFACE)
+    arm_cols = style.STEERING_ARM_COLORS
+
+    for ax, ((label, _, _, _col, _ls), (_con, lv)) in zip(axes,
+                                                          per_family.items_pairs()):
+        _frame(ax)
+        b = lv[(lv["arm"] == BASE) & (lv["alpha"] == ALPHAS[-1])]
+        if len(b):
+            ax.axvline(float(b["eff"].iloc[0]), color=style.GRID, lw=1.0, zorder=1)
+            ax.axhline(float(b["fold"].iloc[0]), color=style.GRID, lw=1.0, zorder=1)
+        for key, (arm_lab, marker, arm) in ARMS.items():
+            s = lv[lv["arm"] == key].sort_values("alpha")
+            if not len(s):
+                continue
+            col = arm_cols[arm]
+            ax.plot(s["eff"], s["fold"], color=col, lw=1.2, alpha=0.55, zorder=3,
+                    ls="-" if marker == "o" else ":")
+            ax.scatter(s["eff"], s["fold"], s=18 + 26 * np.arange(len(s)),
+                       marker=marker, color=col, edgecolors=style.SURFACE,
+                       linewidths=0.9, zorder=4, label=arm_lab)
+            top = s[s["alpha"] == ALPHAS[-1]]
+            if len(top) and key in (GPS_BASE, GPS_0):
+                ax.annotate("GPS-0" if key == GPS_0 else "GPS-base",
+                            (float(top["eff"].iloc[0]), float(top["fold"].iloc[0])),
+                            textcoords="offset points", xytext=(7, 5), fontsize=7.2,
+                            color=style.INK, fontweight="bold")
+        ax.set_title(label, fontsize=9.5, color=style.INK)
+        ax.set_xlabel("steering-attributable ΔGRAVY", fontsize=8,
+                      color=style.SECONDARY)
+    axes[0].set_ylabel(f"foldability ({ylab}, clean rows)", fontsize=8,
+                       color=style.SECONDARY)
+
+    handles = [plt.Line2D([], [], ls="", marker=m, color=arm_cols[a], markersize=7,
+                          label=lab) for lab, m, a in ARMS.values()]
+    fig.legend(handles=handles, loc="lower center", ncol=4, frameon=False,
+               fontsize=8, bbox_to_anchor=(0.5, 0.0))
+    fig.suptitle(
+        f"The (efficacy, foldability) plane per family, swept over α (R8×T4, gravy, "
+        f"n={n} inits per cell)\n"
+        "each path runs α=0.25 → 5 with marker size growing in α · dotted/diamond = "
+        "random sites, solid/circle = off_manifold sites · crosshair is the "
+        "Huang-style default at α=5\npoints are cell means, no CIs drawn — "
+        "read differences off the curve figure",
+        fontsize=8.5, color=style.INK, y=0.995, va="top")
+    fig.tight_layout(rect=(0, 0.08, 1, 1.0))
+    return fig
+
+
+class _Pairs(dict):
+    """FAMILIES-ordered iteration over (family spec, (contrasts, levels))."""
+
+    def items_pairs(self):
+        for spec in FAMILIES:
+            if spec[0] in self:
+                yield spec, self[spec[0]]
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--metric", default="plddt", choices=["plddt", "ptm"])
+    ap.add_argument("--n-boot", type=int, default=4000)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--outdir", default="docs/figures")
+    args = ap.parse_args()
+    ylab = {"plddt": "pLDDT", "ptm": "pTM"}[args.metric]
+
+    per_family, ns = _Pairs(), []
+    for label, root, tag, _col, _ls in FAMILIES:
+        arms = load_family(root, tag)
+        if BASE not in arms:
+            print(f"skip {label}: no cells on disk under {root}{tag}")
+            continue
+        con, lv = contrasts_and_levels(arms, args.metric, args.n_boot, args.seed)
+        per_family[label] = (con, lv)
+        ns.append(int(lv["n"].max()))
+        print(f"{label}: {len(con)} contrast rows, n={lv['n'].max()} shared inits")
+    if not per_family:
+        raise SystemExit("no families found on disk")
+    n = ns[0] if len(set(ns)) == 1 else min(ns)
+
+    outdir = Path(args.outdir)
+    outdir.mkdir(parents=True, exist_ok=True)
+    for fn, stem in ((fig_curves, "alpha7_contrast_curves"),
+                     (fig_plane, "alpha7_tradeoff_plane")):
+        fig = fn(per_family, args.metric, ylab, n)
+        out = outdir / f"{stem}_{args.metric}.png"
+        fig.savefig(out, dpi=200, facecolor=style.SURFACE)
+        plt.close(fig)
+        print(f"wrote {out}")
+
+
+if __name__ == "__main__":
+    main()
