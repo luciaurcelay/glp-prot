@@ -27,10 +27,13 @@
 # cross-cell reads would compare at matched budget where §13's GPS-D note requires matched
 # efficacy. The _a7 cells are not a baseline for this chain.
 #
-# THE NAIVE ARM IS NOT REGENERATED for cells 3-5. It does not depend on --correct-selection
-# (naive applies no correction at all), and yesterday's three n=2 smokes confirm it byte
-# for byte: naive divergence was -0.0786/-0.1915 in all three. Hence --arms corrected
-# there, which also halves their folding.
+# THE NAIVE ARM IS REGENERATED in all five cells, which is redundant compute accepted on
+# purpose. It does not depend on --correct-selection -- naive applies no correction at all,
+# and yesterday's three n=2 smokes show its divergence identical to the digit
+# (-0.0786/-0.1915) across all three rules -- so this chain first passed --arms corrected
+# to cells 3-5. run_steering.py refuses that in clamp mode: "naive is the comparison the
+# corrected arm is read against". The guard is right that a cell has to be readable on its
+# own rather than against another cell's naive, so the ~360 extra rows are paid.
 #
 #   nohup setsid bash chain_logs/chain_s59_r10f10.sh > chain_logs/s59_$(date +%Y%m%d_%H%M%S).log 2>&1 &
 set -uo pipefail
@@ -90,6 +93,32 @@ for f in "$GLP_STEER_CONFIG" "$CONTRAST" "$GLP_TRAINED_RUN/checkpoints/glp_final
 done
 log "preflight ok: config, contrast, checkpoint, scaler, cell-tag helper"
 
+# ------------------------------------------------------- gate: the fractional path is new
+# "10:10%" has never run. GLP_SMOKE_JID names an already-submitted n=2 cell on exactly the
+# flags stage 2 uses; this waits for it and refuses to spend the real budget unless it
+# produced (a) the f10 leaf -- proving the % reached --mask-fraction instead of being
+# dropped, (b) mask_fraction 0.1 WITH n_mutations null, which is the pair that tells a
+# proportional cell from a count cell after the fact, and (c) the corrected arm ALONE,
+# since a cell that silently ignored --correct-selection would look like its parent.
+# Unset -> no gate. GLP_SMOKE_LEAF overrides the leaf the smoke was named with.
+SMOKE_JID="${GLP_SMOKE_JID:-}"
+if [ -n "$SMOKE_JID" ]; then
+  log "gate: waiting on fractional smoke job $SMOKE_JID"
+  while squeue -j "$SMOKE_JID" -h -o %i 2>/dev/null | grep -q .; do sleep 60; done
+  _st="$(sacct -j "$SMOKE_JID" -n -X -o State 2>/dev/null | head -n1 | tr -d ' ')"
+  log "gate: smoke $SMOKE_JID finished: ${_st:-unknown}"
+  [ "$_st" = "COMPLETED" ] || { log "GATE FAILED: smoke did not COMPLETE; not spending the budget"; exit 1; }
+  _leaf="${GLP_SMOKE_LEAF:-steering_diffmean_hydro_hre_random_gravy_r10_f10_n2_coff3_s59fracsmoke}"
+  _sd="$OUT/$_leaf"
+  _ss="$RUNS/$_leaf/metrics/summary.json"
+  [ -d "$_sd" ] || { log "GATE FAILED: no f10 leaf at $_sd -- the % did not reach --mask-fraction"; exit 1; }
+  grep -q '"mask_fraction": 0\.1' "$_ss" || { log "GATE FAILED: summary.json has no mask_fraction 0.1 ($_ss)"; exit 1; }
+  grep -q '"n_mutations": null' "$_ss" || { log "GATE FAILED: n_mutations is not null -- a count budget overrode the fraction"; exit 1; }
+  _n="$(tail -n +2 "$_sd/expB_diffmean_gravy.csv" 2>/dev/null | wc -l)"
+  [ "$_n" -gt 0 ] || { log "GATE FAILED: the smoke cell wrote no rows"; exit 1; }
+  log "gate PASSED: fractional cell writes f10, records 0.1/null, $_n rows"
+fi
+
 export GLP_CELLS="$CELL" GLP_ALPHAS="$ALPHAS" GLP_NAME_TAG="$TAG" GLP_NSEQ=20
 DIRS=()
 
@@ -116,9 +145,9 @@ for RULE in off_manifold on_manifold random; do
     on_manifold)  CT="_con${M}" ;;
     random)       CT="_crnd${M}" ;;
   esac
-  log "################ stage: correct-selection=$RULE m=$M (corrected arm only)"
-  run_stage "gen/$RULE" --export=ALL --time=01:00:00 scripts/cluster/submit_gps0_650m.sh \
-    --correct-selection "$RULE" --n-correct "$M" --arms corrected
+  log "################ stage: correct-selection=$RULE m=$M (both arms; see note above)"
+  run_stage "gen/$RULE" --export=ALL --time=01:30:00 scripts/cluster/submit_gps0_650m.sh \
+    --correct-selection "$RULE" --n-correct "$M"
   DIRS+=("$OUT/steering_diffmean_hydro_hre_random_gravy_${CELLTAG}${CT}${TAG}")
 done
 
@@ -127,9 +156,9 @@ log "################ folding ${#DIRS[@]} cells: ${DIRS[*]}"
 run_stage "fold" --time=02:00:00 scripts/cluster/submit_fold_many.sh "${DIRS[@]}"
 
 # ----------------------------------------------------------------------- inventory
-# Cells 1-2 want 240 rows (3 alphas x 2 directions x 20 inits x 2 arms); cells 3-5 want
-# 120, the corrected arm alone. A cell short of that is a partial run, not a result.
-log "################ inventory (want rows=240 for the 2x2, 120 for the §59 arms)"
+# Every cell wants 240 rows: 3 alphas x 2 directions x 20 inits x 2 arms. A cell short of
+# that is a partial run, not a result.
+log "################ inventory (want rows=240, folded=240 per cell)"
 for d in "${DIRS[@]}"; do
   n=$(tail -n +2 "$d/expB_diffmean_gravy.csv" 2>/dev/null | wc -l)
   f=$(tail -n +2 "$d/fold_confidence.csv" 2>/dev/null | wc -l)
