@@ -72,6 +72,9 @@ CONTRASTS = [
     ("the site selection\nGPS-0 − GPS-base", GPS_0, GPS_BASE),
     ("the whole method\nGPS-0 − Huang default", GPS_0, BASE),
 ]
+#: Text drawn at each arm's alpha=5 endpoint.
+ENDPOINT_LABEL = {BASE: "random+naive\n(baseline)", GPS_BASE: "GPS-base",
+                  GPS_0: "GPS-0"}
 ARMS = {BASE: ("random + naive", "D", "naive"),
         GPS_BASE: ("GPS-base (random + corr)", "D", "corrected"),
         "off_manifold|naive": ("off_manifold + naive", "o", "naive"),
@@ -206,12 +209,15 @@ def fig_plane(per_family, metric: str, ylab: str, n: int) -> plt.Figure:
             ax.scatter(s["eff"], s["fold"], s=18 + 26 * np.arange(len(s)),
                        marker=marker, color=col, edgecolors=style.SURFACE,
                        linewidths=0.9, zorder=4, label=arm_lab)
+            # Every named arm gets its text, the baseline included: colour encodes the
+            # arm and shape the rule, so GPS-base and GPS-0 share a colour and an
+            # unlabelled baseline is easy to mistake for one of them.
             top = s[s["alpha"] == ALPHAS[-1]]
-            if len(top) and key in (GPS_BASE, GPS_0):
-                ax.annotate("GPS-0" if key == GPS_0 else "GPS-base",
+            if len(top) and key in ENDPOINT_LABEL:
+                ax.annotate(ENDPOINT_LABEL[key],
                             (float(top["eff"].iloc[0]), float(top["fold"].iloc[0])),
-                            textcoords="offset points", xytext=(7, 5), fontsize=7.2,
-                            color=style.INK, fontweight="bold")
+                            textcoords="offset points", xytext=(7, 5), fontsize=7.0,
+                            color=col, fontweight="bold")
         ax.set_title(label, fontsize=9.5, color=style.INK)
         ax.set_xlabel("steering-attributable ΔGRAVY", fontsize=8,
                       color=style.SECONDARY)
@@ -227,7 +233,9 @@ def fig_plane(per_family, metric: str, ylab: str, n: int) -> plt.Figure:
         f"n={n} inits per cell)\n"
         "each path runs α=0.25 → 5 with marker size growing in α · dotted/diamond = "
         "random sites, solid/circle = off_manifold sites · crosshair is the "
-        "Huang-style default at α=5\npoints are cell means, no CIs drawn — "
+        "Huang-style default at α=5\ncolour is the arm (orange naive, pink corrected) and "
+        "shape the selection rule, so GPS-base and GPS-0 share a colour · "
+        "points are cell means, no CIs drawn — "
         "read differences off the curve figure",
         fontsize=8.5, color=style.INK, y=0.995, va="top")
     fig.tight_layout(rect=(0, 0.08, 1, 1.0))
