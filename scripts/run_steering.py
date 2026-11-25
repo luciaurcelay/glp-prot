@@ -633,7 +633,10 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
                           gain_aa: Optional[torch.Tensor] = None,
                           sel_nu: float = 0.0,
                           sel_prescreen: Optional[float] = None,
-                          degen_fn: Optional[Callable[[int], None]] = None
+                          degen_fn: Optional[Callable[[int], None]] = None,
+                          corr_selection: str = "all",
+                          n_correct: Optional[int] = None,
+                          corr_rank_fn: Optional[Callable[[int, float], None]] = None
                           ) -> str:
     """Shared masked-Gibbs refinement loop (spec Part 2A/2B): starting from
     `init_tokens` (already containing cls/eos, shape (1, L+2)), run `n_rounds` of
@@ -1036,6 +1039,39 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
         acts = hidden[0, pos, :]
         clamped = steer_fn(acts.to(device)).to(hidden.dtype).to(device)
         corrected = correct_fn(clamped).to(hidden.dtype).to(device)
+        # §59: TARGETED CORRECTION. Correct only `n_correct` of the T steered positions,
+        # chosen by how the prior scores the STEERED state -- `density_fn(clamped)`, not
+        # `density_fn(acts)`. That distinction is the whole rule: `off_manifold` (§28)
+        # ranks the state BEFORE steering to choose where to EDIT; this ranks the state
+        # AFTER steering to choose where to REPAIR. The unchosen positions keep `clamped`,
+        # i.e. they are steered but never corrected.
+        #
+        # `n_correct >= T` leaves `corrected` untouched and so reproduces every pre-§59
+        # run byte for byte -- the identity smoke §43's own identity check justifies.
+        #
+        # `random` is the mandatory dose control: correcting FEWER positions is itself an
+        # intervention, so a targeted-vs-all gap conflates "where" with "how much". Only
+        # targeted-vs-random at matched m isolates the prior's aim. It draws from the same
+        # `generator` as the site draw above, so the two stay on one RNG stream.
+        T_pos = clamped.shape[0]
+        if corr_selection != "all" and n_correct is not None and n_correct < T_pos:
+            if corr_selection == "random":
+                keep = torch.randperm(T_pos, generator=generator)[:n_correct]
+            else:
+                if density_fn is None:
+                    raise ValueError("--correct-selection off_manifold/on_manifold needs "
+                                     "a density source (--density-source)")
+                dens = density_fn(clamped).to(clamped.device).float()
+                # off_manifold: repair where the STEERED state is least protein-like
+                # (highest loss first). on_manifold: the mirror, per §28's rule that a
+                # one-sided selector cannot tell a null from a flat axis.
+                keys = -dens if corr_selection == "off_manifold" else dens
+                keep = torch.argsort(keys)[:n_correct]
+                if corr_rank_fn is not None:
+                    corr_rank_fn(round_idx, float(dens.std()))
+            merged = clamped.clone()
+            merged[keep.to(clamped.device)] = corrected[keep.to(clamped.device)]
+            corrected = merged
         if diag_fn is not None:
             diag_fn(round_idx, clamped, corrected)
         override = hidden.clone()
@@ -2506,6 +2542,25 @@ def main():
                          "point (CLAUDE.md finding 5) directly, since a mid-chain round is "
                          "closer to the starting protein than the chain's stationary "
                          "distribution.")
+    # --- §59: targeted correction (where to REPAIR, not where to edit) ----------
+    ap.add_argument("--correct-selection",
+                    choices=["all", "off_manifold", "on_manifold", "random"],
+                    default="all",
+                    help="§59: which of the T steered positions the GLP correction is "
+                         "applied to. 'all' (default) corrects every one -- the pre-§59 "
+                         "behaviour, reproduced byte for byte. 'off_manifold' corrects the "
+                         "--n-correct positions whose STEERED activation the prior scores "
+                         "as least protein-like (repair what steering broke); "
+                         "'on_manifold' is its mirror (§28: a one-sided rule cannot "
+                         "separate a null from a flat axis). 'random' is the MANDATORY "
+                         "dose control -- correcting fewer positions is itself an "
+                         "intervention, so only targeted-vs-random at matched --n-correct "
+                         "isolates the prior's aim. Ranks density_fn(STEERED), unlike "
+                         "--mask-selection off_manifold which ranks the pre-steering state.")
+    ap.add_argument("--n-correct", type=int, default=None,
+                    help="[--correct-selection != all] how many of the T positions to "
+                         "correct. >= T (i.e. --n-mutations) is the identity and leaves "
+                         "every run unchanged; the sweep is 1..T-1.")
     ap.add_argument("--n-candidates", type=int, default=1,
                     help="best-of-N: generate this many sequences per (init, alpha, arm) "
                          "and keep the best by --candidate-select-by. 1 (default) disables "
@@ -2617,10 +2672,27 @@ def main():
                      "covariance); without it the selector would silently fall back to "
                      "the GLP and the cell would look like the control while being a "
                      "second copy of its parent.")
-        if args.mask_selection not in ("off_manifold", "typical"):
+        if (args.mask_selection not in ("off_manifold", "typical")
+                and args.correct_selection not in ("off_manifold", "on_manifold")):
             ap.error(f"--density-source is only read by the density selectors "
-                     f"(off_manifold/typical) and this run uses "
-                     f"{args.mask_selection!r}; it would be silently ignored.")
+                     f"(--mask-selection off_manifold/typical, or §59's "
+                     f"--correct-selection off_manifold/on_manifold) and this run uses "
+                     f"{args.mask_selection!r}/{args.correct_selection!r}; it would be "
+                     f"silently ignored.")
+    # §59, refused at parse time like the guards above: a flag that would be silently
+    # ignored is worse than an error, because summary.json would still record it.
+    if args.correct_selection != "all":
+        if args.n_correct is None:
+            ap.error("--correct-selection needs --n-correct (how many of the T positions "
+                     "to correct). --n-correct >= --n-mutations is the identity.")
+        if args.n_correct < 1:
+            ap.error(f"--n-correct must be >= 1, got {args.n_correct}")
+        if args.decoder != "gibbs":
+            ap.error(f"--correct-selection targets the masked-Gibbs loop's per-round "
+                     f"correction and this run uses --decoder {args.decoder!r}, which "
+                     f"applies the correction inside the PLL matrix instead.")
+    elif args.n_correct is not None:
+        ap.error("--n-correct does nothing without --correct-selection.")
     # GPS-L, refused at parse time for the same reason as the two guards above: the beam
     # decoder gets no site rule at all, so a price rule under --decoder beam would run a
     # plain beam cell that LOOKS like GPS-L in its summary.json.
@@ -2828,6 +2900,11 @@ def main():
         # standardize its numbers or subtract the natural coupling.
         run.log_summary(steered_property=args.property, alpha_mode=args.alpha_mode,
                         mask_selection=args.mask_selection, decoder=args.decoder,
+                        # §59. Recorded for the same reason t_start is (see below): a cell
+                        # whose correction was partial is indistinguishable afterwards from
+                        # one that corrected everything, and that difference IS the result.
+                        correct_selection=args.correct_selection,
+                        n_correct=args.n_correct,
                         mask_without_replacement=bool(args.mask_without_replacement),
                         n_rounds=args.n_rounds, mask_fraction=args.mask_fraction,
                         beam_width=args.beam_width, n_edits=args.n_edits,
@@ -3640,7 +3717,9 @@ def main():
                                     sel_prescreen=args.mask_prescreen,
                                     sel_lambda=args.selection_lambda,
                                     rank_fn=_record_ranks,
-                                    degen_fn=_record_degen)
+                                    degen_fn=_record_degen,
+                                    corr_selection=args.correct_selection,
+                                    n_correct=args.n_correct)
 
                             if args.n_candidates > 1:
                                 cand_scorer = make_sequence_scorer(

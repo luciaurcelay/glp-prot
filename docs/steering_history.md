@@ -5264,3 +5264,73 @@ make the two estimands differ. Compare like with like before quoting either.
 "the checkpoint is dead" (withdrawn) but "the evaluation harness is not yet trusted".
 Next step is unchanged and now better motivated: the one-hot float simplex discriminator
 of §58.1 caveat 1, plus checking the detect/gen path's t convention against `stage_loss`'s.
+
+## §59 PREREGISTRATION — targeted correction: WHERE to repair, at both hosts (2026-11-25, written before any cell runs)
+
+**A new axis, not a sixteenth selector.** Every rule in §44 chooses where to *edit*. This
+chooses where to *repair*. Today the correction is all-or-nothing: `masked_gibbs_generate`
+computes `corrected = correct_fn(clamped)` and overrides all T masked positions with it
+(`run_steering.py`, the override block). §59 ranks the T positions by the prior's score of
+the **steered** state and corrects only `n_correct` of them; the rest keep `clamped` —
+steered but never corrected.
+
+**Why this axis is the one worth spending on.** The correction is the component that DOES
+transfer: on the `_a7` grid its efficacy half is alpha-monotone and significant at α≥3 at
+both hosts and at every prior budget (8M +0.19, 650M +0.17 at α=5). It also carries a fixed
+toll — the α=0 drift (+1.15 ΔGRAVY, Leu +5.9pp, §13 finding 1) and ~8 pLDDT at 5
+rounds (§19.2). Applying it only where it is needed is the direct attempt to keep the half
+that works and drop the toll. The site axis, by contrast, is saturated (§42.1, §45, §49)
+and its one winner is host-specific (§56, and the `_a7` grid: +3.5/+5.3 pLDDT at 8M,
+−3.3/−4.4 at 650M).
+
+**This is not GPS-L.** §55.4 discarded ranking by ΔL = L(steer(h)) − L(h), the *price* of
+an edit, used to choose where to MASK. This ranks L(steer(h)), *where the state ended up*,
+used to choose where to CORRECT. Different statistic, different use; §55.4's verdict does
+not carry over. It is also not `--mask-selection off_manifold`, which ranks L(h), the
+state BEFORE steering. `tests/test_targeted_correction.py::test_ranks_the_steered_state_not_the_original`
+pins that distinction.
+
+### 59.1 Design
+
+`--correct-selection {all,off_manifold,on_manifold,random} --n-correct m`, Gibbs only
+(refused at parse time under `--decoder beam`, which applies the correction inside the PLL
+matrix instead). At the R8×T4 cell T=4, so the sweep is m ∈ {1,2,3} with m=4 the identity.
+
+- **`off_manifold`** — repair the m positions whose steered activation the prior scores as
+  least protein-like. The hypothesis: repair what steering broke.
+- **`on_manifold`** — the mirror, run because §28 and §55.3 both established that a
+  one-sided rule cannot separate "this end helps" from "this axis orders anything at all".
+  Both ends are run at both hosts.
+- **`random`** — the **mandatory dose control**. Correcting fewer positions is itself an
+  intervention, so targeted-vs-all conflates *where* with *how much*. Only
+  targeted-vs-random **at matched m** isolates the prior's aim. It draws from the loop's
+  own `generator`, so both arms stay on one RNG stream.
+
+**The identity is a regression test, not a formality.** m ≥ T reproduces every pre-§59 run
+bit for bit (`test_identity_when_correcting_all`). §43's identity smoke (GPS-2's m=1.0)
+caught a real bug; this one is the same discipline. `correct_selection`/`n_correct` go into
+`summary.json`, because a cell whose correction was partial is otherwise indistinguishable
+afterwards from one that corrected everything — and that difference IS the result.
+
+### 59.2 The prediction, written down so it can be wrong
+
+The correction is approximately dose-dependent, so **m<T will cost efficacy** — that is
+expected and is not the result. The result is the *shape*: whether the toll (composition
+drift, pLDDT) falls FASTER than the efficacy as m drops, and whether targeted-m beats
+random-m at matched dose. A targeted rule that merely tracks the dose curve is a discard.
+
+Sign prediction: `off_manifold` is the live one. `on_manifold` is expected null or
+negative — repairing what is already typical should be close to not correcting at all,
+which makes it a useful second reading of the dose curve rather than a real candidate.
+
+### 59.3 Kill condition, fixed now
+
+A rule **transfers** iff, against `random` at matched m, it improves pLDDT at **p<0.01 at
+BOTH hosts with the same sign** (§29's threshold), without a significant loss of
+steering-attributable efficacy at that m. Winning at one host only is a discard written as
+"host-specific", the same verdict `off_manifold` already carries on the site axis. Tracking
+the m-dose chord between `all` and no-correction is a discard (§43's standard).
+
+**Report every time, not optionally:** effects **gated and ungated** with each arm's
+degenerate rate (§13 finding 6), and the α=0 drift per m — the toll this experiment exists
+to reduce is measured AT α=0, where there is no steering to attribute anything to.
