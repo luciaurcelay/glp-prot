@@ -14,8 +14,8 @@ here holds each fixed in turn.
 
 Two figures:
   alpha7_contrast_curves_<metric>.png
-      The two half-contrasts of GPS-0 as a function of alpha, one line per family, on both
-      axes of the §41 criterion. Bands are 95% coherent-bootstrap CIs ON THE CONTRAST
+      GPS-0's two half-contrasts and the whole method against the Huang-style baseline, as
+      a function of alpha, one line per family, on both axes of the §41 criterion. Bands are 95% coherent-bootstrap CIs ON THE CONTRAST
       (paired resamples of the shared inits), so band-excludes-zero IS the significance
       test here -- unlike cell_tradeoff_by_alpha.py, whose bars are on cell means.
   alpha7_tradeoff_plane_<metric>.png
@@ -70,6 +70,7 @@ GPS_0 = "off_manifold|corrected"  # + density site selection = GPS-0
 CONTRASTS = [
     ("the correction\nGPS-base − Huang default", GPS_BASE, BASE),
     ("the site selection\nGPS-0 − GPS-base", GPS_0, GPS_BASE),
+    ("the whole method\nGPS-0 − Huang default", GPS_0, BASE),
 ]
 ARMS = {BASE: ("random + naive", "D", "naive"),
         GPS_BASE: ("GPS-base (random + corr)", "D", "corrected"),
@@ -130,7 +131,7 @@ def _frame(ax):
 
 
 def fig_curves(per_family, metric: str, ylab: str, n: int) -> plt.Figure:
-    fig, axes = plt.subplots(len(CONTRASTS), 2, figsize=(10.2, 7.0), sharex=True)
+    fig, axes = plt.subplots(len(CONTRASTS), 2, figsize=(10.2, 9.6), sharex=True)
     fig.patch.set_facecolor(style.SURFACE)
     axis_lab = [("eff", "Δ steering-attributable ΔGRAVY"), ("fold", f"Δ {ylab}")]
 
@@ -172,7 +173,7 @@ def fig_curves(per_family, metric: str, ylab: str, n: int) -> plt.Figure:
     fig.legend(handles=handles, loc="lower center", ncol=4, frameon=False,
                fontsize=8, bbox_to_anchor=(0.5, 0.0))
     fig.suptitle(
-        "GPS-0's two half-contrasts against steering strength, at four GLP families "
+        "GPS-0 decomposed against steering strength, at four GLP families "
         f"(R8×T4, gravy, n={n} inits per cell)\n"
         "host crossed with the prior's activation budget · bands are 95% "
         "coherent-bootstrap CIs ON THE CONTRAST (paired); a ringed marker is a cell "
