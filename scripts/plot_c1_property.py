@@ -49,6 +49,14 @@ from plot_cell_tradeoff_by_alpha import per_init_at  # noqa: E402
 from plot_alpha7_families import BASE, GPS_BASE  # noqa: E402
 
 ALPHA = 5.0
+#: The budget the alpha panel is drawn at -- the only one both hosts have run so far, and
+#: the largest, where the gap is widest. Index into CELLS.
+ALPHA_PANEL_CELL = "10%"
+#: Every alpha these cells ran. alpha=0 is ZERO BY CONSTRUCTION for both arms:
+#: `steering_attributable` differences each arm against its OWN alpha=0 row, so the panel's
+#: origin is a definition, not a measurement. Said in the subtitle, drawn so the two
+#: informative alphas are not floating.
+ALPHAS = [0.0, 1.0, 5.0]
 #: 61.1, measured from the two replicate pairs on disk. Property axis only.
 SEED_SD = 0.047
 
@@ -76,15 +84,20 @@ def _frame(ax):
         ax.spines[sp].set_color(style.GRID)
 
 
-def cell_levels(run: str, n_boot: int, seed: int):
-    """{arm: (mean, lo, hi)}, n shared inits, and the paired corrected-minus-naive gap."""
+def _arms(run: str):
     arms = {}
     for arm, corrected in (("naive", False), ("corrected", True)):
         d = load_prop(run, "gravy", corrected)
         if d is not None:
             arms[f"random|{arm}"] = d
-    cells = {k: per_init_at(d, ALPHA) for k, d in arms.items()
-             if ALPHA in set(d["alpha"].astype(float))}
+    return arms
+
+
+def cell_levels(run: str, n_boot: int, seed: int, alpha: float = ALPHA):
+    """{arm: (mean, lo, hi)}, n shared inits, and the paired corrected-minus-naive gap."""
+    arms = _arms(run)
+    cells = {k: per_init_at(d, alpha) for k, d in arms.items()
+             if alpha in set(d["alpha"].astype(float))}
     cells = {k: v for k, v in cells.items() if len(v)}
     if BASE not in cells or GPS_BASE not in cells:
         return {}, 0, None
@@ -92,6 +105,29 @@ def cell_levels(run: str, n_boot: int, seed: int):
     lv = {k: (m[0], *ci(draws[k][:, 0])) for k, m in means.items()}
     dd = draws[GPS_BASE][:, 0] - draws[BASE][:, 0]
     return lv, len(shared), (float(np.median(dd)), *ci(dd))
+
+
+def load_alpha_panel(n_boot: int, seed: int):
+    """Same statistic, one budget, swept over alpha instead of over the budget."""
+    frag = {c: f for c, f, _e in CELLS}[ALPHA_PANEL_CELL]
+    out = []
+    for hlabel, root, tag, col in HOSTS:
+        run = f"{root}/steering_diffmean_hydro_hre_random_gravy_{frag}{tag}"
+        if not os.path.isdir(run):
+            print(f"{hlabel}: alpha panel cell {ALPHA_PANEL_CELL} not on disk")
+            continue
+        rows = []
+        for a in ALPHAS:
+            lv, n, gap = cell_levels(run, n_boot, seed, alpha=a)
+            if not lv:
+                continue
+            rows.append((a, lv, n, gap))
+            print(f"{hlabel} alpha={a:g} @ {ALPHA_PANEL_CELL}: n={n} "
+                  f"baseline={lv[BASE][0]:+.3f} corrected={lv[GPS_BASE][0]:+.3f} "
+                  f"gap={gap[0]:+.3f} [{gap[1]:+.3f}, {gap[2]:+.3f}]")
+        if rows:
+            out.append((hlabel, col, rows))
+    return out
 
 
 def load_grid(n_boot: int, seed: int):
@@ -116,9 +152,10 @@ def load_grid(n_boot: int, seed: int):
     return out
 
 
-def fig_dose(grid, n_boot: int):
-    fig, ax = plt.subplots(figsize=(7.8, 5.2))
+def fig_dose(grid, apanel, n_boot: int):
+    fig, axes = plt.subplots(1, 2, figsize=(12.2, 5.2), sharey=True)
     fig.patch.set_facecolor(style.SURFACE)
+    ax = axes[0]
     _frame(ax)
 
     order = {c: i for i, (c, _f, _e) in enumerate(CELLS)}
@@ -164,17 +201,48 @@ def fig_dose(grid, n_boot: int):
     ax.set_ylabel("property gain  (steering-attributable dGRAVY)", fontsize=9,
                   color=style.SECONDARY)
     ns = sorted({n for _h, _c, rows in grid for _cl, _e, _lv, n, _g in rows})
-    ax.set_title("Property gain per method, against its own baseline, at two hosts.\n"
-                 f"alpha=5 raw - n={ns[0] if len(ns) == 1 else ns} shared init proteins"
-                 " per cell\nbold labels: the paired corrected - naive gap"
-                 f" (between-run SD {SEED_SD})",
+    ax.set_title(f"a. over edit budget, at alpha=5 raw\nn={ns[0] if len(ns) == 1 else ns}"
+                 " shared init proteins per cell\nbold labels: the paired corrected -"
+                 f" naive gap (between-run SD {SEED_SD})",
                  fontsize=8.8, color=style.SECONDARY, loc="left")
-    ax.legend(fontsize=7.6, frameon=False, loc="upper left", labelcolor=style.SECONDARY)
+    ax.legend(fontsize=7.4, frameon=False, loc="upper left", labelcolor=style.SECONDARY)
+
+    # ------------------------------------------------------- right: the same, over alpha
+    ax = axes[1]
+    _frame(ax)
+    for hlabel, col, rows in apanel:
+        al = [a for a, _lv, _n, _g in rows]
+        for arm, mlabel, ls, mk in METHODS:
+            m = [lv[arm][0] for _a, lv, _n, _g in rows]
+            lo = [lv[arm][0] - lv[arm][1] for _a, lv, _n, _g in rows]
+            hi = [lv[arm][2] - lv[arm][0] for _a, lv, _n, _g in rows]
+            ax.errorbar(al, m, yerr=[lo, hi], fmt=mk, ls=ls, ms=6, lw=1.6, color=col,
+                        mec=col, mfc=col if arm == GPS_BASE else style.SURFACE,
+                        ecolor=col, elinewidth=1.1, capsize=2.5, zorder=3)
+        for a, lv, _n, g in rows:
+            if a == 0.0:
+                continue
+            ax.annotate("", xy=(a, lv[GPS_BASE][0]), xytext=(a, lv[BASE][0]),
+                        arrowprops=dict(arrowstyle="-", color=col, lw=0.9, alpha=0.55))
+            ax.annotate(f"{g[0]:+.2f}", (a, 0.5 * (lv[BASE][0] + lv[GPS_BASE][0])),
+                        textcoords="offset points", xytext=(6, -3), fontsize=7.5,
+                        color=col, fontweight="bold")
+    ax.axhline(0, color=style.BASELINE, lw=0.8)
+    ax.set_xticks(ALPHAS)
+    ax.set_xticklabels([f"{a:g}" for a in ALPHAS], fontsize=8.5)
+    ax.set_xlabel("steering strength (alpha, raw)", fontsize=9, color=style.SECONDARY)
+    ax.set_title(f"b. over steering strength, at one budget ({ALPHA_PANEL_CELL} x 10 rounds)\n"
+                 "alpha=0 is zero by construction: each arm is differenced\nagainst its own"
+                 " alpha=0 row",
+                 fontsize=8.8, color=style.SECONDARY, loc="left")
+
     fig.text(0.012, 0.012, "steering-attributable, direction-signed, degenerate rows gated, "
              f"{n_boot} bootstrap draws over init proteins.\nHosts are NOT comparable "
              "vertically: different prior, and alpha=5 raw is a ~27% larger perturbation "
              "at 8M.", fontsize=6.8, color=style.MUTED, ha="left", va="bottom")
-    fig.tight_layout(rect=(0, 0.06, 1, 1))
+    fig.suptitle("Property gain per method, against its own baseline, at two hosts.",
+                 fontsize=10.5, color=style.INK, x=0.012, ha="left", y=0.992)
+    fig.tight_layout(rect=(0, 0.06, 1, 0.955))
     return fig
 
 
@@ -186,11 +254,12 @@ def main() -> None:
     args = ap.parse_args()
 
     grid = load_grid(args.n_boot, args.seed)
+    apanel = load_alpha_panel(args.n_boot, args.seed)
     if not grid:
         raise SystemExit("no dose cells on disk")
     out = Path(args.outdir) / "c1_property_gain.png"
     out.parent.mkdir(parents=True, exist_ok=True)
-    fig = fig_dose(grid, args.n_boot)
+    fig = fig_dose(grid, apanel, args.n_boot)
     fig.savefig(out, dpi=200, facecolor=style.SURFACE)
     print(f"wrote {out}")
 
