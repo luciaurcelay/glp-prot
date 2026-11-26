@@ -5548,6 +5548,23 @@ has, each individually significant, at matched efficacy. The fitted-curve residu
 (650M: −3.62, −3.52, −2.89, all excluding zero) and is the weaker reading because it
 assumes linearity.
 
+**AMENDED THE SAME DAY — the 650M panel is the 100M-GLP host, which §60.2 names as the
+variable.** The nine-cell grid exists only with the 100M-activation GLP, so every 650M
+number in the table above carries that prior. §60.2, written two commits earlier, shows
+that the SAME contrast in the SAME cell loses significance with the 1B GLP (r8×T4
+selection, corrected arm: −3.69 [−6.67, −0.80]\* at 100M against −2.51 [−5.46, +0.21] at
+1B), and is +1.88 (p=0.54) at the 1B GLP's other cell. So the row to read is "at 32 edits
+with the 100M GLP the rule is negative", not "at 650M the rule is negative". The curve
+shift has never been measured at 650M with the prior the rest of this branch now uses.
+
+**Do not state the three contrasts as one.** GPS-0 vs the Huang-style default is the SUM
+of a correction half and a selection half, and at 650M/100M they have opposite signs:
+correction (random masking) +1.98 pLDDT n.s., selection (corrected arm) −3.69\*, net
+−1.69 n.s. Quoting the net as "no foldability cost" hides a significant penalty cancelled
+by a positive term; quoting the selection half as "GPS-0 at 650M" overstates it. Every
+claim must name which of the three it is. This conflation was made in session and cost a
+round of confusion.
+
 **The one caveat that could still rescue the claim, and the experiment it names.** At 8M
 the shift GROWS with budget: +0.13…+2.21 at 32 edits against +6.28/+2.65 at 64 and +4.13
 at 128. 650M has `off_manifold` cells at **32 edits only** — exactly the budget where 8M's
@@ -5556,7 +5573,9 @@ stands compares 650M's weakest-possible cell against 8M's weakest cell, and the 
 reading is: *at 32 edits the rule is null at 8M and negative at 650M.* A fair test of the
 reversal needs **`off_manifold` at r16×T4 and r16×T8 on 650M**, which do not exist. That is
 a cheaper and more decisive run than §57, because it tests the claim in the form GPS is
-actually making, and it should be run before any matched-efficacy cell.
+actually making, and it should be run before any matched-efficacy cell. With the
+amendment above, those cells are **`off_manifold` at r16×T4 and r16×T8 on 650M with the
+1B GLP** — the high-budget end, at the prior that is now standard.
 
 This supersedes nothing in §38.4 (matched-efficacy over the 8M grid) or §56 (one cell at
 matched alpha); it restates both on the axis the claim lives on, and puts a name on the
