@@ -49,13 +49,31 @@ import plot_hre_matched_efficacy as H
 #: (label, steer-root, name-tag, cells). Order is top-to-bottom on the figure.
 DIAGONAL = [(4, 8), (8, 4), (16, 2)]
 FULL = [(4, 2), (4, 4), (4, 8), (8, 2), (8, 4), (8, 8), (16, 2), (16, 4), (16, 8)]
+#: The alpha sweep as an instrument. The budget grid spans efficacy by changing HOW MUCH
+#: is rewritten, so the arm dummy is estimated across cells that differ in edit count --
+#: the common-slope fit has to carry that. The seven-alpha cells span the same efficacy
+#: range by changing only the PUSH, at one fixed budget (R8xT4), so budget is held
+#: constant by construction and the dummy answers the matched-efficacy question without
+#: it. alpha=0 is excluded: both arms are zero there by the definition of the attributable
+#: statistic, so it is a replicated origin, not a point of the sweep.
+ONE_CELL = [(8, 4)]
+A7_ALPHAS = (0.25, 0.5, 1.0, 2.0, 3.0, 5.0)
+
+#: (label, steer root, name tag, cells, alphas or None for the CLI's)
 INSTRUMENTS = [
-    ("ESM-2-8M\nfull 9-cell grid", None, "", FULL),
-    ("ESM-2-8M\n3-cell diagonal\n(power control)", None, "", DIAGONAL),
-    ("ESM-2-650M\n3-cell diagonal", "runs/esm650m_100m_4096_d24_steer", "_650m", DIAGONAL),
+    ("ESM-2-8M\nfull 9-cell grid", None, "", FULL, None),
+    ("ESM-2-8M\n3-cell diagonal\n(power control)", None, "", DIAGONAL, None),
+    ("ESM-2-650M\n3-cell diagonal", "runs/esm650m_100m_4096_d24_steer", "_650m", DIAGONAL, None),
     # Appears automatically once chain_logs/chain_me650_randomgrid.sh has folded its six
     # cells; until then it is skipped with a note rather than drawn as a null.
-    ("ESM-2-650M\nfull 9-cell grid", "runs/esm650m_100m_4096_d24_steer", "_650m", FULL),
+    ("ESM-2-650M\nfull 9-cell grid", "runs/esm650m_100m_4096_d24_steer", "_650m", FULL, None),
+    ("ESM-2-8M - prior 500M\n6-alpha sweep, R8xT4", None, "_a7", ONE_CELL, A7_ALPHAS),
+    ("ESM-2-8M - prior 1B\n6-alpha sweep, R8xT4",
+     "runs/esm8m_1b_stream_d24_steer", "_8m1b_a7", ONE_CELL, A7_ALPHAS),
+    ("ESM-2-650M - prior 100M\n6-alpha sweep, R8xT4",
+     "runs/esm650m_100m_4096_d24_steer", "_650m_a7", ONE_CELL, A7_ALPHAS),
+    ("ESM-2-650M - prior 1B\n6-alpha sweep, R8xT4",
+     "runs/esm650m_1b_stream_d24_steer", "_650m1b_a7", ONE_CELL, A7_ALPHAS),
 ]
 RULE = "random"
 
@@ -97,8 +115,9 @@ def main() -> None:
     metrics = [("plddt", "pLDDT"), ("ptm", "pTM")]
     results = {}
     for metric, _ in metrics:
-        for label, root, tag, cells in INSTRUMENTS:
-            r = estimate(root, tag, cells, metric, alphas, args.n_boot, args.seed)
+        for label, root, tag, cells, own_alphas in INSTRUMENTS:
+            r = estimate(root, tag, cells, metric, own_alphas or alphas,
+                         args.n_boot, args.seed)
             results[(metric, label)] = r
             if r is None:
                 print(f"  {metric:>6} {label.replace(chr(10), ' '):<48} no cells on disk")
