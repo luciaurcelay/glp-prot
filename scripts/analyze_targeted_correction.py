@@ -308,8 +308,20 @@ def main() -> None:
             print(f"    {why}: " + "  ".join(bits))
 
     if not args.no_figure:
-        from plot_targeted_correction import draw
+        from plot_targeted_correction import draw, draw_efficiency
         draw(args, figure_data, ARMS)
+        # The efficiency figure needs the dose arms AND the two site-axis cells on one
+        # pair of axes, so it reloads the union rather than reusing either block's dict.
+        # `corrected + random` is the same run as `all corrected (random mask)`; the dose
+        # label wins, so the method appears once.
+        top = max(alphas)
+        combined = load_arms(args, ARMS, top, gate=True)
+        for spec in ARMS_2X2:
+            if spec[0] in ("naive + off-manifold mask",
+                           "corrected + off-manifold mask (GPS-0)"):
+                combined.update(load_arms(args, [spec], top, gate=True))
+        n_max = max((len(p) for p in combined.values()), default=0)
+        draw_efficiency(args, combined, paired, top, n_max)
 
 
 if __name__ == "__main__":

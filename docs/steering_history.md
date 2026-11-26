@@ -5411,3 +5411,44 @@ the composition toll is a property of that operating point, not of the correctio
   **not** reproduce at this cell — it comes out null, not negative. Different cell (r10 ×
   10% vs r8:T4), so this is cell-specificity, not a contradiction; but §56's cost should be
   quoted with its cell attached, exactly as §38.4's gain must be.
+
+### 59.5 The "it only has to be cheap" reading, and why it does not survive either (2026-11-26)
+
+§59.4 reads the cells against §59.3's criterion, which asks the targeted rule to *beat*
+`random`. A weaker and fairer criterion was raised afterwards: the rule need not win, it
+only has to **not lose much foldability**, because repairing 3 of 13 positions ought to be
+cheaper. Both halves of that fail, and the second fails on the code rather than on the
+measurement.
+
+**The compute saving does not exist.** `run_steering.py`'s loop computes
+`corrected = correct_fn(clamped)` over **all T** positions and only then overwrites m of
+them; the `off_manifold`/`on_manifold` rules additionally call `density_fn(clamped)` over
+all T to rank them. So m<T discards work already done, and the two targeted arms run the
+prior **twice** per round against the full correction's once. Counted from the loop, not
+timed: m=3 targeted is *more* expensive than m=T. Making it genuinely cheaper is not a
+tuning change — the ranking needs the prior on every candidate, so only the correction
+pass could ever be skipped, and it is batched with the ranking pass.
+
+**The foldability half of the criterion is met, but it is met by doing nothing.** Against
+the common `naive + random` baseline, paired, α=5, gated:
+
+| method | property gained | pLDDT vs baseline |
+|---|---|---|
+| §59 m=3 off-manifold | −0.048 (p=0.77) | +0.25 (p=0.90) |
+| §59 m=3 on-manifold | ~0 (n=20) | −1.8 (p=0.65) |
+| §59 m=3 random | +0.025 | +1.1 |
+| corrected, m=T | **+0.315 (p=4.1e-04)** | −1.85 (p=0.19) |
+| **GPS-0** | **+0.351 (p=6.8e-05)** | **+0.04 (p=0.88)** |
+
+The three m=3 arms sit **on the origin**: no foldability cost and no property gain. Not
+losing foldability is free if the method does not do anything, which is why the gain axis
+has to be on the same plot — `docs/figures/targeted_correction_650m1b_efficiency.png`
+draws both, with the prior's per-round cost beside it.
+
+**The method that actually meets the relaxed criterion at this cell is GPS-0**: +0.351
+property at +0.04 pLDDT, i.e. the full property gain at no measurable foldability cost.
+That is a *different* claim from §56's and §38.4's, both of which are matched-alpha
+single-cell readings like this one, and it is at two prior passes per round against the
+baseline's zero. It does not reinstate GPS-0's foldability half — the selection contrast
+inside the corrected arm is still null here (+1.88 pLDDT, p=0.54). What carries GPS-0 to
+the origin's right is the correction, as everywhere else on this branch.

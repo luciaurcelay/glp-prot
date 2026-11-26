@@ -139,3 +139,103 @@ def draw(args, figure_data: Dict[Tuple[float, str], Dict[str, pd.DataFrame]],
     fig.tight_layout()
     style.save_fig(fig, args.out)
     print(f"\nwrote {args.out}")
+
+
+#: For the efficiency figure: every method in the cell on one pair of axes, including the
+#: two site-axis cells, which the dose figure leaves out because they are not doses.
+#: (label, short label, colour, marker, prior passes over the T masked positions per
+#: round). The cost column is read off `run_steering.py`'s loop, NOT timed: `correct_fn`
+#: runs on all T whatever m is, and the targeted rules add a `density_fn` pass to rank
+#: them, so m<T buys no compute and the two targeted arms cost MORE than correcting
+#: everything. That is a fact about the implementation, and it is the reason the
+#: "cheaper prior" reading of §59 cannot be rescued by a better null.
+EFF_LOOK = {
+    "no correction (naive + random)":
+        ("naive + random (baseline)", style.BASELINE, "o", 0),
+    "naive + off-manifold mask":
+        ("naive + off-manifold", style.MUTED, "P", 1),
+    "all corrected (random mask)":
+        ("corrected, m=T (full dose)", style.ORANGE_DARK, "s", 1),
+    "corrected + off-manifold mask (GPS-0)":
+        ("GPS-0 (corrected + off-manifold)", style.GOOD, "*", 2),
+    "m=3 off-manifold sites":
+        ("§59 m=3 off-manifold", style.PURPLE_DARK, "^", 2),
+    "m=3 on-manifold sites":
+        ("§59 m=3 on-manifold", style.PURPLE_LIGHT, "v", 2),
+    "m=3 random sites (dose control)":
+        ("§59 m=3 random (dose ctrl)", style.ORANGE_MID, "D", 1),
+}
+BASELINE_LABEL = "no correction (naive + random)"
+
+
+def draw_efficiency(args, arms: Dict[str, pd.DataFrame], paired_fn, alpha: float,
+                    n_max: int) -> None:
+    """What each method GAINS on property against what it COSTS on foldability, both
+    measured against the same no-correction baseline and paired on the init proteins.
+
+    This is the figure for the relaxed criterion "it need not beat anything, it just must
+    not lose much foldability". That criterion is readable here as a vertical position
+    near zero -- but so is doing nothing, which is why the horizontal axis is on the same
+    plot and the baseline sits at the origin by construction.
+    """
+    style.apply_style()
+    fig, (ax, ax_cost) = plt.subplots(
+        1, 2, figsize=(12.4, 5.0), gridspec_kw={"width_ratios": [2.0, 1.0]})
+
+    rows = []
+    for label, (short, c, mk, cost) in EFF_LOOK.items():
+        if label not in arms:
+            continue
+        partial = len(arms[label]) < n_max
+        if label == BASELINE_LABEL:
+            rows.append((short, c, mk, cost, 0.0, 0.0, 0.0, 0.0, 0.0, False))
+            continue
+        de = paired_fn(arms[label], arms[BASELINE_LABEL], "eff", args.boot, args.seed)
+        df = paired_fn(arms[label], arms[BASELINE_LABEL], "plddt", args.boot, args.seed)
+        if de is None or df is None:
+            continue
+        rows.append((short, c, mk, cost, de["mean"], de["lo"], de["hi"],
+                     df["mean"], df["lo"], df["hi"], len(arms[label]) if partial else 0))
+
+    ax.axhline(0, color=style.BASELINE, lw=1.0, zorder=1)
+    ax.axvline(0, color=style.BASELINE, lw=1.0, zorder=1)
+    for r in rows:
+        if len(r) == 10:          # the baseline row, which is the origin by construction
+            short, c, mk, cost = r[:4]
+            ax.plot(0, 0, marker=mk, color=c, markersize=11, zorder=3, label=short)
+            continue
+        short, c, mk, cost, e, elo, ehi, f, flo, fhi, n_partial = r
+        ax.errorbar(e, f, xerr=[[e - elo], [ehi - e]], yerr=[[f - flo], [fhi - f]],
+                    color=c, marker=mk, markersize=13 if mk == "*" else 9, capsize=3,
+                    lw=1.2, markerfacecolor="none" if n_partial else c, zorder=3,
+                    label=short + (f"  (n={n_partial})" if n_partial else ""))
+    ax.set_xlabel(f"property GAINED vs baseline  (Δ attributable Δ{args.property}, paired)")
+    ax.set_ylabel("foldability vs baseline  (Δ pLDDT, paired)")
+    ax.set_title(f"(a) gain against cost, both paired on the same init proteins  "
+                 f"(α={alpha:g})", loc="left", fontsize=10)
+    ax.legend(frameon=False, fontsize=8, loc="lower left")
+
+    labels = [r[0] for r in rows]
+    costs = [r[3] for r in rows]
+    colors = [r[1] for r in rows]
+    y = np.arange(len(labels))[::-1]
+    ax_cost.barh(y, costs, color=colors, height=0.6)
+    ax_cost.set_yticks(y)
+    ax_cost.set_yticklabels(labels, fontsize=8)
+    ax_cost.set_xlabel("GLP passes over the T masked positions, per round")
+    ax_cost.set_xticks([0, 1, 2])
+    ax_cost.set_title("(b) prior cost per round, read off the loop", loc="left",
+                      fontsize=10)
+    for yy, cc in zip(y, costs):
+        if cc:
+            ax_cost.text(cc + 0.05, yy, str(cc), va="center", fontsize=8,
+                         color=style.SECONDARY)
+
+    fig.suptitle(
+        f"Every method in the cell on one pair of axes — {args.property}, "
+        f"{args.cell}{args.name_tag}, gated rows, α={alpha:g}. "
+        f"Cost in (b) is counted from the code, not timed.", fontsize=9, y=0.99)
+    fig.tight_layout()
+    out = args.out.replace(".png", "_efficiency.png")
+    style.save_fig(fig, out)
+    print(f"wrote {out}")
