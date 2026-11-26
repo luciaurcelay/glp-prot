@@ -5580,3 +5580,61 @@ amendment above, those cells are **`off_manifold` at r16×T4 and r16×T8 on 650M
 This supersedes nothing in §38.4 (matched-efficacy over the 8M grid) or §56 (one cell at
 matched alpha); it restates both on the axis the claim lives on, and puts a name on the
 missing cells.
+
+## §61 Two runs of the SAME cell disagree by 5.4 pLDDT — the foldability axis has a seed-variance component the CIs do not contain (2026-11-26)
+
+Found while adding the 8M/GLP-1B row to `docs/figures/contrast_forest.png`. The 650M/1B
+r8×T4 cell exists twice: `..._650m1b` (alphas 0/1/5) and `..._650m1b_a7` (seven alphas).
+Their `summary.json` agree on **every** generation field — mask_selection, decoder,
+n_rounds=8, t_start=0.7, alpha_mode=raw, alpha_scale, vector_norm, contrast_path,
+mask_without_replacement — and both resolve to the same 39 init proteins. The only
+intervening commit (b0bcf40) adds `delta_lm_loss.py` and `loss_recovered.py` and **does not
+touch the generation loop**. So they are the same experiment on a different RNG stream (the
+extra alphas shift it).
+
+**At α=5, gated, per arm:**
+
+| arm | run A (0/1/5) | run B (a7) | Δ |
+|---|---|---|---|
+| random \| corrected | 70.62 | 68.69 | −1.93 |
+| random \| naive | 67.84 | 69.35 | +1.51 |
+| off_manifold \| corrected | 68.07 | 64.21 | **−3.86** |
+| off_manifold \| naive | 69.62 | 67.43 | −2.19 |
+
+The arms do **not** move together, so the swing does not cancel in a contrast — it
+compounds:
+
+| contrast | run A | run B |
+|---|---|---|
+| selection (corrected arm) | −2.55 [−5.41, +0.32] | **−4.48 [−7.82, −1.55]\*** |
+| GPS-0 vs default (net) | +0.24 [−2.86, +3.76] | **−5.14 [−8.35, −2.11]\*** |
+
+**The net swings 5.4 pLDDT between two runs of one configuration, from null to
+significant.** Every paired bootstrap on this branch resamples *init proteins within one
+run*; it conditions on the generation seed and therefore cannot see this component. The
+reported ±3 pLDDT intervals are conditional intervals, not the uncertainty of the number.
+
+**What this does and does not invalidate.**
+- **The property axis survives.** Both runs: correction on random +0.110\* and +0.170\*,
+  net +0.103\* and +0.123\*; same sign, both significant, overlapping. Every efficacy
+  conclusion on this branch rests on an effect larger than this noise.
+- **No single-cell foldability conclusion is safe**, including ones I have written. §56's
+  −3.69, §60.3's curve shift, §59.4's "+1.88 null", §38.4's +3.1, and §19.2's −0.012 are
+  all single-seed point estimates with an unmeasured between-run term of roughly their own
+  size. They are not wrong; they are less certain than stated.
+- **n=2.** One pair of runs bounds nothing properly. What it establishes is that the
+  component is **not negligible**, which is enough to require it be measured.
+
+**Consequence for §60.3 and the matched 1B pair.** The 8M/1B vs 650M/1B contrast (selection
++5.37 [+1.56, +9.83]\* against −4.48 [−7.82, −1.55]\*) is the most striking host reversal on
+the branch and it is **exactly the kind of result §61 says to distrust** — both cells are
+single seeds. It should be treated as a hypothesis to replicate, not a finding, until the
+seed term is measured.
+
+**What to run, and it is cheap.** Three seeds of ONE cell — 650M/1B r8×T4, both rules,
+both arms — give the between-run SD directly, and every existing number can then be
+reported with a variance component instead of a conditional interval. That is a smaller
+job than any cell in §60.3's wish list and it should come first, because it sets the error
+bar that decides whether anything else on the foldability axis is interpretable. Until it
+exists, quote foldability effects as **directional, single-seed** and lead with the
+property axis.
