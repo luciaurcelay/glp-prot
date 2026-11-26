@@ -5514,3 +5514,50 @@ Three things this does not license:
   method — which is exactly why matched-efficacy (§57) is the cell that decides anything.
 - **The foldability half still never transfers positively.** At 650M it is negative,
   null, and null across the three cells. Nothing here reinstates it.
+
+### 60.3 The GPS claim stated properly — move the CURVE — and it reverses between hosts
+
+GPS's claim is not a better point on the trade-off curve; it is **more property gain for
+less foldability lost than a random method**, i.e. a curve sitting above `random`'s.
+§60.1 makes that well-posed: the nine `random` cells collapse onto one curve per host
+ordered by R×T, so "above the curve" is drawable. `scripts/plot_curve_shift_hosts.py`,
+figure `docs/figures/curve_shift_hosts.png`.
+
+The primary reading is **budget-matched and fits no curve** — `off_manifold` against
+`random` at the same R×T, paired on the 39 shared inits, corrected arm, α=5 raw, gated.
+**Efficacy is null in every cell at both hosts** (|Δ| ≤ 0.089, every p ≥ 0.14), so the
+pLDDT column *is* the curve shift rather than a slide along it:
+
+| budget | cell | 8M ΔpLDDT | 650M ΔpLDDT |
+|---|---|---|---|
+| 8 | r4×T2 | −0.55 p=0.82 | — |
+| 16 | r4×T4 | +1.20 p=0.37 | — |
+| 16 | r8×T2 | +1.28 p=0.14 | — |
+| 32 | r4×T8 | +0.13 p=0.46 | **−2.97 [−5.97, −0.23] p=0.033** |
+| 32 | r8×T4 | +0.64 p=0.68 | **−3.74 [−6.75, −0.71] p=0.029** |
+| 32 | r16×T2 | +2.21 p=0.09 | **−4.52 [−7.40, −1.74] p=0.0098** |
+| 64 | r8×T8 | +6.28 [+0.57, +12.05] p=0.056 | — |
+| 64 | r16×T4 | +2.65 p=0.41 | — |
+| 128 | r16×T8 | +4.13 p=0.11 | — |
+
+**At 8M the rule moves the curve the right way; at 650M it moves it the wrong way.** 8M is
+positive in 8 of 9 cells (mean +2.0) but no single cell is clean — the cells share inits
+and nest by budget, so this is not nine independent tests, and the one cell whose
+bootstrap CI excludes zero has Wilcoxon p=0.056. 650M is negative in all three cells it
+has, each individually significant, at matched efficacy. The fitted-curve residual agrees
+(650M: −3.62, −3.52, −2.89, all excluding zero) and is the weaker reading because it
+assumes linearity.
+
+**The one caveat that could still rescue the claim, and the experiment it names.** At 8M
+the shift GROWS with budget: +0.13…+2.21 at 32 edits against +6.28/+2.65 at 64 and +4.13
+at 128. 650M has `off_manifold` cells at **32 edits only** — exactly the budget where 8M's
+own effect is weakest and indistinguishable from zero. So the cross-host contrast as it
+stands compares 650M's weakest-possible cell against 8M's weakest cell, and the honest
+reading is: *at 32 edits the rule is null at 8M and negative at 650M.* A fair test of the
+reversal needs **`off_manifold` at r16×T4 and r16×T8 on 650M**, which do not exist. That is
+a cheaper and more decisive run than §57, because it tests the claim in the form GPS is
+actually making, and it should be run before any matched-efficacy cell.
+
+This supersedes nothing in §38.4 (matched-efficacy over the 8M grid) or §56 (one cell at
+matched alpha); it restates both on the axis the claim lives on, and puts a name on the
+missing cells.
