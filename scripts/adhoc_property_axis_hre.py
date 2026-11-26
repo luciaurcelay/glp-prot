@@ -44,8 +44,14 @@ PROPS = [("gravy", "hydro", "gravy"),
 RULES = ["random", "relatedness", "off_manifold", "gain"]
 
 
-def load_prop(run_dir: str, csv_suffix: str, corrected: bool) -> pd.DataFrame | None:
-    """One run's clean rows for one arm, folding joined on sample_id."""
+def load_prop(run_dir: str, csv_suffix: str, corrected: bool,
+              gate: bool = True) -> pd.DataFrame | None:
+    """One run's rows for one arm, folding joined on sample_id.
+
+    `gate=False` keeps the degenerate rows. It exists because §13 finding 6 requires
+    effects to be quoted gated AND ungated; it is not a way to analyse ungated output
+    silently. The gate itself still comes from `is_degenerate_row` and nowhere else.
+    """
     csv = f"{run_dir}/expB_diffmean_{csv_suffix}.csv"
     if not os.path.exists(csv):
         return None
@@ -55,7 +61,8 @@ def load_prop(run_dir: str, csv_suffix: str, corrected: bool) -> pd.DataFrame | 
         f = pd.read_csv(fold)[["sample_id", "plddt", "ptm"]]
         d = (d.drop(columns=[c for c in ("plddt", "ptm") if c in d.columns])
               .merge(f, on="sample_id", how="left"))
-    d = d[~d.apply(is_degenerate_row, axis=1)]
+    if gate:
+        d = d[~d.apply(is_degenerate_row, axis=1)]
     return d[d["corrected"] == corrected]
 
 

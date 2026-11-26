@@ -5334,3 +5334,80 @@ the m-dose chord between `all` and no-correction is a discard (§43's standard).
 **Report every time, not optionally:** effects **gated and ungated** with each arm's
 degenerate rate (§13 finding 6), and the α=0 drift per m — the toll this experiment exists
 to reduce is measured AT α=0, where there is no steering to attribute anything to.
+
+### 59.4 MEASURED — the aim is null, and the dose is all-or-nothing (2026-11-26)
+
+Five cells, 650M + the 1B-activation GLP, proportional r10 × 10% (T≈13 at the gravy
+held-out median L=134), gravy, n20 × 2 directions, α ∈ {0,1,5}, with replacement.
+Chain `chain_logs/s59_20261125_164910.log`, finished 2026-11-25 21:16. Numbers from
+`scripts/analyze_targeted_correction.py`; figure `docs/figures/targeted_correction_650m1b.png`.
+
+**One cell is short.** `_con3` (the `on_manifold` mirror) has 206/240 rows — its
+generation job timed out at 1h30 and the chain continued. The α=5 **down** direction is
+missing, so every α=5 mirror number below is **up-only, n=20**. α=0 and α=1 are complete.
+Everything else is 240/240 folded.
+
+**The verdict: DISCARD, by §59.3's own rule.** Targeted-vs-random at matched m=3,
+corrected arm, paired on inits, gated:
+
+| contrast | α | ΔpLDDT | ΔpTM | Δefficacy |
+|---|---|---|---|---|
+| `off_manifold` − `random` (PRIMARY) | 5 | −0.77 [−4.48, +2.98] p=0.81 | +0.005 p=0.86 | −0.074 p=0.30 |
+| `off_manifold` − `random` (PRIMARY) | 1 | −0.80 [−4.13, +2.51] p=0.34 | +0.003 p=0.67 | +0.036 p=0.88 |
+| `on_manifold` − `random` (mirror) | 5 | −1.79 p=0.65 (n=20) | −0.013 p=0.50 | +0.100 p=0.47 |
+| `on_manifold` − `random` (mirror) | 1 | −0.56 p=0.32 | −0.001 p=0.65 | +0.051 p=0.57 |
+| `off_manifold` − `on_manifold` | 5 | −0.07 p=0.99 (n=20) | +0.009 p=0.93 | −0.023 p=0.62 |
+
+§59.3 asked for p<0.01 at BOTH hosts; this is p=0.81 at the first. **And by §28's rule the
+stronger reading is available**: the two ends do not differ from each other either, so the
+axis does not merely fail to help — it **orders nothing**. Ungated agrees throughout (the
+primary contrast moves to −0.96, p=0.72); degenerate rates are 2.0–2.5% in all five cells,
+so nothing here is a gating artefact. 8M was never run, and running it would not change a
+verdict that already fails at one host on its own criterion.
+
+**The real content is the dose curve, and it is NOT the shape §59.2 predicted.** §59.2
+wrote down "m<T will cost efficacy — that is expected and is not the result", assuming
+roughly proportional dosing. Measured at α=5 (gated, n=39):
+
+| m | efficacy (attributable Δgravy) | pLDDT |
+|---|---|---|
+| 0 (naive, nothing corrected) | +0.209 | 60.7 |
+| 3 of ≈13, `off_manifold` / `on_manifold` / `random` | +0.160 / +0.200 / +0.234 | 61.0 / 60.5 / 61.8 |
+| T (all corrected) | **+0.524** | 58.9 |
+
+m=3 − m=T on efficacy is **−0.363 [−0.465, −0.270], p=1.6e-08**; m=3 − m=0 is **−0.048,
+p=0.77**. So 23% of the dose buys **0%** of the correction's property effect: a partially
+applied correction is, on the efficacy axis, indistinguishable from no correction at all.
+**The correction's efficacy half is not dose-linear — it is joint over the masked
+positions.** That is the one mechanistic fact this experiment establishes, and it is a
+stronger constraint on every "apply the prior more cheaply" design than the null is: you
+cannot buy a fraction of it. The foldability side moves the other way but weakly (m=3 −
+m=T = +2.10 pLDDT, p=0.21).
+
+`off_manifold`'s chord residual against the m=0 → m=T chord is **+0.03 pLDDT [−4.91,
++4.31]** — on the chord, which is §43's discard independently of the null above. At α=1 the
+chord is **undefined**, not null: the two ends do not separate in efficacy there, so the
+residual's denominator is noise and the script now refuses to print it rather than report
+an unbounded interval that reads as "no effect".
+
+**The power excuse does not apply, and it was checked.** §59 exists to remove the
+correction's toll, and at α=5 that toll is only −1.85 pLDDT (p=0.19) at this cell — little
+to remove. But at **α=1 the toll is real** (corrected − naive at matched random masking:
+**−6.74 pLDDT [−10.44, −2.91], p=0.0011**), and there the aim is *still* null (−0.80,
+p=0.34) while the **dose** recovers +2.87 pLDDT. Headroom existed and the targeted rule did
+not use it. The α=0 drift is near-absent at this cell in every arm (Δgravy +0.006 naive,
++0.090 all, +0.021…+0.149 at m=3) — nothing like §13 finding 1's +1.15 at 8M/5 rounds, so
+the composition toll is a property of that operating point, not of the correction.
+
+**Two incidental readings of this cell, both of which qualify earlier entries.**
+- The correction's pLDDT effect is negative at **both** alphas here (−6.74 at α=1, −1.85 at
+  α=5), moving toward zero as alpha rises but never crossing. §51's alpha-sign reversal is
+  directionally consistent and does not reproduce as a sign change at this cell.
+- **GPS-0 at r10 × 10% is efficacy-only.** Over the Huang-style `naive + random` default at
+  α=5: efficacy **+0.351 [+0.207, +0.510], p=6.8e-05**, pLDDT **+0.04, p=0.88**, pTM −0.017
+  p=0.26. The correction half carries all of it (+0.315, p=4.1e-04); the selection half
+  inside the corrected arm is null on both metrics (+1.88 pLDDT p=0.54; −0.028 pTM
+  p=0.093). So §56's "the density selection costs 3.69 pLDDT and 0.037 pTM at 650M" does
+  **not** reproduce at this cell — it comes out null, not negative. Different cell (r10 ×
+  10% vs r8:T4), so this is cell-specificity, not a contradiction; but §56's cost should be
+  quoted with its cell attached, exactly as §38.4's gain must be.
