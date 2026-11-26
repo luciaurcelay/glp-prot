@@ -5452,3 +5452,65 @@ single-cell readings like this one, and it is at two prior passes per round agai
 baseline's zero. It does not reinstate GPS-0's foldability half — the selection contrast
 inside the corrected arm is still null here (+1.88 pLDDT, p=0.54). What carries GPS-0 to
 the origin's right is the correction, as everywhere else on this branch.
+
+## §60 Reading §56 correctly: the budget is the knob, and the GLP is the variable (2026-11-26)
+
+Two questions asked of §56 and §59.4 that the cells on disk already answer. Both are
+re-reads of existing runs; no GPU time was spent.
+
+**Everything below, and every number in §56 and §59.4, is at α=5 RAW** — the top of each
+run's 0/1/5 grid. `adhoc_property_axis_hre.per_init_prop` hardcodes `alpha == 5.0`. Raw
+alpha is in units of 1/‖v‖ and ‖v‖ differs by host (3.704 at 8M, 27.296 at 650M), so α=5
+is a ~27% larger perturbation at 8M than at 650M in ‖h‖ units (§56 computes this). Nothing
+on this branch is at matched *efficacy*; that is §57 and it has still not run.
+
+### 60.1 Within a matched edit budget, the (R, T) split is null at BOTH hosts
+
+The nine-cell grid exists at 8M and at 650M-100M. Corrected arm, `random` masking, gravy,
+gated, paired on inits, 4000 resamples:
+
+| budget | contrast | 8M efficacy | 8M pLDDT | 650M efficacy | 650M pLDDT |
+|---|---|---|---|---|---|
+| 16 | r8×T2 − r4×T4 | −0.024 p=0.59 | −0.40 p=0.49 | −0.015 p=0.67 | +0.17 p=0.90 |
+| 32 | r4×T8 − r8×T4 | −0.006 p=0.80 | −2.32 p=0.37 | +0.031 p=0.52 | −0.55 p=0.62 |
+| 32 | r16×T2 − r8×T4 | −0.010 p=0.99 | −1.20 p=0.41 | −0.018 p=0.59 | +1.57 p=0.53 |
+| 64 | r8×T8 − r16×T4 | −0.025 p=0.85 | −2.01 p=0.49 | −0.030 p=0.86 | −1.51 p=0.56 |
+
+**Every one is null, on both axes, at both hosts.** So there is no "best parametrisation"
+to find: the nine cells collapse onto one curve per host, ordered by the **total edit
+budget R×T**, and R and T matter only through their product. The trade-off is monotone
+along that curve at both hosts (8M: 73.2 pLDDT at 8 edits → 54.6 at 128; 650M: 72.2 →
+61.0). `docs/figures/budget_tradeoff_hosts.png`, from
+`scripts/plot_budget_tradeoff_hosts.py`, draws it; cells sharing a budget are drawn with
+one marker shape so the collapse is visible.
+
+This retires the idea that a cleverer (R, T) is an available lever — §13.7's "two
+defensible operating points" differ in budget *and* temperature, and it is the budget doing
+the work here. It does **not** say the two host curves can be compared vertically: at α=5
+raw the perturbations differ by ~27%, so the offset between the orange and purple curves is
+not a clean host effect.
+
+### 60.2 §56's one significant penalty does not reproduce with the 1B GLP, in §56's own cell
+
+§56 is the entry that says GPS-0 fails at 650M, and the contrast carrying that verdict is
+the selection half inside the corrected arm: −3.69 pLDDT [−6.67, −0.80]. The identical
+cell exists with the **1B-activation** GLP (`..._r8_t4_n20_650m1b`), same flags, same
+starts:
+
+| 650M cell | GLP | GPS-0 vs default: efficacy | GPS-0 vs default: pLDDT | selection half (corrected arm) |
+|---|---|---|---|---|
+| r8×T4 (§56) | 100M | +0.117 [+0.045, +0.188]\* | −1.69 [−4.62, +1.25] | **−3.69 [−6.67, −0.80]\*** |
+| r8×T4 | **1B** | +0.104 [+0.025, +0.181]\* | +0.155 [−2.88, +3.66] | −2.51 [−5.46, +0.21] |
+| r10×10% (§59.4) | 1B | +0.351 [+0.207, +0.510]\* | +0.04 [−4.99, +5.09] | +1.88 p=0.54 |
+
+At identical geometry, changing only the prior, §56's one starred contrast loses
+significance. **Quote §56's −3.69 with its GLP attached, not just its cell.**
+
+Three things this does not license:
+- **The change is not itself tested.** −3.69 and −2.51 overlap heavily; what is established
+  is that the significant result does not reproduce, not that the 1B GLP repairs it.
+- **The efficacy half is unchanged** by the swap (+0.117 → +0.104), as it is across all
+  three 650M cells. §59.4's +0.351 is a bigger *budget* (~134 edits vs 32), not a better
+  method — which is exactly why matched-efficacy (§57) is the cell that decides anything.
+- **The foldability half still never transfers positively.** At 650M it is negative,
+  null, and null across the three cells. Nothing here reinstates it.
