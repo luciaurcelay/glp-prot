@@ -34,6 +34,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 
 import matplotlib
@@ -74,7 +75,7 @@ CONTRASTS = [
 ]
 #: Text drawn at each arm's alpha=5 endpoint.
 ENDPOINT_LABEL = {BASE: "random+naive\n(baseline)", GPS_BASE: "GPS-base",
-                  GPS_0: "GPS-0"}
+                  GPS_0: "GPS-0", "relatedness|corrected": "relatedness\n(Huang)"}
 #: (label, marker, arm, colour). `off_manifold|naive` is deliberately absent from the
 #: PLANE: it is the site rule with no correction, which the contrast figure shows carries
 #: nothing on either axis, and a fourth path made the panels unreadable. It is still
@@ -83,16 +84,33 @@ ENDPOINT_LABEL = {BASE: "random+naive\n(baseline)", GPS_BASE: "GPS-base",
 #: Colour is per ARM KEY, not per naive/corrected. Sharing one colour between GPS-base and
 #: GPS-0 and distinguishing them by marker shape alone was unreadable at this point size
 #: -- and those two are the comparison the figure exists for.
-ARMS = {BASE: ("random + naive (baseline)", "D", "naive", style.ORANGE_MID),
-        GPS_BASE: ("GPS-base (random + corr)", "D", "corrected", style.PURPLE_LIGHT),
-        GPS_0: ("GPS-0 (off_man + corr)", "o", "corrected", style.PURPLE_DARK)}
+#: `relatedness` is Huang et al.'s own site rule (their Algorithm 1), so it is the
+#: published baseline this whole comparison is against and it gets its own hue rather
+#: than sharing the arm colours. It exists ONLY for the 8M/500M family right now, so it
+#: is absent from the other three panels; the draw loop skips arms with no rows.
+#: (label, marker, arm, colour, linestyle)
+ARMS = {BASE: ("random + naive (baseline)", "D", "naive", style.ORANGE_MID, ":"),
+        GPS_BASE: ("GPS-base (random + corr)", "D", "corrected", style.PURPLE_LIGHT, ":"),
+        GPS_0: ("GPS-0 (off_man + corr)", "o", "corrected", style.PURPLE_DARK, "-"),
+        "relatedness|naive": ("relatedness + naive", "s", "naive", style.BLUE_LIGHT, "--"),
+        "relatedness|corrected": ("relatedness + corr (Huang)", "s", "corrected",
+                                  style.BLUE_DARK, "--")}
 
 
 def load_family(root: str, tag: str):
     """{arm key: per-init frame} for every alpha, for one family."""
     arms = {}
-    for rule in ("random", "off_manifold"):
+    for rule in ("random", "off_manifold", "relatedness"):
+        # `relatedness` was run before the seven-alpha grid and exists only as the
+        # 3-alpha cell (0/1/5), untagged. Fall back to it so Huang et al.'s own rule can
+        # be drawn at all; its path then has TWO interior points (α=1, α=5) against the
+        # others' six, which the subtitle states. Everything else still requires the
+        # tagged cell, so no other arm can silently come from a different run.
         run = f"{root}/steering_diffmean_hydro_hre_{rule}_gravy_r8_t4_n20{tag}"
+        if rule == "relatedness" and not os.path.isdir(run):
+            alt = f"{root}/steering_diffmean_hydro_hre_{rule}_gravy_r8_t4_n20"
+            if os.path.isdir(alt):
+                run = alt
         for arm, corrected in (("naive", False), ("corrected", True)):
             d = load_prop(run, "gravy", corrected)
             if d is not None:
@@ -104,7 +122,10 @@ def contrasts_and_levels(arms, metric: str, n_boot: int, seed: int):
     """Per alpha: paired contrast draws for each pair in CONTRASTS, and cell means."""
     rows, levels = [], []
     for alpha in ALPHAS:
-        cells = {k: per_init_at(d, alpha) for k, d in arms.items()}
+        # Only ask for alphas an arm actually ran: `relatedness` comes from the 3-alpha
+        # cell, and per_init_at on a missing alpha raises rather than returning empty.
+        cells = {k: per_init_at(d, alpha) for k, d in arms.items()
+                 if alpha in set(d["alpha"].astype(float))}
         cells = {k: v for k, v in cells.items() if len(v)}
         if BASE not in cells:
             continue
@@ -206,12 +227,11 @@ def fig_plane(per_family, metric: str, ylab: str, n: int) -> plt.Figure:
         if len(b):
             ax.axvline(float(b["eff"].iloc[0]), color=style.GRID, lw=1.0, zorder=1)
             ax.axhline(float(b["fold"].iloc[0]), color=style.GRID, lw=1.0, zorder=1)
-        for key, (arm_lab, marker, arm, col) in ARMS.items():
+        for key, (arm_lab, marker, arm, col, ls) in ARMS.items():
             s = lv[lv["arm"] == key].sort_values("alpha")
             if not len(s):
                 continue
-            ax.plot(s["eff"], s["fold"], color=col, lw=1.2, alpha=0.55, zorder=3,
-                    ls="-" if marker == "o" else ":")
+            ax.plot(s["eff"], s["fold"], color=col, lw=1.2, alpha=0.55, zorder=3, ls=ls)
             ax.scatter(s["eff"], s["fold"], s=18 + 26 * np.arange(len(s)),
                        marker=marker, color=col, edgecolors=style.SURFACE,
                        linewidths=0.9, zorder=4, label=arm_lab)
@@ -231,14 +251,15 @@ def fig_plane(per_family, metric: str, ylab: str, n: int) -> plt.Figure:
                        color=style.SECONDARY)
 
     handles = [plt.Line2D([], [], ls="", marker=m, color=c, markersize=7,
-                          label=lab) for lab, m, _a, c in ARMS.values()]
+                          label=lab) for lab, m, _a, c, _ls in ARMS.values()]
     fig.legend(handles=handles, loc="lower center", ncol=3, frameon=False,
                fontsize=8, bbox_to_anchor=(0.5, 0.0))
     fig.suptitle(
         f"The (efficacy, foldability) plane per family, swept over α (R8×T4, gravy, "
         f"n={n} inits per cell)\n"
-        "each path runs α=0.25 → 5 with marker size growing in α · dotted/diamond = "
-        "random sites, solid/circle = off_manifold sites · crosshair is the "
+        "each path runs α=0.25 → 5 with marker size growing in α · diamond = random "
+        "sites, circle = off_manifold, square = relatedness (8M/500M only, α=1 and 5) · "
+        "crosshair is the "
         "Huang-style default at α=5\neach arm has its own colour · "
         "points are cell means, no CIs drawn — "
         "read differences off the curve figure",
