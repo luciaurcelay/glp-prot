@@ -55,18 +55,38 @@ from adhoc_property_axis_hre import load_prop  # noqa: E402
 from plot_cell_tradeoff_by_alpha import per_init_at  # noqa: E402
 
 NAIVE, CORRECTED = "naive", "corrected"
-#: Preregistered in plot_hre_matched_efficacy.TARGETS, reused verbatim.
-TARGETS = [0.25, 0.50, 0.75, 1.00]
+#: 0.25 and 0.50 are preregistered in plot_hre_matched_efficacy.TARGETS and reused
+#: verbatim. 0.10 and 0.20 are ADDED, and the reason is in the data rather than in the
+#: answer: on the 1B grid the baseline's reach tops out near +0.21 dGRAVY, so the two
+#: preregistered levels both sit above it and yield "never reaches it" for both arms,
+#: which states that the grid is short, not that one arm is better. The added levels are
+#: marked in the figure so nobody can read them as preregistered.
+TARGETS = [0.10, 0.20, 0.25, 0.50]
+PREREGISTERED = {0.25, 0.50, 0.75, 1.00}
 
-#: (label, run root, name tag, extra name tag for the proportional cells).
+#: Cells, per family, as (leaf, rounds, absolute sites or None, fraction or None, tag).
+#: Written out rather than derived: the 1B families mix the count cell with the
+#: proportional ones and carry two different tags for the same host.
+def _count(k, t, tag):
+    return (f"r{k}_t{t}", k, t, None, tag)
+
+
+def _frac(k, f, tag):
+    return (f"r{k}_f{f * 100:g}", k, None, f, tag)
+
+
+#: Both hosts on the 1B-activation prior, so the two panels differ in HOST only. The
+#: older 500M/100M priors are left out on purpose: with them in, a difference between
+#: panels would be a prior difference as well as a host one.
 FAMILIES = [
-    ("ESM-2-8M · prior 500M", "runs/uniref50_500m_4096_d24_steering", "", "_dose"),
-    ("ESM-2-650M · prior 100M", "runs/esm650m_100m_4096_d24_steer", "_650m", None),
+    ("ESM-2-8M · prior 1B", "runs/esm8m_1b_stream_d24_steer",
+     [_count(8, 4, "_8m1b_a7"), _frac(10, 0.025, "_8m1b_dose"),
+      _frac(10, 0.05, "_8m1b_dose"), _frac(10, 0.10, "_8m1b_dose")]),
+    ("ESM-2-650M · prior 1B", "runs/esm650m_1b_stream_d24_steer",
+     [_count(8, 4, "_650m1b"), _count(8, 4, "_650m1b_a7"),
+      _frac(10, 0.025, "_650m1b"), _frac(10, 0.05, "_650m1b"),
+      _frac(10, 0.10, "_650m1b")]),
 ]
-#: (rounds, sites) with an absolute site count, and (rounds, fraction) with a proportional
-#: one. Both forms land in the same coverage formula.
-COUNT_CELLS = [(4, 2), (4, 4), (4, 8), (8, 2), (8, 4), (8, 8), (16, 2), (16, 4), (16, 8)]
-FRAC_CELLS = [(10, 0.025), (10, 0.05), (10, 0.10)]
 
 ARM_STYLE = {NAIVE: ("baseline (no correction)", ":", "D"),
              CORRECTED: ("+ GLP correction", "-", "o")}
@@ -83,12 +103,9 @@ def _frame(ax):
         ax.spines[sp].set_color(style.GRID)
 
 
-def load_family(root: str, tag: str, frac_tag):
-    """[(coverage, {arm: per-init frame of eff})] over every (cell, alpha) that ran."""
+def load_family(root: str, specs):
+    """[(coverage, leaf, alpha, {arm: per-init eff})] over every (cell, alpha) that ran."""
     pts = []
-    specs = [(f"r{k}_t{t}", k, t, None, tag) for k, t in COUNT_CELLS]
-    if frac_tag is not None:
-        specs += [(f"r{k}_f{f * 100:g}", k, None, f, frac_tag) for k, f in FRAC_CELLS]
     for leaf, rounds, sites, frac, use_tag in specs:
         run = f"{root}/steering_diffmean_hydro_hre_random_gravy_{leaf}_n20{use_tag}"
         if not os.path.isdir(run):
@@ -155,68 +172,79 @@ def analyse(pts, n_boot: int, seed: int):
 
 
 def fig(panels, n_boot: int):
-    fig_, axes = plt.subplots(1, len(panels), figsize=(5.9 * len(panels), 5.2),
+    """Horizontal bars: one pair per target, length = how much must be rewritten."""
+    fig_, axes = plt.subplots(1, len(panels), figsize=(6.4 * len(panels), 4.6),
                               sharey=True)
     axes = np.atleast_1d(axes)
     fig_.patch.set_facecolor(style.SURFACE)
     colours = {NAIVE: style.ORANGE_MID, CORRECTED: style.PURPLE_DARK}
+    H = 0.34
 
     for ax, (label, point, draws, ratio, n) in zip(axes, panels):
         _frame(ax)
-        for arm, (alab, ls, mk) in ARM_STYLE.items():
-            y = np.array(point[arm], dtype=float)
-            lo = np.nanpercentile(draws[arm], 2.5, axis=0)
-            hi = np.nanpercentile(draws[arm], 97.5, axis=0)
-            ok = np.isfinite(y)
-            ax.errorbar(np.array(TARGETS)[ok], 100 * y[ok],
-                        yerr=[100 * (y[ok] - lo[ok]), 100 * (hi[ok] - y[ok])],
-                        fmt=mk, ls=ls, ms=6.5, lw=1.7, color=colours[arm],
-                        mec=colours[arm],
-                        mfc=colours[arm] if arm == CORRECTED else style.SURFACE,
-                        ecolor=colours[arm], elinewidth=1.1, capsize=2.5,
-                        label=alab, zorder=3)
-            # A target the arm cannot reach anywhere on its grid. Staggered by arm, and
-            # kept out of the legend's corner, so two arms failing the same target do
-            # not print on top of each other.
-            ylab = 98 if arm == NAIVE else 90
-            for t, v in zip(TARGETS, y):
-                if not np.isfinite(v):
-                    ax.annotate("out of reach", (t, ylab), ha="center", va="top",
-                                fontsize=6.8, color=colours[arm])
+        ax.grid(axis="y", lw=0)
         for i, t in enumerate(TARGETS):
+            for arm, dy in ((NAIVE, +H / 2 + 0.02), (CORRECTED, -H / 2 - 0.02)):
+                y = i + dy
+                v = point[arm][i]
+                if np.isfinite(v):
+                    lo = np.nanpercentile(draws[arm][:, i], 2.5)
+                    hi = np.nanpercentile(draws[arm][:, i], 97.5)
+                    ax.barh(y, 100 * v, height=H, color=colours[arm],
+                            alpha=0.9 if arm == CORRECTED else 0.45, zorder=2)
+                    ax.errorbar([100 * v], [y],
+                                xerr=[[100 * (v - lo)], [100 * (hi - v)]], fmt="none",
+                                ecolor=style.INK, elinewidth=1.0, capsize=2.5, zorder=4)
+                    ax.annotate(f"{100 * v:.0f}%", (100 * v, y), xytext=(5, 0),
+                                textcoords="offset points", va="center", fontsize=7.6,
+                                color=style.INK, fontweight="bold")
+                else:
+                    # Unreachable anywhere on the grid: a hatched bar to the edge, which
+                    # must not read as "100% coverage works".
+                    ax.barh(y, 100, height=H, color="none", edgecolor=colours[arm],
+                            hatch="///", lw=0.9, alpha=0.8, zorder=2)
+                    ax.annotate("never reaches it", (2, y), va="center", fontsize=7.2,
+                                color=colours[arm], fontstyle="italic")
             a, b = point[CORRECTED][i], point[NAIVE][i]
-            if not (np.isfinite(a) and np.isfinite(b)):
-                continue
-            rl, rh = np.nanpercentile(ratio[:, i], [2.5, 97.5])
-            ax.annotate("", xy=(t, 100 * a), xytext=(t, 100 * b),
-                        arrowprops=dict(arrowstyle="-", color=style.INK, lw=0.9,
-                                        alpha=0.5))
-            ax.annotate(f"{b / a:.1f}x\n[{rl:.1f}, {rh:.1f}]",
-                        (t, 50 * (a + b)), textcoords="offset points", xytext=(7, -4),
-                        fontsize=7, color=style.INK, fontweight="bold")
-        ax.set_ylim(0, 102)
-        ax.set_xticks(TARGETS)
-        ax.set_xlabel("property target (dGRAVY)", fontsize=9, color=style.SECONDARY)
-        ax.set_ylabel("% of the protein rewritten to reach it", fontsize=9,
+            if np.isfinite(a) and np.isfinite(b):
+                ax.annotate(f"{b / a:.1f}x less", (0.5 * 100 * (a + b), i),
+                            ha="center", va="center", fontsize=7.4, color=style.INK,
+                            fontweight="bold")
+
+        ax.set_yticks(range(len(TARGETS)))
+        ax.set_yticklabels([f"+{t:.2f}" + ("" if t in PREREGISTERED else " *")
+                            for t in TARGETS], fontsize=9)
+        ax.set_ylim(-0.6, len(TARGETS) - 0.4)
+        ax.invert_yaxis()
+        ax.set_xlim(0, 112)
+        ax.set_xticks([0, 25, 50, 75, 100])
+        ax.set_xlabel("% of the protein rewritten  (shorter is better)", fontsize=9,
                       color=style.SECONDARY)
-        ax.set_title(f"{label}\nn={n} shared init proteins - lower is better",
-                     fontsize=8.8, color=style.SECONDARY, loc="left")
-        ax.legend(fontsize=7.8, frameon=False, loc="lower right",
-                  labelcolor=style.SECONDARY)
+        ax.set_ylabel("property target (dGRAVY)", fontsize=9, color=style.SECONDARY)
+        ax.set_title(f"{label}  -  n={n} starting proteins", fontsize=9.4,
+                     color=style.SECONDARY, loc="left")
+
+    handles = [plt.Rectangle((0, 0), 1, 1, color=colours[CORRECTED], alpha=0.9),
+               plt.Rectangle((0, 0), 1, 1, color=colours[NAIVE], alpha=0.45)]
+    axes[0].legend(handles, ["+ GLP correction", "baseline (no correction)"],
+                   fontsize=8, frameon=False, loc="lower right",
+                   labelcolor=style.SECONDARY)
 
     fig_.suptitle("To reach the same property change, the corrected arm rewrites less of"
-                  " the protein.", fontsize=10.5, color=style.INK, x=0.012, ha="left",
-                  y=0.992)
-    fig_.text(0.012, 0.012, "Each arm is its BEST setting: the smallest coverage among all"
-              " (budget, steering strength) cells that reach the target. Coverage is the"
-              f" expected distinct fraction 1-(1-T/L)^R, not the edit count.\n{n_boot}"
-              " bootstrap draws over init proteins, resampled coherently so the ratio is"
-              " paired; the frontier is a minimum over a discrete grid, so its interval is"
-              " granular rather than smooth.\nDegenerate rows gated; no fold metric enters"
-              " this figure. 'Out of reach' means no cell at any steering strength reached"
-              " that target, not that the arm failed a test.",
+                  " the protein.", fontsize=11, color=style.INK, x=0.012, ha="left",
+                  y=0.985)
+    fig_.text(0.012, 0.012, "Each arm uses its best setting: the smallest coverage among"
+              " every (edit budget, steering strength) cell it ran that reaches the"
+              " target. Coverage is the expected distinct fraction 1-(1-T/L)^R, not the"
+              f" edit count.\n{n_boot} bootstrap draws over the starting proteins,"
+              " resampled coherently so the ratio is paired; the frontier is a minimum"
+              " over a discrete grid, so intervals are granular. Degenerate rows gated;"
+              " no fold metric enters this figure.\n* added targets: the two"
+              " preregistered levels (+0.25, +0.50) sit at or above where the baseline's"
+              " reach ends on this grid, so the lower two are what the comparison can be"
+              " made at.",
               fontsize=6.8, color=style.MUTED, ha="left", va="bottom")
-    fig_.tight_layout(rect=(0, 0.07, 1, 0.95))
+    fig_.tight_layout(rect=(0, 0.09, 1, 0.94))
     return fig_
 
 
@@ -228,8 +256,8 @@ def main() -> None:
     args = ap.parse_args()
 
     panels = []
-    for label, root, tag, frac_tag in FAMILIES:
-        pts = load_family(root, tag, frac_tag)
+    for label, root, specs in FAMILIES:
+        pts = load_family(root, specs)
         if not pts:
             print(f"skip {label}: no cells on disk")
             continue
