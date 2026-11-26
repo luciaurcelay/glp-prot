@@ -75,10 +75,17 @@ CONTRASTS = [
 #: Text drawn at each arm's alpha=5 endpoint.
 ENDPOINT_LABEL = {BASE: "random+naive\n(baseline)", GPS_BASE: "GPS-base",
                   GPS_0: "GPS-0"}
-ARMS = {BASE: ("random + naive", "D", "naive"),
-        GPS_BASE: ("GPS-base (random + corr)", "D", "corrected"),
-        "off_manifold|naive": ("off_manifold + naive", "o", "naive"),
-        GPS_0: ("GPS-0 (off_man + corr)", "o", "corrected")}
+#: (label, marker, arm, colour). `off_manifold|naive` is deliberately absent from the
+#: PLANE: it is the site rule with no correction, which the contrast figure shows carries
+#: nothing on either axis, and a fourth path made the panels unreadable. It is still
+#: loaded and still used by `the site selection` contrast.
+#:
+#: Colour is per ARM KEY, not per naive/corrected. Sharing one colour between GPS-base and
+#: GPS-0 and distinguishing them by marker shape alone was unreadable at this point size
+#: -- and those two are the comparison the figure exists for.
+ARMS = {BASE: ("random + naive (baseline)", "D", "naive", style.ORANGE_MID),
+        GPS_BASE: ("GPS-base (random + corr)", "D", "corrected", style.PURPLE_LIGHT),
+        GPS_0: ("GPS-0 (off_man + corr)", "o", "corrected", style.PURPLE_DARK)}
 
 
 def load_family(root: str, tag: str):
@@ -199,19 +206,18 @@ def fig_plane(per_family, metric: str, ylab: str, n: int) -> plt.Figure:
         if len(b):
             ax.axvline(float(b["eff"].iloc[0]), color=style.GRID, lw=1.0, zorder=1)
             ax.axhline(float(b["fold"].iloc[0]), color=style.GRID, lw=1.0, zorder=1)
-        for key, (arm_lab, marker, arm) in ARMS.items():
+        for key, (arm_lab, marker, arm, col) in ARMS.items():
             s = lv[lv["arm"] == key].sort_values("alpha")
             if not len(s):
                 continue
-            col = arm_cols[arm]
             ax.plot(s["eff"], s["fold"], color=col, lw=1.2, alpha=0.55, zorder=3,
                     ls="-" if marker == "o" else ":")
             ax.scatter(s["eff"], s["fold"], s=18 + 26 * np.arange(len(s)),
                        marker=marker, color=col, edgecolors=style.SURFACE,
                        linewidths=0.9, zorder=4, label=arm_lab)
-            # Every named arm gets its text, the baseline included: colour encodes the
-            # arm and shape the rule, so GPS-base and GPS-0 share a colour and an
-            # unlabelled baseline is easy to mistake for one of them.
+            # Every named arm gets its text, the baseline included: three similar paths
+            # in one panel are easy to mix up, and the baseline in particular is the one
+            # everything else is read against.
             top = s[s["alpha"] == ALPHAS[-1]]
             if len(top) and key in ENDPOINT_LABEL:
                 ax.annotate(ENDPOINT_LABEL[key],
@@ -224,17 +230,16 @@ def fig_plane(per_family, metric: str, ylab: str, n: int) -> plt.Figure:
     axes[0].set_ylabel(f"foldability ({ylab}, clean rows)", fontsize=8,
                        color=style.SECONDARY)
 
-    handles = [plt.Line2D([], [], ls="", marker=m, color=arm_cols[a], markersize=7,
-                          label=lab) for lab, m, a in ARMS.values()]
-    fig.legend(handles=handles, loc="lower center", ncol=4, frameon=False,
+    handles = [plt.Line2D([], [], ls="", marker=m, color=c, markersize=7,
+                          label=lab) for lab, m, _a, c in ARMS.values()]
+    fig.legend(handles=handles, loc="lower center", ncol=3, frameon=False,
                fontsize=8, bbox_to_anchor=(0.5, 0.0))
     fig.suptitle(
         f"The (efficacy, foldability) plane per family, swept over α (R8×T4, gravy, "
         f"n={n} inits per cell)\n"
         "each path runs α=0.25 → 5 with marker size growing in α · dotted/diamond = "
         "random sites, solid/circle = off_manifold sites · crosshair is the "
-        "Huang-style default at α=5\ncolour is the arm (orange naive, pink corrected) and "
-        "shape the selection rule, so GPS-base and GPS-0 share a colour · "
+        "Huang-style default at α=5\neach arm has its own colour · "
         "points are cell means, no CIs drawn — "
         "read differences off the curve figure",
         fontsize=8.5, color=style.INK, y=0.995, va="top")
