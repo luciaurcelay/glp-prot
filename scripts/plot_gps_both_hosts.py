@@ -76,6 +76,46 @@ def per_init_delta(root: str, cell: str, tag: str, prop: str, alpha: float):
             for k in ("eff", "plddt")}
 
 
+#: The two cells that exist TWICE under configurations that agree on every generation
+#: field (verified against summary.json). The 8M pair is excluded: its two runs differ on
+#: t_start, so they are not the same experiment. Each pair gives one |run A - run B| for
+#: the GPS-vs-base contrast, and E[d^2] = 2*Var(run) turns those into a between-run SD.
+#: Cell names here are COMPLETE leaves, so the tag argument is empty for both members --
+#: passing the host tag as well would build `..._650m_650m` and silently find nothing.
+SEED_PAIRS = [
+    ("runs/esm650m_100m_4096_d24_steer", "r8_t4_n20_650m", "r8_t4_n20_650m_a7", "", ""),
+    ("runs/esm650m_1b_stream_d24_steer", "r8_t4_n20_650m1b", "r8_t4_n20_650m1b_a7",
+     "", ""),
+]
+
+
+def measure_seed_sd(prop: str, alpha: float):
+    """Between-run SD of the GPS-minus-base contrast, per metric, from the pairs above.
+
+    This is the term every paired bootstrap on this branch omits: the bootstrap resamples
+    init proteins WITHIN one run and so conditions on the generation seed (§61). Two
+    pairs is a very thin estimate -- quote it as an order of magnitude, not a number --
+    and both pairs happen to have the plain run above the a7 run, which with n=2 is
+    chance half the time but would mean something systematic if it held up.
+    """
+    out = {}
+    for metric in ("eff", "plddt"):
+        ds = []
+        for root, cell_a, cell_b, tag_a, tag_b in SEED_PAIRS:
+            vals = []
+            for cell, tag in ((cell_a, tag_a), (cell_b, tag_b)):
+                d = per_init_delta(root, cell, tag, prop, alpha)
+                if d is None:
+                    vals = []
+                    break
+                vals.append(float(np.nanmean(list(d[metric].values()))))
+            if len(vals) == 2:
+                ds.append(abs(vals[0] - vals[1]))
+        out[metric] = float(np.sqrt(np.mean(np.square(ds)) / 2)) if ds else 0.0
+        out[metric + "_n"] = len(ds)
+    return out
+
+
 def boot(vals: np.ndarray, n_boot: int, seed: int):
     vals = vals[np.isfinite(vals)]
     rng = np.random.default_rng(seed)
@@ -114,6 +154,10 @@ def main() -> None:
                           for i in shared} for m in ("eff", "plddt")}
             rows.append((f"pooled ({len(cells)} cells)", host, pooled, True))
 
+    seed_sd = measure_seed_sd(args.property, args.alpha)
+    print(f"between-run SD (from {seed_sd['plddt_n']} replicate pairs): "
+          f"property {seed_sd['eff']:.3f}, pLDDT {seed_sd['plddt']:.2f}\n")
+
     style.apply_style()
     fig, axes = plt.subplots(1, 3, figsize=(16.6, 5.4), sharey=True,
                              gridspec_kw={"width_ratios": [1.0, 1.0, 1.25]})
@@ -133,7 +177,14 @@ def main() -> None:
         for y, (label, host, d, pooled) in zip(ys, rows):
             m, lo, hi, n = boot(np.array(list(d[metric].values())), args.boot,
                                 args.seed)
-            sig = not (lo <= 0 <= hi)
+            # Outer bar: the within-run SE and the between-run SD added in quadrature.
+            # Pooled rows average independent RUNS, so their seed term shrinks by sqrt(k).
+            k = sum(1 for r in rows if r[1] == host and not r[3]) if pooled else 1
+            se_in = (hi - lo) / (2 * 1.96)
+            se_tot = float(np.hypot(se_in, seed_sd[metric] / np.sqrt(k)))
+            ax.errorbar(m, y, xerr=1.96 * se_tot, color=HOST_COLOR[host],
+                        marker="none", capsize=0, lw=4.5, alpha=0.22, zorder=2)
+            sig = not (m - 1.96 * se_tot <= 0 <= m + 1.96 * se_tot)
             ax.errorbar(m, y, xerr=[[m - lo], [hi - m]], color=HOST_COLOR[host],
                         marker="D" if pooled else "o",
                         markersize=10 if pooled else 8, capsize=3,
@@ -144,41 +195,33 @@ def main() -> None:
         ax.set_xlabel(xlabel)
         ax.set_title(title, loc="left", fontsize=11)
 
-    # --- panel (c): both axes in ONE unit, so "moves / does not move" is comparable ----
-    # Panels (a) and (b) are in gravy units and pLDDT units, which cannot be read against
-    # each other: the foldability interval looks huge only because pLDDT has a large
-    # between-protein spread. Dividing each paired effect by the SD of that same paired
-    # difference (Cohen's dz) puts both on one axis. The 0.2 band is Cohen's convention
-    # for "small", drawn as an anchor -- it is a convention, not a measured threshold.
+    # --- panel (c): effect measured in units of "rerun the experiment" ------------
+    # Panels (a)/(b) are in gravy units and pLDDT units and cannot be compared by eye.
+    # Dividing each effect by the BETWEEN-RUN SD of that same contrast puts both on one
+    # axis and answers the only question that matters once §61 is known: is the effect
+    # bigger than the wobble you get from just running it again? |ratio| < 1 means the
+    # effect is smaller than a rerun's noise, i.e. not measurable at this sample size.
     axc = axes[2]
-    axc.axvspan(-0.2, 0.2, color=style.GRID, alpha=0.7, zorder=0)
+    axc.axvspan(-1, 1, color=style.GRID, alpha=0.7, zorder=0)
     axc.axvline(0, color=style.BASELINE, lw=1.2, zorder=1)
     for y, (label, host, d, pooled) in zip(ys, rows):
+        k = sum(1 for r in rows if r[1] == host and not r[3]) if pooled else 1
         for metric, off, mk, face in (("eff", +0.17, "o", True),
                                       ("plddt", -0.17, "s", False)):
-            v = np.array(list(d[metric].values()), dtype=float)
-            v = v[np.isfinite(v)]
-            sd = v.std(ddof=1)
+            sd = seed_sd[metric] / np.sqrt(k)
             if not sd:
                 continue
-            rng = np.random.default_rng(args.seed)
-            dr = np.array([(lambda s: s.mean() / s.std(ddof=1))(
-                v[rng.integers(0, len(v), len(v))]) for _ in range(args.boot)])
-            dr = dr[np.isfinite(dr)]
-            lo, hi = np.percentile(dr, (2.5, 97.5))
-            m = v.mean() / sd
-            axc.errorbar(m, y + off, xerr=[[m - lo], [hi - m]],
-                         color=HOST_COLOR[host], marker=mk,
-                         markersize=9 if pooled else 7, capsize=2,
-                         lw=1.8 if pooled else 1.2,
-                         markerfacecolor=HOST_COLOR[host] if face else "white",
-                         zorder=3)
+            v = np.array(list(d[metric].values()), dtype=float)
+            m = float(np.nanmean(v)) / sd
+            axc.plot(m, y + off, marker=mk, markersize=9 if pooled else 7,
+                     color=HOST_COLOR[host],
+                     markerfacecolor=HOST_COLOR[host] if face else "white", zorder=3)
     axc.plot([], [], marker="o", color=style.MUTED, ls="none", label="property")
     axc.plot([], [], marker="s", color=style.MUTED, ls="none",
              markerfacecolor="white", label="foldability")
     axc.legend(frameon=False, fontsize=8, loc="lower right")
-    axc.set_xlabel("standardised paired effect (Cohen's $d_z$) — same unit for both")
-    axc.set_title("(c) the two axes on one scale", loc="left", fontsize=11)
+    axc.set_xlabel("effect ÷ between-run SD   (grey band: smaller than a rerun)")
+    axc.set_title("(c) is it bigger than re-running?", loc="left", fontsize=11)
 
     axes[0].set_yticks(ys)
     axes[0].set_yticklabels([r[0] for r in rows], fontsize=9)
@@ -193,8 +236,9 @@ def main() -> None:
     fig.suptitle(
         "GPS (steer + correct every masked position) minus the base method "
         "(naive + random), α=5 raw, gravy, gated, paired on inits.\n"
-        "Filled marker = 95% CI excludes zero. Each cell is a SINGLE generation seed "
-        "(§61): the right panel shows no change DETECTED, not a change ruled out.",
+        "Thin bar: bootstrap over init proteins. Pale wide bar: that PLUS the measured "
+        "between-run SD (§61), which is what the thin bar omits. Filled = wide bar "
+        "excludes zero.",
         fontsize=9, y=0.995)
     fig.tight_layout(rect=(0.05, 0, 1, 0.93))
     style.save_fig(fig, args.out)
