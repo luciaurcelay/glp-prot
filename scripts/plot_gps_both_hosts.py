@@ -115,7 +115,8 @@ def main() -> None:
             rows.append((f"pooled ({len(cells)} cells)", host, pooled, True))
 
     style.apply_style()
-    fig, axes = plt.subplots(1, 2, figsize=(13.0, 5.4), sharey=True)
+    fig, axes = plt.subplots(1, 3, figsize=(16.6, 5.4), sharey=True,
+                             gridspec_kw={"width_ratios": [1.0, 1.0, 1.25]})
     ys = -np.arange(len(rows), dtype=float)
     # one blank line between the two host blocks
     block_break = next((i for i, r in enumerate(rows) if r[1] == "ESM-2-650M"), None)
@@ -143,6 +144,42 @@ def main() -> None:
         ax.set_xlabel(xlabel)
         ax.set_title(title, loc="left", fontsize=11)
 
+    # --- panel (c): both axes in ONE unit, so "moves / does not move" is comparable ----
+    # Panels (a) and (b) are in gravy units and pLDDT units, which cannot be read against
+    # each other: the foldability interval looks huge only because pLDDT has a large
+    # between-protein spread. Dividing each paired effect by the SD of that same paired
+    # difference (Cohen's dz) puts both on one axis. The 0.2 band is Cohen's convention
+    # for "small", drawn as an anchor -- it is a convention, not a measured threshold.
+    axc = axes[2]
+    axc.axvspan(-0.2, 0.2, color=style.GRID, alpha=0.7, zorder=0)
+    axc.axvline(0, color=style.BASELINE, lw=1.2, zorder=1)
+    for y, (label, host, d, pooled) in zip(ys, rows):
+        for metric, off, mk, face in (("eff", +0.17, "o", True),
+                                      ("plddt", -0.17, "s", False)):
+            v = np.array(list(d[metric].values()), dtype=float)
+            v = v[np.isfinite(v)]
+            sd = v.std(ddof=1)
+            if not sd:
+                continue
+            rng = np.random.default_rng(args.seed)
+            dr = np.array([(lambda s: s.mean() / s.std(ddof=1))(
+                v[rng.integers(0, len(v), len(v))]) for _ in range(args.boot)])
+            dr = dr[np.isfinite(dr)]
+            lo, hi = np.percentile(dr, (2.5, 97.5))
+            m = v.mean() / sd
+            axc.errorbar(m, y + off, xerr=[[m - lo], [hi - m]],
+                         color=HOST_COLOR[host], marker=mk,
+                         markersize=9 if pooled else 7, capsize=2,
+                         lw=1.8 if pooled else 1.2,
+                         markerfacecolor=HOST_COLOR[host] if face else "white",
+                         zorder=3)
+    axc.plot([], [], marker="o", color=style.MUTED, ls="none", label="property")
+    axc.plot([], [], marker="s", color=style.MUTED, ls="none",
+             markerfacecolor="white", label="foldability")
+    axc.legend(frameon=False, fontsize=8, loc="lower right")
+    axc.set_xlabel("standardised paired effect (Cohen's $d_z$) — same unit for both")
+    axc.set_title("(c) the two axes on one scale", loc="left", fontsize=11)
+
     axes[0].set_yticks(ys)
     axes[0].set_yticklabels([r[0] for r in rows], fontsize=9)
     for y, (label, host, _d, pooled) in zip(ys, rows):
@@ -159,18 +196,25 @@ def main() -> None:
         "Filled marker = 95% CI excludes zero. Each cell is a SINGLE generation seed "
         "(§61): the right panel shows no change DETECTED, not a change ruled out.",
         fontsize=9, y=0.995)
-    fig.tight_layout(rect=(0.06, 0, 1, 0.93))
+    fig.tight_layout(rect=(0.05, 0, 1, 0.93))
     style.save_fig(fig, args.out)
     print(f"wrote {args.out}\n")
 
-    print(f"{'host':<12s} {'cell':<22s} {'Δproperty':>26s} {'ΔpLDDT':>26s}")
+    def dz(vals):
+        v = np.asarray(vals, float); v = v[np.isfinite(v)]
+        return v.mean() / v.std(ddof=1)
+
+    print(f"{'host':<12s} {'cell':<22s} {'Δproperty':>26s} {'ΔpLDDT':>26s} "
+          f"{'dz prop':>8s} {'dz fold':>8s}")
     for y, (label, host, d, pooled) in zip(ys, rows):
         e = boot(np.array(list(d["eff"].values())), args.boot, args.seed)
         p = boot(np.array(list(d["plddt"].values())), args.boot, args.seed)
         st = lambda v: "*" if not (v[1] <= 0 <= v[2]) else " "
         print(f"{host:<12s} {label:<22s} "
               f"{e[0]:>+8.3f} [{e[1]:+6.3f},{e[2]:+6.3f}]{st(e)} "
-              f"{p[0]:>+8.2f} [{p[1]:+6.2f},{p[2]:+6.2f}]{st(p)}")
+              f"{p[0]:>+8.2f} [{p[1]:+6.2f},{p[2]:+6.2f}]{st(p)} "
+              f"{dz(list(d['eff'].values())):>+8.2f} "
+              f"{dz(list(d['plddt'].values())):>+8.2f}")
 
 
 if __name__ == "__main__":
