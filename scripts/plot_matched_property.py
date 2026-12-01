@@ -42,6 +42,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
+from scipy import stats  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _bootstrap  # noqa: F401,E402
@@ -55,6 +56,17 @@ from plot_c1_property import ALPHA, CELLS, HOSTS_ALL, SEED_SD, _frame  # noqa: E
 
 #: 61.1, foldability axis. The property axis's own SD is SEED_SD.
 SEED_SD_PLDDT = 2.31
+
+#: EVERY interval on this figure is a 99% CI, and every verdict on it is the 1% rule.
+#: 29 preregistered p<0.01 for the selection axis, and this figure's own selection
+#: contrast (GPS-0 minus the correction) was first read off 95% intervals and reported as
+#: a budget-monotone effect that does NOT survive 1% -- all three of its intervals cross
+#: zero at 99%, and Holm over the ten pLDDT cells passes none of them. Drawing 95% here
+#: while judging at 1% elsewhere is how that happened, so the figure moved to the rule.
+CI_Q = (0.5, 99.5)
+CI_LABEL = "99%"
+#: The level the verdicts use, stated wherever a verdict is printed.
+ALPHA_LEVEL = 0.01
 
 #: Which run-dir leaf each arm lives in. BASE and GPS_BASE share the `random` cell and
 #: differ only by the `corrected` column inside it; GPS_0 is a DIFFERENT cell, because the
@@ -184,8 +196,22 @@ def matched_delta(means, draws, meta, n_boot: int, target: str = GPS_BASE):
             ds.append(draws[(lo, target)][b, 1] - q[0])
     if len(ds) < 0.5 * n_boot:
         print(f"  WARNING: only {len(ds)}/{n_boot} draws bracket the target")
-    lo_ci, hi_ci = (np.percentile(ds, [2.5, 97.5]) if ds else (np.nan, np.nan))
+    lo_ci, hi_ci = (np.percentile(ds, list(CI_Q)) if ds else (np.nan, np.nan))
     return delta, (float(lo_ci), float(hi_ci)), ratio, len(ds)
+
+
+def sel_contrast(a, b, col: str):
+    """Paired (mean, p) for b-a over shared inits, by Wilcoxon signed-rank.
+
+    Wilcoxon and not a t-test: n~39 per cell and the pLDDT differences are not symmetric
+    (a degenerate generation lands far below, a good one cannot land as far above).
+    """
+    sh = sorted(set(a.index) & set(b.index))
+    d = b.loc[sh, col].to_numpy(float) - a.loc[sh, col].to_numpy(float)
+    d = d[np.isfinite(d)]
+    if len(d) < 3 or not np.any(d != 0):
+        return None
+    return {"mean": float(np.mean(d)), "p": float(stats.wilcoxon(d).pvalue), "n": int(len(d))}
 
 
 def cell_point(root: str, frag: str, tag: str, n_boot: int, seed: int):
@@ -209,7 +235,12 @@ def cell_point(root: str, frag: str, tag: str, n_boot: int, seed: int):
     out = {}
     for k, m in means.items():
         out[k] = {"prop": m[0], "fold": m[1],
-                  "prop_ci": ci(draws[k][:, 0]), "fold_ci": ci(draws[k][:, 1])}
+                  "prop_ci": ci(draws[k][:, 0], CI_Q), "fold_ci": ci(draws[k][:, 1], CI_Q)}
+    # The contrast the figure invites a reader to make BY EYE -- GPS-0's marker against
+    # the correction's at the same budget -- tested rather than eyeballed, paired on the
+    # init proteins and on the raw values, not on the bootstrap draws.
+    if GPS_BASE in cells and GPS_0 in cells:
+        out["_sel"] = sel_contrast(cells[GPS_BASE], cells[GPS_0], "plddt")
     return out, len(shared)
 
 
@@ -271,13 +302,16 @@ def load_plane(n_boot: int, seed: int):
                               f" pLDDT={pt[a]['fold']:.1f}"
                               for a in (BASE, GPS_BASE, GPS_0) if a in pt)
             print(f"{hlabel} {clabel} (~{edits} ed, n={n}): {bits}")
-            if GPS_BASE in pt and GPS_0 in pt:
-                # The per-budget selection effect. GPS-0's 650M advantage GROWS with the
-                # budget and changes sign, which the matched-property bar (anchored on the
-                # cheapest cell) cannot show; this column is what keeps that readable.
-                print(f"    selection effect at this budget: "
-                      f"{pt[GPS_0]['fold'] - pt[GPS_BASE]['fold']:+.1f} pLDDT at "
-                      f"{pt[GPS_0]['prop'] - pt[GPS_BASE]['prop']:+.3f} property")
+            if pt.get("_sel"):
+                # The per-budget selection effect, WITH its paired p. Read as point
+                # estimates these march upward with the budget at both hosts; at the 1%
+                # rule not one of them clears, so the column exists to show that, not to
+                # support the trend. Holm over the ten pLDDT cells (both grids) passes
+                # none -- scripts/analyze_selection_contrast_1pct.py.
+                sc = pt["_sel"]
+                mark = "PASSES 1%" if sc["p"] < ALPHA_LEVEL else f"n.s. at 1%"
+                print(f"    GPS-0 - correction at this budget: {sc['mean']:+.1f} pLDDT"
+                      f"  p={sc['p']:.3f} ({mark}, unadjusted; n={sc['n']})")
         if rows:
             panels.append((hlabel, col, rows))
     return panels
@@ -366,6 +400,15 @@ def fig_plane(panels, deltas, n_boot: int):
             ax.text(0.5, 0.04, "no bracketing baseline point for the matched-property read",
                     transform=ax.transAxes, ha="center", fontsize=7.2, color=style.MUTED)
         else:
+            sels = [r[2]["_sel"] for r in rows if r[2].get("_sel")]
+            if sels:
+                # The eyeball contrast, stated so it cannot be read off the markers as a
+                # result. Best = the smallest p across this host's budgets, unadjusted and
+                # labelled as such; Holm over the full family passes nothing at all.
+                best = min(sels, key=lambda z: z["p"])
+                notes.append(f"GPS-0 vs correction, best budget: p={best['p']:.2f}"
+                             + (" (1%: PASSES)" if best["p"] < ALPHA_LEVEL
+                                else " (1%: n.s.)"))
             ax.text(0.975, 0.965, "at matched property, vs the baseline curve\n"
                     + "\n".join(notes)
                     + f"\n(between-run SD {SEED_SD_PLDDT} pLDDT)",
@@ -425,7 +468,7 @@ def fig_plane(panels, deltas, n_boot: int):
                             for h, _c, a, *_ in deltas], fontsize=6.8)
         ax.set_ylim(-0.6, len(deltas) - 0.4)
         ax.margins(x=0.30)
-        ax.set_xlabel("delta pLDDT at matched property\n(arm - baseline curve; bar, 95% CI)",
+        ax.set_xlabel(f"delta pLDDT at matched property\n(arm - baseline curve; bar, {CI_LABEL} CI)",
                       fontsize=8.5, color=style.SECONDARY)
         ax.set_title(f"{chr(ord('a') + len(panels))}. each panel's ties, as numbers"
                      f"\nhatched = correction only, solid = GPS-0"
@@ -442,7 +485,10 @@ def fig_plane(panels, deltas, n_boot: int):
              " init proteins; single seed per cell. The grey band is the between-run SD of"
              " one configuration (61; 62 measured a three-seed RANGE of 2.9 pLDDT), not a"
              " significance threshold. Each tie is anchored on its own arm's cheapest cell,"
-             " so the two bars per host are not a decomposition and do not sum.",
+             " so the two bars per host are not a decomposition and do not sum.\n"
+             f"ALL intervals are {CI_LABEL}, and verdicts use 29's preregistered 1% rule."
+             " The GPS-0-vs-correction contrast clears it in NO cell of either grid, raw or"
+             " Holm-adjusted; its per-budget point estimates are printed by the script.",
              fontsize=6.6, color=style.MUTED, ha="left", va="bottom")
     fig.tight_layout(rect=(0, 0.06, 1, 0.95))
     return fig
