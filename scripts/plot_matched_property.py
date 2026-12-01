@@ -75,6 +75,9 @@ TARGET_ARMS = (GPS_BASE, GPS_0)
 ARM_STYLE = {BASE: ("baseline (random + naive)", ":", "D"),
              GPS_BASE: ("+ GLP correction (random sites)", "-", "o"),
              GPS_0: ("GPS-0 (+ density site selection)", "-", "s")}
+#: Drawn at the end of each path, so an arm can be identified without matching a marker
+#: shape against a legend.
+SHORT = {BASE: "baseline", GPS_BASE: "correction", GPS_0: "GPS-0"}
 
 
 def arm_frame(root: str, frag: str, tag: str, arm: str):
@@ -328,6 +331,14 @@ def fig_plane(panels, deltas, n_boot: int):
                     # same budget sit close enough that three copies collide.
                     ax.annotate(r[0], (p["prop"], p["fold"]), textcoords="offset points",
                                 xytext=(6, 5), fontsize=6.8, color=style.MUTED)
+            # Name each path AT its end, not only in the legend. Three filled/hollow
+            # marker shapes at ms=6.5 in a crowded plane is not a readable encoding: it
+            # produced a confident inverted reading of which arm was which, and the legend
+            # was right the whole time. The label is the fix; the legend stays as backup.
+            end = max(pts, key=lambda q: q[0])
+            ax.annotate(SHORT[arm], (end[0], end[1]), textcoords="offset points",
+                        xytext=(9, -3), fontsize=7.4, color=col, fontweight="semibold",
+                        ha="left", va="center", zorder=6)
 
         # The horizontal read, one tie per corrected arm, each at ITS OWN cheapest cell and
         # each against the same baseline curve.
