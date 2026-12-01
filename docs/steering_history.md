@@ -5787,3 +5787,25 @@ valid as a pair, settable independently, with the leaf name derived from one of 
 run dir, the config and the figure legend all said 1B; only the checkpoint said otherwise,
 and no artefact recorded it — `summary.json` has no `glp_run` or `checkpoint` key. Worth
 adding one.
+
+### §63.2 Huang's own site rule, finally on the same grid as everything it is compared with
+
+`docs/figures/alpha7_tradeoff_plane_{plddt,ptm}.png` is the host × prior-budget 2×2 with
+every arm swept over α ∈ {0, 0.25, 0.5, 1, 2, 3, 5}. Every arm but one: **`relatedness` —
+Huang et al.'s Algorithm 1, the published rule this entire comparison is against — exists
+for the 8M/500M family only, and there only as the old untagged 3-alpha cell (0/1/5, 240
+rows).** So the baseline appears in one panel of four and on a different alpha grid from
+the arms it is beside, which `plot_alpha7_families.py`'s docstring records but cannot fix.
+
+`chain_logs/chain_relatedness_a7.sh` runs it for all four families at the seven alphas,
+each invocation copied from `chain_a7_fix.sh` so the new cells are paired per (direction,
+init) with the `random` / `off_manifold` cells already in those leaves — same R8×T4, same
+contrasts, same held-out starts, both arms, 560 rows. The 8M/500M cell is a NEW leaf
+(`..._relatedness_gravy_r8_t4_n20_a7`); the untagged 3-alpha cell stays where it is.
+
+`plot_alpha7_families.py` prefers the tagged cell and falls back to the untagged one, so
+each panel switches to the seven-alpha path as its cell lands, with no code change. The
+docstring's "exists ONLY for the 8M/500M family right now" note goes stale at that moment.
+
+Launched 2026-12-01 behind the other two chains (acc_debug is one job at a time; it blocks
+until both of their logs report ALL DONE rather than contending with them).
