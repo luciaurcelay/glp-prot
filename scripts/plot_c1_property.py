@@ -66,6 +66,20 @@ HOSTS = [("ESM-2-8M - prior 500M", "runs/uniref50_500m_4096_d24_steering", "_dos
           style.ORANGE_MID),
          ("ESM-2-650M - prior 1B", "runs/esm650m_1b_stream_d24_steer", "_650m1b",
           style.PURPLE_DARK)]
+#: The same grid at 8M against the 1B prior. HOSTS pairs 8M with the 500M prior and 650M
+#: with the 1B one, so a difference between those two panels confounds host with prior
+#: budget; this family removes the confound, and HOSTS_ALL is the three-way list for
+#: figures that want both comparisons at once. Kept beside HOSTS rather than folded into
+#: it so C1's own figure keeps the two curves it was published with.
+#:
+#: THE TAG IS `_8m1b_prior1b`, NOT `_8m1b_dose` (§64). chain_dose_8m1b.sh set the 1B config
+#: without GLP_TRAINED_RUN, so submit_huang_regime.sh kept its 500M checkpoint default and
+#: the `_8m1b_dose` cells are byte-identical to the 500M ones -- a panel built on them
+#: would draw the 500M prior twice and call one of them 1B. chain_gps0_dose.sh regenerates
+#: the family under this tag with the checkpoint stated.
+HOST_8M_1B = ("ESM-2-8M - prior 1B", "runs/esm8m_1b_stream_d24_steer", "_8m1b_prior1b",
+              style.ORANGE_DARK)
+HOSTS_ALL = [HOSTS[0], HOST_8M_1B, HOSTS[1]]
 #: (label, leaf fragment, approx edits over 10 rounds at the held-out median L=134).
 CELLS = [("2.5%", "r10_f2.5_n20", 34), ("5%", "r10_f5_n20", 67), ("10%", "r10_f10_n20", 134)]
 #: The two methods the grid ran. Linestyle, not colour, separates them: colour is the host.

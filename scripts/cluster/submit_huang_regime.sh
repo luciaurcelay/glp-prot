@@ -74,6 +74,27 @@ source scripts/cluster/_cell_tag.sh
 
 CONFIG="${GLP_STEER_CONFIG:-configs/configs_lucia/esm8m_500m_4096_d24.yaml}"
 TRAINED="${GLP_TRAINED_RUN:-$GLP_RUNS_ROOT/uniref50_500m_4096_d24}"
+# The two defaults above are ONE pair -- the 8M host with the 500M-activation prior -- and
+# they default independently, so overriding only the config silently keeps the 500M
+# checkpoint. That is not hypothetical: chain_dose_8m1b.sh pointed GLP_STEER_CONFIG at the
+# 1B config, left GLP_TRAINED_RUN unset, and wrote three cells into
+# runs/esm8m_1b_stream_d24_steer that are byte-identical to the 500M ones (same sequences,
+# same diffusion_loss). Nothing downstream could tell: the leaf said 8m1b, the config said
+# 8m1b, and only the checkpoint said otherwise. State both or neither.
+if [ -n "${GLP_STEER_CONFIG:-}" ] && [ -z "${GLP_TRAINED_RUN:-}" ]; then
+  echo "GLP_STEER_CONFIG was set ($CONFIG) but GLP_TRAINED_RUN was not, so the GLP" >&2
+  echo "checkpoint would default to $TRAINED -- a prior that may belong to another" >&2
+  echo "config. Pass GLP_TRAINED_RUN explicitly (or unset GLP_STEER_CONFIG to run the" >&2
+  echo "8M/500M default pair)." >&2
+  exit 2
+fi
+if [ -n "${GLP_TRAINED_RUN:-}" ] && [ -z "${GLP_STEER_CONFIG:-}" ]; then
+  echo "GLP_TRAINED_RUN was set ($TRAINED) but GLP_STEER_CONFIG was not, so the model" >&2
+  echo "config would default to $CONFIG. Pass both or neither." >&2
+  exit 2
+fi
+[ -s "$TRAINED/checkpoints/glp_final.pt" ] || {
+  echo "no GLP checkpoint at $TRAINED/checkpoints/glp_final.pt" >&2; exit 2; }
 EVAL_DIR="${GLP_EVAL_DIR_STEER:-$GLP_DATA_ROOT/uniref50_100m/swissprot/processed}"
 
 # Where run_steering.py will actually put the cells, read off the config instead of

@@ -5732,3 +5732,58 @@ also pins the override semantics per scope, including the masked-and-selected co
 is what caught that `density_fn` is a **loss** (`run_steering.py:3776` passes
 `fm.per_sample_loss`), so `off_manifold` takes the HIGHEST-scoring rows despite the
 parameter's name.
+
+## §64 The "8M · prior 1B" dose cells are 500M cells under an 8m1b name (2026-12-01)
+
+Found while adding an 8M/1B panel to `docs/figures/c2_matched_property.png`: the new panel's
+numbers came out equal to the 8M/500M panel's to three decimals. They are not similar, they
+are **identical** — `sequence` and `diffusion_loss` hash the same in all three budgets:
+
+| cell | md5(sequence) | md5(diffusion_loss) |
+|---|---|---|
+| `..._r10_f2.5_n20_dose` (500M) vs `..._f2.5_n20_8m1b_dose` | `3cb4e16286` both | `0d0d14d222` both |
+| `..._r10_f5_n20_dose` vs `..._f5_n20_8m1b_dose` | `9689616d36` both | `f31851aed5` both |
+| `..._r10_f10_n20_dose` vs `..._f10_n20_8m1b_dose` | `53bb90c71a` both | `f0aa755211` both |
+
+**Cause.** `submit_huang_regime.sh` defaults the config and the checkpoint **independently**:
+
+```bash
+CONFIG="${GLP_STEER_CONFIG:-configs/configs_lucia/esm8m_500m_4096_d24.yaml}"
+TRAINED="${GLP_TRAINED_RUN:-$GLP_RUNS_ROOT/uniref50_500m_4096_d24}"
+```
+
+`chain_dose_8m1b.sh` exported the first and not the second, so the run loaded the 1B config
+and the **500M** checkpoint. The output directory comes from the config's `output_dir`, so
+the cells landed in `runs/esm8m_1b_stream_d24_steer` under the tag `_8m1b_dose` — every
+name in the path asserts a prior the run never loaded. Same seed, same starts, same
+checkpoint as the 500M family ⇒ byte-identical output, which is what makes the diagnosis
+certain rather than probable.
+
+**Scope — only this chain.** `chain_8m1b.sh` and `chain_a7_fix.sh` both pass
+`GLP_TRAINED_RUN="$RUNS/esm8m_1b_stream_d24"` explicitly, so the `_8m1b_a7` family (the
+alpha-7 grid, the contrast forest, `gps_both_hosts`, the matched-efficacy figure) is
+genuine. A sweep of every script that sets `GLP_STEER_CONFIG` finds `chain_dose_8m1b.sh`
+as the only one that left `GLP_TRAINED_RUN` unset.
+
+**What it invalidates.** `docs/figures/coverage_frontier.png` (commit c29c6f2) states "Both
+hosts on the 1B-activation prior, so the two panels differ in HOST only". Three of its four
+8M points are `_8m1b_dose`, so for those the panels differ in host **and** prior — the exact
+confound the comment says it removed. The fourth (`_8m1b_a7`) is fine. Nothing else reads
+the `_8m1b_dose` cells.
+
+**Fixes, all three in place.**
+1. `submit_huang_regime.sh` now **refuses** a half-stated pair: config without checkpoint,
+   or checkpoint without config, exits 2 rather than silently pairing one with the other
+   family's default. It also checks the checkpoint exists.
+2. `chain_dose_8m1b.sh` exports `GLP_TRAINED_RUN` and carries the postmortem in its header.
+3. `chain_gps0_dose.sh` regenerates the family under the tag **`_8m1b_prior1b`** — both
+   rules, so the figure's baseline and corrected curves come from one correct family — and
+   gates on it: `assert_not_500m` hashes the new cell's sequences against the 500M cell and
+   aborts the chain if they match. The mislabelled leaves are left on disk untouched; they
+   are not deleted here because nothing on this branch deletes a run dir without being asked.
+
+**The general lesson, which is not specific to this flag.** Two defaults that are only
+valid as a pair, settable independently, with the leaf name derived from one of them. The
+run dir, the config and the figure legend all said 1B; only the checkpoint said otherwise,
+and no artefact recorded it — `summary.json` has no `glp_run` or `checkpoint` key. Worth
+adding one.
