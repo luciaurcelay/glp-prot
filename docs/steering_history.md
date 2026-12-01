@@ -5639,15 +5639,67 @@ bar that decides whether anything else on the foldability axis is interpretable.
 exists, quote foldability effects as **directional, single-seed** and lead with the
 property axis.
 
-## §62 RESERVED: the seed-check (two more draws of the 650M/1B r8×T4 plain grid)
+## §62 The a7 gap is seed noise on pLDDT — and one configuration swings 2.9 pLDDT between seeds (2026-12-01)
 
-§61 says the between-run SD has to be measured before any single-cell foldability number is
-interpretable, and the runs exist: `chain_logs/chain_seedcheck.sh` finished clean on
-2026-11-26 (log `seedcheck_20261126_121336.log`), leaving
-`..._r8_t4_n20_650m1b_s1` and `_s2` at rows=240 folded=240, alphas 0/1/5, both arms. **The
-analysis has not been run.** §62 is this number's slot; until it is filled, every
-foldability effect on this branch is still "directional, single-seed" per §61, including the
-ones §63 below is read against.
+§61 found one cell on disk twice, agreeing on every generation field and disagreeing by up
+to 5.4 pLDDT on a contrast, and estimated the between-run term from that single pair. A
+pair is a seed SD only if its members differ by RNG alone, and in both pairs on disk the
+plain run came out above the a7 run — chance half the time at n=2, or a between-PROTOCOL
+bias, in which case the estimate is not a seed SD at all.
+
+`chain_logs/chain_seedcheck.sh` ran two more seeds of the plain grid at that cell (650M +
+1B prior, R8×T4, gravy, rule `random`, both arms, 240 rows each, seeds 1 and 2).
+`scripts/analyze_seed_variance.py` reads the four runs. All four have distinct sequence
+hashes, so they are four runs and not §64 again.
+
+**At α=5, gated, n=39 shared inits, rule `random`:**
+
+| run | naive pLDDT | corrected pLDDT | correction ΔpLDDT | correction Δproperty |
+|---|---|---|---|---|
+| plain seed 0 | 67.84 | 70.62 | **+2.79** | +0.110 |
+| plain seed 1 | 67.45 | 67.39 | **−0.07** | +0.134 |
+| plain seed 2 | 69.30 | 69.73 | **+0.43** | +0.173 |
+| a7 (7 alphas) | 69.35 | 68.69 | −0.66 | +0.170 |
+
+**The preregistered read, on the axis §61 raised it about: seed noise.** a7 sits inside the
+plain scatter on every pLDDT quantity — prediction-interval p = 0.41 (naive), 0.80
+(corrected), **0.43** (the correction contrast), |z| ≤ 1.2. The plain runs do not cluster
+with a7 outside them. §61's estimate stands as a seed term and does not have to be rebuilt
+from plain-vs-plain pairs only.
+
+**The number, measured plain-vs-plain:** SD **1.52 pLDDT** on the correction contrast and
+**0.032** on its property counterpart, against §61's 2.31 / 0.047 from the plain-vs-a7
+pairs. Same order, slightly smaller; on 2 df an SD is itself uncertain by about a factor of
+two, so the two estimates are one estimate. **The figures keep 2.31 / 0.047 as the
+conservative choice** (`plot_matched_property.SEED_SD_PLDDT`, `plot_c1_property.SEED_SD`);
+nothing here licenses shrinking an error bar.
+
+**What is actually alarming is the range, not the SD.** Three runs of ONE configuration —
+same flags, same 39 starting proteins, RNG the only difference — put the correction's
+foldability effect at **−0.07, +0.43 and +2.79 pLDDT**. A single-seed cell can land
+anywhere in that span, and §38.4's +3.1 pLDDT at r30 sits at the top of it. The 95%
+prediction interval for one new run is ±7.6 pLDDT, though that width is dominated by
+t(2)=4.30 rather than by the SD — n=3 bounds this term, it does not pin it.
+
+**Two caveats that have to travel with the verdict.**
+- **On pTM the answer flips.** The correction's ΔpTM is +0.014 / +0.020 / +0.022 across the
+  plain seeds and **−0.006** at a7 — outside, p=0.039. So does the naive arm's property
+  gain (+0.021 ± 0.005 vs −0.009, p=0.040). Both are quantities whose three plain draws
+  happened to land very close together, which makes anything look far at 2 df, and both are
+  near-null quantities where the absolute difference is tiny. Two marginal p-values out of
+  six non-independent tests at n=3 is a hint, not a finding — but "the a7 run differs only
+  by RNG" is now established **for pLDDT only**, and pTM-based plain-vs-a7 comparisons
+  should not lean on it.
+- **`off_manifold` was never re-seeded.** The replicates carry rule `random` only, so what
+  is measured above is the CORRECTION contrast. §61's selection contrast and its net GPS-0
+  contrast — the ones that swung from null to significant — still have no measured
+  between-run term. Their SD is assumed equal to this one, which is an assumption.
+
+**Recorded while here:** no cell's `summary.json` contained its `seed`, so a replicate was
+distinguishable from a re-run of the same stream only by its leaf name — the §64 gap, one
+field over. `run_steering.py` now logs `seed`, `glp_ckpt` and `glp_scaler`, the last two
+**resolved**, because §64's failure was precisely a checkpoint that came from a default
+while the config came from a flag.
 
 ## §63 The scope axis: push EVERYWHERE, repair where the prior says it hurt (2026-11-26)
 

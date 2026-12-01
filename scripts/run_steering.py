@@ -2858,9 +2858,14 @@ def main():
     run = RunLogger(out_dir)
     run.log_config(cfg)
 
-    scaler = Scaler.load(args.scaler or ckpt_dir / "rep_statistics.pt").to(device)
+    # §64: resolved, not as-given. The bug there was a checkpoint that came from a
+    # DEFAULT while the config came from a flag, so recording only what was passed would
+    # have recorded nothing at all for the one field that mattered.
+    scaler_path = Path(args.scaler) if args.scaler else ckpt_dir / "rep_statistics.pt"
+    ckpt_path = Path(args.ckpt) if args.ckpt else ckpt_dir / "glp_final.pt"
+    scaler = Scaler.load(scaler_path).to(device)
     model = GLPDenoiser(cfg.model).to(device).eval()
-    model.load_state_dict(torch.load(args.ckpt or ckpt_dir / "glp_final.pt", map_location=device))
+    model.load_state_dict(torch.load(ckpt_path, map_location=device))
 
     # --- the cheap on-manifold reference, if asked for ----------------------------
     maha = tau_loop = tau_filter = None
@@ -3025,6 +3030,14 @@ def main():
                         # that steered only the masked T, and that difference IS the cell.
                         steer_scope=args.steer_scope,
                         mask_without_replacement=bool(args.mask_without_replacement),
+                        # §62: the RNG seed, which no cell recorded until now. §61's whole
+                        # subject is the between-run term, and the only way to tell a
+                        # replicate from a re-run of the same stream was the leaf name.
+                        # §64 is the same gap for the checkpoint, so the GLP run goes in
+                        # beside it: a cell has to say which model produced it.
+                        seed=int(args.seed),
+                        glp_ckpt=str(ckpt_path.resolve()),
+                        glp_scaler=str(scaler_path.resolve()),
                         n_rounds=args.n_rounds, mask_fraction=args.mask_fraction,
                         # The budget is k = n_mutations when set, else round(mask_fraction*L)
                         # (line 718). Only the second was ever logged, so a finished cell's
