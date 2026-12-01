@@ -5638,3 +5638,97 @@ job than any cell in §60.3's wish list and it should come first, because it set
 bar that decides whether anything else on the foldability axis is interpretable. Until it
 exists, quote foldability effects as **directional, single-seed** and lead with the
 property axis.
+
+## §62 RESERVED: the seed-check (two more draws of the 650M/1B r8×T4 plain grid)
+
+§61 says the between-run SD has to be measured before any single-cell foldability number is
+interpretable, and the runs exist: `chain_logs/chain_seedcheck.sh` finished clean on
+2026-11-26 (log `seedcheck_20261126_121336.log`), leaving
+`..._r8_t4_n20_650m1b_s1` and `_s2` at rows=240 folded=240, alphas 0/1/5, both arms. **The
+analysis has not been run.** §62 is this number's slot; until it is filled, every
+foldability effect on this branch is still "directional, single-seed" per §61, including the
+ones §63 below is read against.
+
+## §63 The scope axis: push EVERYWHERE, repair where the prior says it hurt (2026-11-26)
+
+Every run on this branch before this one steered only the T positions masked that round,
+leaving the context the LM head reads unsteered. Huang et al. §3.2 steer every token, and
+CLAUDE.md has carried that as the untested deviation since Exp B began.
+`--steer-scope all` (`scripts/run_steering.py:1039`) implements it: the push goes to all L
+residue positions, and the correction is then aimed with `--correct-selection/--n-correct` at
+a subset chosen from the whole protein instead of from the T that happened to be masked.
+
+**Why this is also a better test of §59's repair rule than §59 had.** At R8×T4 that
+experiment chose m of T=4, so the targeted rule and its `random` dose control overlapped by
+m²/T and §59's own note records that a null there could not be told from insufficient power.
+Picking 4 of L≈134 they almost never coincide. m=4=T throughout, which holds the repair
+budget identical to the masked-scope reference, so the contrast is 4 residues chosen freely
+against 4 forced to be the masked ones — aim, not dose.
+
+Three cells ran (650M + the 1B prior, R8×T4, gravy, α ∈ {0,1,5}, n=20/direction, mask rule
+`random`, both arms), `chain_logs/chain_steerscope.sh`:
+
+| leaf (`..._hre_random_gravy_r8_t4_n20…`) | push | repair |
+|---|---|---|
+| `_coff4_650m1b_off4` | all L | the 4 highest-loss — the method under test |
+| `_crnd4_650m1b_rnd4` | all L | 4 at random — the aim control |
+| `_650m1b_sall` | all L | everything — Huang-faithful full version |
+
+Under `--steer-scope all` the **naive** arm is itself informative: it steers every residue
+with no correction at all, i.e. the faithful Huang baseline this repo had never run.
+`_650m1b_a7` supplies the fourth corner (push masked · repair those masked = GPS-base).
+
+**Fold postmortem, and the reason this entry exists before any result.** The chain built its
+fold paths from CELLTAG + `GLP_NAME_TAG` and omitted the `--correct-selection` fragment that
+`_cell_tag.sh`'s `glp_corr_tag` adds, so the true leaves carry `_coff4` / `_crnd4` while the
+chain looked for names without them. Its inventory printed `rows=0` for both and
+`submit_fold_many.sh` exited on the first nonexistent path — taking `_sall` with it, which
+was at the name the chain predicted. All three generations were correct (240 rows each,
+`summary.json` confirming scope/sel/m); they were folded out of band as job 49559280 on
+2026-12-01. **No numbers from these cells have been read yet.**
+
+Read against §61: judge the structure axis only on something clearing ~2× the 2.31 pLDDT
+between-run SD. The property axis (SD 0.047) is where a real effect shows first.
+
+### §63.1 The push as a PROBE: score all L, repair the worst, revert the rest
+
+§63's `all` moves two things at once. `corrected = clamped.clone()` means the L−m residues
+the correction did not pick enter the forward pass **steered but unrepaired**, so that cell
+is full-protein steering *with* a targeted repair on top — the background is steered AND the
+repair is aimed freely, and a result cannot be attributed to either.
+
+`--steer-scope probe` separates them. The push still goes to all L so the prior can rank all
+L, but only three kinds of row survive into the override:
+
+- the **m repaired** rows → steered, then corrected;
+- the **T masked** rows → steered, uncorrected unless also repaired;
+- **everything else** → its ORIGINAL activation, reverted.
+
+So `probe` and `all` share one candidate pool and one repair rule and differ only in what
+the background carries. That difference is the cell. There is no probe analogue of `_sall`:
+repairing every residue leaves nothing to revert, which is `all` exactly, and run_steering.py
+refuses the combination at parse time rather than writing a duplicate cell under a new name.
+
+**The masked T are exempt from the revert, and that was a decision.** They are the only
+positions whose tokens are resampled that round. Reverting them too would leave the push
+reaching the decoder through context alone, and a null would then be a statement about there
+being no steered site for the LM head to read, not about the repair's aim. Recorded here
+because it is the one place the cell deviates from "revert everything unselected". A row that
+is both masked and selected keeps the **repair**, not the bare push.
+
+Two cells, same protocol as §63's, `chain_logs/chain_steerscope_probe.sh`: `_poff4`
+(repair the 4 highest-loss) and `_prnd4` (repair 4 at random). With §63's three and
+`_650m1b_a7` this closes the push × repair square at m=4.
+
+**What is at risk here is the property axis, not the fold.** `probe` strips the steered
+background that carries most of §63's push, so the honest prior is that efficacy drops; the
+question is how much of it was ever doing work the repair target could not do. Against §61's
+SDs the property axis (0.047) is the one that can answer in one cell.
+
+**Identity.** `masked` and `all` consume the same RNG stream and decode the same sequences
+before and after the `probe` branch was added (fake-steerer smoke: identical site draws and
+identical output at seed 7, r5) — the `probe` code path adds no generator call. The smoke
+also pins the override semantics per scope, including the masked-and-selected corner, and it
+is what caught that `density_fn` is a **loss** (`run_steering.py:3776` passes
+`fm.per_sample_loss`), so `off_manifold` takes the HIGHEST-scoring rows despite the
+parameter's name.

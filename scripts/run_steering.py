@@ -636,6 +636,7 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
                           degen_fn: Optional[Callable[[int], None]] = None,
                           corr_selection: str = "all",
                           n_correct: Optional[int] = None,
+                          steer_scope: str = "masked",
                           corr_rank_fn: Optional[Callable[[int, float], None]] = None
                           ) -> str:
     """Shared masked-Gibbs refinement loop (spec Part 2A/2B): starting from
@@ -1036,9 +1037,85 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
         tokens[0, pos] = tok.mask_token_id
 
         _, hidden = steerer.forward(tokens, attn, override=None)
-        acts = hidden[0, pos, :]
-        clamped = steer_fn(acts.to(device)).to(hidden.dtype).to(device)
-        corrected = correct_fn(clamped).to(hidden.dtype).to(device)
+        if steer_scope in ("all", "probe"):
+            # §63: PUSH EVERYWHERE, REPAIR WHERE IT HURT. Huang et al. §3.2 steer every
+            # token; this repo has always steered only the T masked ones, which CLAUDE.md
+            # carries as the untested deviation. Here the push goes to ALL L residue
+            # positions, so the context the LM head reads is steered too, and the
+            # correction is then aimed at a subset chosen from the whole protein rather
+            # than from the T that happened to be masked this round.
+            #
+            # This is the pool §59 never had. At R8xT4 that experiment chose m of T=4 and
+            # its null could not be told from insufficient power; here the candidate pool
+            # is L (~134), so `off_manifold` and `random` disagree on nearly every pick.
+            #
+            # Note the cost asymmetry against §59.5: there `correct_fn` ran on all T and
+            # the unchosen rows were thrown away, so m<T bought nothing. Here it runs on
+            # the chosen rows ONLY -- with L candidates, correcting all of them would be
+            # ~30x the work -- so a small `n_correct` is genuinely cheaper, and the
+            # density pass is over L rows of a d-dim tensor, not a second LM forward.
+            all_pos = torch.arange(1, L + 1, device=device)
+            acts = hidden[0, all_pos, :]
+            clamped = steer_fn(acts.to(device)).to(hidden.dtype).to(device)
+            n_all = clamped.shape[0]
+            if corr_selection == "all" or n_correct is None or n_correct >= n_all:
+                corrected = correct_fn(clamped).to(hidden.dtype).to(device)
+                # Every row repaired, so `probe` has nothing to revert and reduces to
+                # `all`. Refused at parse time; defined here so the override below has one
+                # expression instead of a special case.
+                keep = torch.arange(n_all, device=clamped.device)
+            else:
+                if corr_selection == "random":
+                    keep = torch.randperm(n_all, generator=generator)[:n_correct]
+                else:
+                    if density_fn is None:
+                        raise ValueError("--steer-scope all with --correct-selection "
+                                         "off_manifold/on_manifold needs a density "
+                                         "source (--density-source)")
+                    dens = density_fn(clamped).to(clamped.device).float()
+                    keys = -dens if corr_selection == "off_manifold" else dens
+                    keep = torch.argsort(keys)[:n_correct]
+                    if corr_rank_fn is not None:
+                        corr_rank_fn(round_idx, float(dens.std()))
+                keep = keep.to(clamped.device)
+                corrected = clamped.clone()
+                corrected[keep] = correct_fn(clamped[keep]).to(hidden.dtype).to(device)
+            if diag_fn is not None:
+                # Deliberately (clamped, corrected) over all L in BOTH scopes, not the
+                # rows that survive into the override: it answers "did SDEdit move the
+                # activations it was given", which has to mean the same thing in `all` and
+                # `probe` for the two cells' diagnostics to be comparable at all.
+                diag_fn(round_idx, clamped, corrected)
+            # The only thing this branch owns is `override`; everything after it --
+            # resample, decode, select, stop, convergence -- is shared with the masked
+            # path below, so the two scopes cannot drift apart in the tail.
+            override_all = hidden.clone()
+            if steer_scope == "all":
+                override_all[0, all_pos, :] = corrected
+            else:
+                # §63.1: PUSH AS A PROBE. The push went everywhere so the prior could rank
+                # everywhere, but only three kinds of row survive into the forward pass:
+                #   - the m repaired rows      -> steered, then corrected
+                #   - the T masked rows        -> steered, uncorrected unless also repaired
+                #   - everything else          -> ORIGINAL activation, untouched
+                # The masked T are exempted from the revert on purpose. They are the only
+                # positions whose tokens get resampled this round, so reverting them too
+                # would leave the push reaching the decoder through context alone, and a
+                # null would then be a statement about the push having no steered site to
+                # read rather than about the repair's aim.
+                #
+                # Order matters: write the push at the masked T first, then the repaired
+                # rows, so a position that is BOTH masked and selected keeps its corrected
+                # value rather than the bare `clamped` one.
+                base = acts.to(hidden.dtype).to(device).clone()
+                base[perm.to(base.device)] = clamped[perm.to(clamped.device)]
+                base[keep.to(base.device)] = corrected[keep.to(corrected.device)]
+                override_all[0, all_pos, :] = base
+        else:
+            override_all = None
+            acts = hidden[0, pos, :]
+            clamped = steer_fn(acts.to(device)).to(hidden.dtype).to(device)
+            corrected = correct_fn(clamped).to(hidden.dtype).to(device)
         # §59: TARGETED CORRECTION. Correct only `n_correct` of the T steered positions,
         # chosen by how the prior scores the STEERED state -- `density_fn(clamped)`, not
         # `density_fn(acts)`. That distinction is the whole rule: `off_manifold` (§28)
@@ -1054,7 +1131,8 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
         # targeted-vs-random at matched m isolates the prior's aim. It draws from the same
         # `generator` as the site draw above, so the two stay on one RNG stream.
         T_pos = clamped.shape[0]
-        if corr_selection != "all" and n_correct is not None and n_correct < T_pos:
+        if (override_all is None and corr_selection != "all"
+                and n_correct is not None and n_correct < T_pos):
             if corr_selection == "random":
                 keep = torch.randperm(T_pos, generator=generator)[:n_correct]
             else:
@@ -1072,10 +1150,15 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
             merged = clamped.clone()
             merged[keep.to(clamped.device)] = corrected[keep.to(clamped.device)]
             corrected = merged
-        if diag_fn is not None:
-            diag_fn(round_idx, clamped, corrected)
-        override = hidden.clone()
-        override[0, pos, :] = corrected
+        if override_all is None:
+            if diag_fn is not None:
+                diag_fn(round_idx, clamped, corrected)
+            override = hidden.clone()
+            override[0, pos, :] = corrected
+        else:
+            # `--steer-scope all` already built it, diagnostics included: the push covers
+            # every residue, so there is no second place to write it.
+            override = override_all
 
         logits, _ = steerer.forward(tokens, attn, override=override)
         new_tok = _sample_positions(logits[0, pos].detach().cpu(), steerer.valid_aa_ids,
@@ -2624,6 +2707,22 @@ def main():
                          "its original single direction rather than erroring; naming a "
                          "direction explicitly is honoured strictly. Doubles generation cost. "
                          "Exp A is up-only.")
+    ap.add_argument("--steer-scope", choices=["masked", "all", "probe"], default="masked",
+                    help="which residues the steering push is applied to. `masked` "
+                         "(default, and every run before §63) steers only the T positions "
+                         "masked this round, leaving the context the LM head reads "
+                         "untouched. `all` steers every residue, which is what Huang et "
+                         "al. §3.2 do and what CLAUDE.md carries as the untested "
+                         "deviation; the correction is then aimed with "
+                         "--correct-selection/--n-correct at a subset chosen from the "
+                         "whole protein instead of from the T masked ones. `probe` "
+                         "(§63.1) pushes all L only to SCORE them, then reverts every "
+                         "residue the correction did not pick back to its original "
+                         "activation — so the push persists at the masked T (exempted, or "
+                         "the decoder would have no steered site to read) plus the m "
+                         "repaired ones, and nowhere else. `all` and `probe` share one "
+                         "candidate pool and one repair rule and differ only in what the "
+                         "background carries, which is the contrast. Gibbs, Exp B.")
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
 
@@ -2681,6 +2780,22 @@ def main():
                      f"silently ignored.")
     # §59, refused at parse time like the guards above: a flag that would be silently
     # ignored is worse than an error, because summary.json would still record it.
+    if args.steer_scope in ("all", "probe"):
+        if args.decoder != "gibbs":
+            ap.error(f"--steer-scope {args.steer_scope} is Gibbs only; under --decoder "
+                     f"beam the push is applied inside the PLL matrix, where 'which "
+                     f"positions' means something else entirely.")
+        if args.experiment != "B":
+            ap.error(f"--steer-scope {args.steer_scope} is defined for Exp B's partial "
+                     f"refinement. Exp A resamples every position every round, so "
+                     f"steering all of them is already what the masked scope does there.")
+    # §63.1: `probe` is defined by what it reverts, so with nothing to revert it is not a
+    # cell — it is a second copy of `--steer-scope all`, under a name that would make the
+    # two look like a contrast in the figures.
+    if args.steer_scope == "probe" and args.correct_selection == "all":
+        ap.error("--steer-scope probe needs --correct-selection off_manifold/on_manifold/"
+                 "random with --n-correct: repairing every residue leaves nothing "
+                 "reverted, which is exactly --steer-scope all.")
     if args.correct_selection != "all":
         if args.n_correct is None:
             ap.error("--correct-selection needs --n-correct (how many of the T positions "
@@ -2905,6 +3020,10 @@ def main():
                         # one that corrected everything, and that difference IS the result.
                         correct_selection=args.correct_selection,
                         n_correct=args.n_correct,
+                        # §63, recorded for exactly the same reason: a cell that steered
+                        # every residue is otherwise indistinguishable afterwards from one
+                        # that steered only the masked T, and that difference IS the cell.
+                        steer_scope=args.steer_scope,
                         mask_without_replacement=bool(args.mask_without_replacement),
                         n_rounds=args.n_rounds, mask_fraction=args.mask_fraction,
                         # The budget is k = n_mutations when set, else round(mask_fraction*L)
