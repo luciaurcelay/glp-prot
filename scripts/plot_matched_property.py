@@ -50,32 +50,65 @@ from glp_plm.experiments import style  # noqa: E402
 from adhoc_property_axis_hre import load_prop  # noqa: E402
 from plot_nu_tradeoff import bootstrap, ci  # noqa: E402
 from plot_cell_tradeoff_by_alpha import per_init_at  # noqa: E402
-from plot_alpha7_families import BASE, GPS_BASE  # noqa: E402
+from plot_alpha7_families import BASE, GPS_BASE, GPS_0  # noqa: E402
 from plot_c1_property import ALPHA, CELLS, HOSTS_ALL, SEED_SD, _frame  # noqa: E402
 
 #: 61.1, foldability axis. The property axis's own SD is SEED_SD.
 SEED_SD_PLDDT = 2.31
 
+#: Which run-dir leaf each arm lives in. BASE and GPS_BASE share the `random` cell and
+#: differ only by the `corrected` column inside it; GPS_0 is a DIFFERENT cell, because the
+#: site rule is a generation-time flag. This mapping is the whole reason the figure could
+#: not show GPS-0 before: `host_frames` and `load_plane` had "random" hardcoded in the
+#: leaf, so the off_manifold cells were never opened.
+#:
+#: NAMING TRAP, kept explicit because it has misled a reading of this figure already:
+#: `GPS_BASE` is NOT GPS-0. It is `random|corrected` -- the correction WITHOUT the density
+#: site selection. GPS-0 (46) is the conjunction `off_manifold|corrected`.
+ARM_RULE = {BASE: "random", GPS_BASE: "random", GPS_0: "off_manifold"}
+#: The arms every panel must have, or there is no matched-property read at all.
+REQUIRED_ARMS = (BASE, GPS_BASE)
+#: Drawn and tied against the BASE curve, in this order. GPS_0 is optional per host: the
+#: 8M/500M family never ran an off_manifold dose grid, so that panel keeps two arms.
+TARGET_ARMS = (GPS_BASE, GPS_0)
+#: (arm, legend label, linestyle, marker).
+ARM_STYLE = {BASE: ("baseline (random + naive)", ":", "D"),
+             GPS_BASE: ("+ GLP correction (random sites)", "-", "o"),
+             GPS_0: ("GPS-0 (+ density site selection)", "-", "s")}
 
-def host_frames(root: str, tag: str):
-    """{(cell label, arm): per-init frame at ALPHA} for every cell of one host with folds."""
+
+def arm_frame(root: str, frag: str, tag: str, arm: str):
+    """The per-init frame at ALPHA for one arm of one cell, or None if unusable."""
+    run = f"{root}/steering_diffmean_hydro_hre_{ARM_RULE[arm]}_gravy_{frag}{tag}"
+    if not os.path.isdir(run):
+        return None
+    d = load_prop(run, "gravy", arm != BASE)
+    if d is None or ALPHA not in set(d["alpha"].astype(float)):
+        return None
+    pi = per_init_at(d, ALPHA)
+    # A cell whose folds have not landed has an all-NaN plddt column; including it would
+    # put a point at nan and silently drop the arm's whole line.
+    if not len(pi) or not np.isfinite(pi["plddt"].to_numpy(float)).any():
+        return None
+    return pi
+
+
+def host_frames(root: str, tag: str, arms=REQUIRED_ARMS):
+    """{(cell label, arm): per-init frame at ALPHA} for every cell of one host with folds.
+
+    A cell is included only if EVERY requested arm is usable in it, so the joint bootstrap
+    below always resamples one shared set of init proteins across arms and cells.
+    """
     frames, meta = {}, {}
     for clabel, frag, edits in CELLS:
-        run = f"{root}/steering_diffmean_hydro_hre_random_gravy_{frag}{tag}"
-        if not os.path.isdir(run):
-            continue
         got = {}
-        for arm, corrected in ((BASE, False), (GPS_BASE, True)):
-            d = load_prop(run, "gravy", corrected)
-            if d is None or ALPHA not in set(d["alpha"].astype(float)):
-                got = {}
-                break
-            pi = per_init_at(d, ALPHA)
-            if not len(pi) or not np.isfinite(pi["plddt"].to_numpy(float)).any():
+        for arm in arms:
+            pi = arm_frame(root, frag, tag, arm)
+            if pi is None:
                 got = {}
                 break
             got[arm] = pi
-        if len(got) == 2:
+        if len(got) == len(arms):
             for arm, pi in got.items():
                 frames[(clabel, arm)] = pi
             meta[clabel] = edits
@@ -105,12 +138,19 @@ def joint_draws(frames: dict, n_boot: int, seed: int):
     return shared, means, draws
 
 
-def matched_delta(means, draws, meta, n_boot: int):
+def matched_delta(means, draws, meta, n_boot: int, target: str = GPS_BASE):
     """(delta pLDDT at matched property, CI, edit ratio, n usable draws) or None.
 
-    The target is the corrected arm's property at the CHEAPEST cell that has folds; the
-    baseline is interpolated between the two of its cells that bracket that property.
-    Draws with no bracketing pair are dropped and counted, never extrapolated.
+    The target is `target`'s property at the CHEAPEST cell that has folds; the baseline is
+    interpolated between the two of its cells that bracket that property. Draws with no
+    bracketing pair are dropped and counted, never extrapolated.
+
+    ANCHORING CAVEAT, and it bites GPS-0 at 650M. The target is read off the cheapest cell
+    because that is where the corrected arm's budget saving is largest. GPS-0's 650M
+    foldability advantage, though, grows with the budget (-3.1 / -2.7 / +1.9 pLDDT against
+    `random|corrected` at 2.5 / 5 / 10%), so anchoring on 2.5% reads GPS-0 at its worst
+    there and its matched-property number collapses. That is a property of this statistic,
+    not a second finding: quote it with the per-budget column beside it.
     """
     cells = sorted(meta, key=lambda c: meta[c])
     if len(cells) < 2:
@@ -127,41 +167,41 @@ def matched_delta(means, draws, meta, n_boot: int):
         return None
 
     pt = cross([(means[(c, BASE)][0], means[(c, BASE)][1], meta[c]) for c in cells],
-               means[(lo, GPS_BASE)][0])
+               means[(lo, target)][0])
     if pt is None:
         return None
-    delta = means[(lo, GPS_BASE)][1] - pt[0]
+    delta = means[(lo, target)][1] - pt[0]
     ratio = pt[1] / meta[lo]
 
     ds = []
     for b in range(n_boot):
         q = cross([(draws[(c, BASE)][b, 0], draws[(c, BASE)][b, 1], meta[c]) for c in cells],
-                  draws[(lo, GPS_BASE)][b, 0])
+                  draws[(lo, target)][b, 0])
         if q is not None:
-            ds.append(draws[(lo, GPS_BASE)][b, 1] - q[0])
+            ds.append(draws[(lo, target)][b, 1] - q[0])
     if len(ds) < 0.5 * n_boot:
         print(f"  WARNING: only {len(ds)}/{n_boot} draws bracket the target")
     lo_ci, hi_ci = (np.percentile(ds, [2.5, 97.5]) if ds else (np.nan, np.nan))
     return delta, (float(lo_ci), float(hi_ci)), ratio, len(ds)
 
 
-def cell_point(run: str, n_boot: int, seed: int):
-    """((prop, plddt) means, their CIs, n) for both arms at ALPHA, or None."""
-    arms = {}
-    for arm, corrected in (("naive", False), ("corrected", True)):
-        d = load_prop(run, "gravy", corrected)
-        if d is not None:
-            arms[f"random|{arm}"] = d
-    cells = {k: per_init_at(d, ALPHA) for k, d in arms.items()
-             if ALPHA in set(d["alpha"].astype(float))}
-    cells = {k: v for k, v in cells.items() if len(v)}
-    if BASE not in cells or GPS_BASE not in cells:
+def cell_point(root: str, frag: str, tag: str, n_boot: int, seed: int):
+    """((prop, plddt) means, their CIs, n) for every usable arm of one cell, or None.
+
+    BASE and GPS_BASE are required -- without them the panel has no baseline curve and no
+    correction to compare. GPS_0 is optional, because it lives in a SEPARATE run dir
+    (`off_manifold`) that only the two 1B-prior families ran: the 8M/500M dose grid predates
+    GPS-0 entirely, so that panel legitimately has two arms and must not be dropped for it.
+    """
+    cells = {}
+    for arm in (BASE, GPS_BASE, GPS_0):
+        pi = arm_frame(root, frag, tag, arm)
+        if pi is not None:
+            cells[arm] = pi
+    if any(a not in cells for a in REQUIRED_ARMS):
         return None
-    # A cell whose folds have not landed yet has an all-NaN plddt column; including it
-    # would put a point at nan and silently drop the arm's line.
-    for k, v in cells.items():
-        if not np.isfinite(v["plddt"].to_numpy(dtype=float)).any():
-            return None
+    # One bootstrap over the arms that ARE present, so each cell's error bars come from a
+    # single shared resample of its init proteins.
     shared, means, draws = bootstrap(cells, "plddt", n_boot, seed)
     out = {}
     for k, m in means.items():
@@ -171,22 +211,45 @@ def cell_point(run: str, n_boot: int, seed: int):
 
 
 def load_deltas(n_boot: int, seed: int):
-    """The 4.2 claim itself, one number per host: delta pLDDT at matched property."""
+    """The 4.2 claim, one number per (host, corrected arm): delta pLDDT at matched property.
+
+    Both corrected arms are tied against the SAME baseline curve (`random|naive`, the
+    Huang-style default), so the two bars answer "what does this method buy over the
+    published default" and are directly comparable to each other. The other question --
+    what the site selection adds ON TOP of the correction -- is their difference, printed
+    below but deliberately NOT drawn: 46 is explicit that the two components are a
+    conjunction and do not stack, and a drawn arrow between two bars reads as a sum.
+    """
     out = []
     for hlabel, root, tag, col in HOSTS_ALL:
-        frames, meta = host_frames(root, tag)
-        if len(meta) < 2:
-            print(f"{hlabel}: {len(meta)} folded cell(s) -- no matched-property read yet")
-            continue
-        _sh, means, draws = joint_draws(frames, n_boot, seed)
-        got = matched_delta(means, draws, meta, n_boot)
-        if got is None:
-            print(f"{hlabel}: no baseline pair brackets the corrected arm's property")
-            continue
-        d, (lo, hi), ratio, nd = got
-        out.append((hlabel, col, d, lo, hi, ratio))
-        print(f"{hlabel}: matched-property delta = {d:+.2f} pLDDT [{lo:+.2f}, {hi:+.2f}]"
-              f" at {ratio:.1f}x fewer edits ({nd}/{n_boot} draws usable)")
+        per_arm = {}
+        for target in TARGET_ARMS:
+            # Re-fit per target arm: a host that lacks GPS-0 must still get its GPS_BASE
+            # read, and requiring all three arms everywhere would delete the 8M/500M panel.
+            frames, meta = host_frames(root, tag, arms=(BASE, target))
+            if len(meta) < 2:
+                if target is GPS_BASE:
+                    print(f"{hlabel}: {len(meta)} folded cell(s) -- no matched-property read")
+                continue
+            _sh, means, draws = joint_draws(frames, n_boot, seed)
+            got = matched_delta(means, draws, meta, n_boot, target=target)
+            if got is None:
+                print(f"{hlabel} / {target}: no baseline pair brackets this arm's property")
+                continue
+            d, (lo, hi), ratio, nd = got
+            per_arm[target] = (d, lo, hi, ratio)
+            out.append((hlabel, col, target, d, lo, hi, ratio))
+            print(f"{hlabel} / {ARM_STYLE[target][0]}: matched-property delta = "
+                  f"{d:+.2f} pLDDT [{lo:+.2f}, {hi:+.2f}] at {ratio:.1f}x fewer edits "
+                  f"({nd}/{n_boot} draws usable)")
+        if GPS_BASE in per_arm and GPS_0 in per_arm:
+            # The conjunction's increment, as a number only. Its two inputs are tied at
+            # DIFFERENT anchor properties (each arm's own cheapest cell), so this is a
+            # difference of two matched reads, not itself a matched read -- which is the
+            # second reason it is not drawn.
+            inc = per_arm[GPS_0][0] - per_arm[GPS_BASE][0]
+            print(f"{hlabel}: GPS-0 minus correction-alone = {inc:+.2f} pLDDT "
+                  f"(between-run SD {SEED_SD_PLDDT}; 46: conjunction, not synergy)")
     return out
 
 
@@ -195,19 +258,23 @@ def load_plane(n_boot: int, seed: int):
     for hlabel, root, tag, col in HOSTS_ALL:
         rows = []
         for clabel, frag, edits in CELLS:
-            run = f"{root}/steering_diffmean_hydro_hre_random_gravy_{frag}{tag}"
-            if not os.path.isdir(run):
-                print(f"{hlabel}: {clabel} not on disk")
-                continue
-            got = cell_point(run, n_boot, seed)
+            got = cell_point(root, frag, tag, n_boot, seed)
             if got is None:
-                print(f"{hlabel}: {clabel} has no folded rows yet -- skipped")
+                print(f"{hlabel}: {clabel} has no usable folded rows -- skipped")
                 continue
             pt, n = got
             rows.append((clabel, edits, pt, n))
-            print(f"{hlabel} {clabel} (~{edits} ed, n={n}): "
-                  f"baseline prop={pt[BASE]['prop']:+.3f} pLDDT={pt[BASE]['fold']:.1f} | "
-                  f"corrected prop={pt[GPS_BASE]['prop']:+.3f} pLDDT={pt[GPS_BASE]['fold']:.1f}")
+            bits = " | ".join(f"{ARM_STYLE[a][0]} prop={pt[a]['prop']:+.3f}"
+                              f" pLDDT={pt[a]['fold']:.1f}"
+                              for a in (BASE, GPS_BASE, GPS_0) if a in pt)
+            print(f"{hlabel} {clabel} (~{edits} ed, n={n}): {bits}")
+            if GPS_BASE in pt and GPS_0 in pt:
+                # The per-budget selection effect. GPS-0's 650M advantage GROWS with the
+                # budget and changes sign, which the matched-property bar (anchored on the
+                # cheapest cell) cannot show; this column is what keeps that readable.
+                print(f"    selection effect at this budget: "
+                      f"{pt[GPS_0]['fold'] - pt[GPS_BASE]['fold']:+.1f} pLDDT at "
+                      f"{pt[GPS_0]['prop'] - pt[GPS_BASE]['prop']:+.3f} property")
         if rows:
             panels.append((hlabel, col, rows))
     return panels
@@ -238,39 +305,63 @@ def fig_plane(panels, deltas, n_boot: int):
 
     for pi, (ax, (hlabel, col, rows)) in enumerate(zip(axes, panels)):
         _frame(ax)
-        for arm, mlabel, ls, mk in ((BASE, "baseline (random + naive)", ":", "D"),
-                                    (GPS_BASE, "+ GLP correction", "-", "o")):
+        present = [a for a in (BASE, GPS_BASE, GPS_0)
+                   if all(a in r[2] for r in rows)]
+        for arm in present:
+            mlabel, ls, mk = ARM_STYLE[arm]
             pts = sorted((r[2][arm]["prop"], r[2][arm]["fold"], r[0]) for r in rows)
             ax.plot([p[0] for p in pts], [p[1] for p in pts], ls, color=col, lw=1.6,
-                    zorder=2)
+                    alpha=1.0 if arm != GPS_0 else 0.75, zorder=2)
             for r in rows:
                 p = r[2][arm]
                 ax.errorbar([p["prop"]], [p["fold"]],
                             xerr=[[p["prop"] - p["prop_ci"][0]], [p["prop_ci"][1] - p["prop"]]],
                             yerr=[[p["fold"] - p["fold_ci"][0]], [p["fold_ci"][1] - p["fold"]]],
                             fmt=mk, ms=6.5, color=col, mec=col,
-                            mfc=col if arm == GPS_BASE else style.SURFACE,
+                            # Hollow = no correction. Both corrected arms are filled, so
+                            # the marker shape (o vs s) is what separates them.
+                            mfc=style.SURFACE if arm == BASE else col,
                             ecolor=col, elinewidth=1.0, capsize=2, alpha=0.95,
                             label=mlabel if r is rows[0] else None, zorder=3)
-                ax.annotate(r[0], (p["prop"], p["fold"]), textcoords="offset points",
-                            xytext=(6, 5), fontsize=6.8, color=style.MUTED)
+                if arm == BASE:
+                    # Budget labels once per cell, on the baseline only: three arms at the
+                    # same budget sit close enough that three copies collide.
+                    ax.annotate(r[0], (p["prop"], p["fold"]), textcoords="offset points",
+                                xytext=(6, 5), fontsize=6.8, color=style.MUTED)
 
-        # The horizontal read, at the corrected arm's cheapest cell.
+        # The horizontal read, one tie per corrected arm, each at ITS OWN cheapest cell and
+        # each against the same baseline curve.
         lo = min(rows, key=lambda r: r[1])
-        tgt = lo[2][GPS_BASE]["prop"]
-        cr = crossing(rows, tgt)
-        if cr is not None:
+        ties = [a for a in TARGET_ARMS if a in present]
+        # The two ties land at nearly the same property (each arm's cheapest cell steers
+        # about equally), so labelling them in place overlaps them. The lines are drawn on
+        # the plane; their NUMBERS go in one block in the corner, which also keeps the two
+        # readable as a pair rather than as two unrelated annotations.
+        notes = []
+        for arm in ties:
+            tgt = lo[2][arm]["prop"]
+            cr = crossing(rows, tgt)
+            if cr is None:
+                continue
             ybase, ebase = cr
-            ycorr = lo[2][GPS_BASE]["fold"]
-            ax.plot([tgt, tgt], [ybase, ycorr], color=style.INK, lw=1.0, ls="--", zorder=4)
+            ycorr = lo[2][arm]["fold"]
+            solid = arm is GPS_0
+            ax.plot([tgt, tgt], [ybase, ycorr], color=style.INK, lw=1.1,
+                    ls="-" if solid else "--", alpha=0.9, zorder=4)
             ax.plot([tgt], [ybase], "x", color=style.INK, ms=7, mew=1.6, zorder=5)
-            ax.annotate(f"same property, {ebase / lo[1]:.1f}x the edits\n"
-                        f"{ycorr - ybase:+.1f} pLDDT  (between-run SD {SEED_SD_PLDDT})",
-                        (tgt, 0.5 * (ybase + ycorr)), textcoords="offset points",
-                        xytext=(9, -4), fontsize=7.2, color=style.INK)
-        else:
+            notes.append(f"{'GPS-0' if solid else 'correction'}:"
+                         f" {ycorr - ybase:+.1f} pLDDT at {ebase / lo[1]:.1f}x the edits")
+        if not notes:
             ax.text(0.5, 0.04, "no bracketing baseline point for the matched-property read",
                     transform=ax.transAxes, ha="center", fontsize=7.2, color=style.MUTED)
+        else:
+            ax.text(0.975, 0.965, "at matched property, vs the baseline curve\n"
+                    + "\n".join(notes)
+                    + f"\n(between-run SD {SEED_SD_PLDDT} pLDDT)",
+                    transform=ax.transAxes, ha="right", va="top", fontsize=7.0,
+                    color=style.INK, linespacing=1.45,
+                    bbox=dict(boxstyle="round,pad=0.42", fc=style.SURFACE,
+                              ec=style.BASELINE, lw=0.7, alpha=0.93), zorder=6)
 
         ns = sorted({r[3] for r in rows})
         ax.set_title(f"{chr(ord('a') + pi)}. {hlabel}\n"
@@ -288,18 +379,30 @@ def fig_plane(panels, deltas, n_boot: int):
         # One bar per host: the dashed tie of that host's panel, read as a number. Each
         # bar IS the vertical gap the panel to its left draws, so the two must agree --
         # which is why the edit ratio is written on the bar rather than floated above it.
+        # Two bars per host where GPS-0 ran: the correction alone (hatched) and GPS-0
+        # (solid), both against the same baseline curve. Grouped by host and in the panel
+        # order, so a bar lines up with the tie it restates.
         ys = np.arange(len(deltas))[::-1]        # first host at the top, as in the panels
-        for y, (hlabel, col, d, lo, hi, ratio) in zip(ys, deltas):
-            ax.barh(y, d, height=0.46, color=col, alpha=0.85, zorder=2)
+        for y, (hlabel, col, arm, d, lo, hi, ratio) in zip(ys, deltas):
+            ax.barh(y, d, height=0.62, color=col, alpha=0.85, zorder=2,
+                    hatch=None if arm is GPS_0 else "///",
+                    edgecolor=style.SURFACE, lw=0.0)
             ax.errorbar([d], [y], xerr=[[d - lo], [hi - d]], fmt="none", ecolor=style.INK,
                         elinewidth=1.2, capsize=3, zorder=4)
             # The number itself, past the CI's right cap so it never lands on the bar.
-            ax.annotate(f"{d:+.1f} pLDDT", (hi, y), textcoords="offset points",
-                        xytext=(6, 0), fontsize=7.6, color=style.INK, ha="left", va="center",
+            ax.annotate(f"{d:+.1f}", (hi, y), textcoords="offset points",
+                        xytext=(6, 0), fontsize=7.4, color=style.INK, ha="left", va="center",
                         zorder=5)
-            # What was paid for it, inside the bar: a saving, not a second effect.
-            ax.annotate(f"at {ratio:.1f}x fewer edits", (0.3, y), fontsize=6.9,
-                        color=style.SURFACE, ha="left", va="center", zorder=5)
+            # What was paid for it. Inside the bar when it fits (a saving, not a second
+            # effect); past the number otherwise, because a short bar -- which is exactly
+            # the case worth reading, GPS-0 at 650M -- had it spilling across the axis.
+            if d > 6.0:
+                ax.annotate(f"{ratio:.1f}x fewer edits", (0.35, y), fontsize=6.3,
+                            color=style.SURFACE, ha="left", va="center", zorder=5)
+            else:
+                ax.annotate(f"({ratio:.1f}x fewer edits)", (hi, y),
+                            textcoords="offset points", xytext=(34, 0), fontsize=6.3,
+                            color=style.MUTED, ha="left", va="center", zorder=5)
         # The seed term, not a reference line: a band either side of zero. 61 measured it
         # between two runs of ONE configuration, so a bar that does not clear the band is
         # inside what re-running the same cell can produce.
@@ -307,23 +410,29 @@ def fig_plane(panels, deltas, n_boot: int):
                    zorder=1)
         ax.axvline(0, color=style.BASELINE, lw=0.9, zorder=3)
         ax.set_yticks(ys)
-        ax.set_yticklabels([h.replace(" - ", "\n") for h, *_ in deltas], fontsize=7.8)
+        ax.set_yticklabels([f"{h.replace(' - ', ' ')}\n{'GPS-0' if a is GPS_0 else 'correction only'}"
+                            for h, _c, a, *_ in deltas], fontsize=6.8)
         ax.set_ylim(-0.6, len(deltas) - 0.4)
-        ax.margins(x=0.22)
-        ax.set_xlabel("delta pLDDT at matched property\n(corrected - baseline; bar, with 95% CI)",
+        ax.margins(x=0.30)
+        ax.set_xlabel("delta pLDDT at matched property\n(arm - baseline curve; bar, 95% CI)",
                       fontsize=8.5, color=style.SECONDARY)
-        ax.set_title(f"{chr(ord('a') + len(panels))}. each panel's dashed tie, as a number"
+        ax.set_title(f"{chr(ord('a') + len(panels))}. each panel's ties, as numbers"
+                     f"\nhatched = correction only, solid = GPS-0"
                      f"\ngrey = +-1 between-run SD ({SEED_SD_PLDDT} pLDDT)",
-                     fontsize=8.8, color=style.SECONDARY, loc="left")
+                     fontsize=8.2, color=style.SECONDARY, loc="left")
 
     fig.suptitle("At matched property, does the correction's budget saving come back as"
                  " structure?", fontsize=10.5, color=style.INK, x=0.012, ha="left", y=0.992)
     fig.text(0.012, 0.012, "Each path is one arm over three edit budgets, alpha=5 raw. Read"
-             " HORIZONTALLY: at equal property the corrected arm uses fewer edits, and the"
-             f" dashed tie is what that is worth in pLDDT.\n{n_boot} bootstrap draws over"
-             " init proteins; single seed per cell. The grey band in the last panel is the"
-             " between-run SD of one configuration (61), not a significance threshold.",
-             fontsize=6.8, color=style.MUTED, ha="left", va="bottom")
+             " HORIZONTALLY: at equal property an arm that uses fewer edits lands further"
+             " left on the baseline curve, and the tie is what that is worth in pLDDT."
+             " GPS-0 = the correction plus density site selection; it ran only for the two"
+             f" 1B-prior families, so panel a has two arms.\n{n_boot} bootstrap draws over"
+             " init proteins; single seed per cell. The grey band is the between-run SD of"
+             " one configuration (61; 62 measured a three-seed RANGE of 2.9 pLDDT), not a"
+             " significance threshold. Each tie is anchored on its own arm's cheapest cell,"
+             " so the two bars per host are not a decomposition and do not sum.",
+             fontsize=6.6, color=style.MUTED, ha="left", va="bottom")
     fig.tight_layout(rect=(0, 0.06, 1, 0.95))
     return fig
 

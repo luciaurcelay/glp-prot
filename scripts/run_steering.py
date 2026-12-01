@@ -3857,6 +3857,16 @@ def main():
                                     rank_fn=_record_ranks,
                                     degen_fn=_record_degen,
                                     corr_selection=args.correct_selection,
+                                    # §63/§63.1 ran five cells BEFORE this line existed.
+                                    # `--steer-scope` was parsed (:2710), validated
+                                    # (:2783-2798) and recorded in log_summary (:3031), but
+                                    # never reached here, so the default "masked" applied
+                                    # and the `all`/`probe` branch at :1040-1160 was dead
+                                    # code. All five cells came out byte-identical to the
+                                    # plain masked cell and to each other -- a flag that
+                                    # named the run dir, asserted itself in summary.json,
+                                    # and changed nothing. Same failure shape as §64.
+                                    steer_scope=args.steer_scope,
                                     n_correct=args.n_correct)
 
                             if args.n_candidates > 1:
