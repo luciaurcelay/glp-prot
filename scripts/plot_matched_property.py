@@ -333,12 +333,24 @@ def crossing(rows, target_prop: float):
 
 
 def fig_plane(panels, deltas, n_boot: int):
+    # {host: best (smallest) selection-contrast p across its budgets}, for panel d's note.
+    sel_summary = {}
+    for hlabel, _col, rows in panels:
+        ps = [r[2]["_sel"]["p"] for r in rows if r[2].get("_sel")]
+        if ps:
+            sel_summary[hlabel] = min(ps)
+
     ncol = len(panels) + (1 if deltas else 0)
     fig, axes = plt.subplots(1, ncol, figsize=(5.9 * len(panels) + (3.4 if deltas else 0),
                                                5.3),
                              gridspec_kw={"width_ratios": [1] * len(panels) + ([0.6] if deltas else [])})
     axes = np.atleast_1d(axes)
     fig.patch.set_facecolor(style.SURFACE)
+
+    # {(host, arm): (delta, lo, hi)} so a panel's box and panel d read ONE source. They
+    # are the same numbers and were previously computed in two places, with the 1% verdict
+    # attached in only one of them -- which is what made the rule look absent from b and c.
+    delta_by = {(h, a): (d, lo, hi) for h, _c, a, d, lo, hi, _r in deltas}
 
     for pi, (ax, (hlabel, col, rows)) in enumerate(zip(axes, panels)):
         _frame(ax)
@@ -394,8 +406,16 @@ def fig_plane(panels, deltas, n_boot: int):
             ax.plot([tgt, tgt], [ybase, ycorr], color=style.INK, lw=1.1,
                     ls="-" if solid else "--", alpha=0.9, zorder=4)
             ax.plot([tgt], [ybase], "x", color=style.INK, ms=7, mew=1.6, zorder=5)
+            # The 1% verdict on THIS number, from the same bootstrap panel d uses.
+            dd = delta_by.get((hlabel, arm))
+            verdict = ""
+            if dd is not None:
+                _d, dlo, dhi = dd
+                verdict = (f"  [{CI_LABEL} CI {dlo:+.1f}, {dhi:+.1f}"
+                           f" -> 1%: {'passes' if (dlo > 0 or dhi < 0) else 'n.s.'}]")
             notes.append(f"{'GPS-0' if solid else 'correction'}:"
-                         f" {ycorr - ybase:+.1f} pLDDT at {ebase / lo[1]:.1f}x the edits")
+                         f" {ycorr - ybase:+.1f} pLDDT at {ebase / lo[1]:.1f}x the edits"
+                         + verdict)
         if not notes:
             ax.text(0.5, 0.04, "no bracketing baseline point for the matched-property read",
                     transform=ax.transAxes, ha="center", fontsize=7.2, color=style.MUTED)
@@ -409,13 +429,21 @@ def fig_plane(panels, deltas, n_boot: int):
                 notes.append(f"GPS-0 vs correction, best budget: p={best['p']:.2f}"
                              + (" (1%: PASSES)" if best["p"] < ALPHA_LEVEL
                                 else " (1%: n.s.)"))
-            ax.text(0.975, 0.965, "at matched property, vs the baseline curve\n"
+            ax.text(0.975, 0.965, f"at matched property, vs the baseline curve"
+                    f"  ({CI_LABEL} CI, 29's 1% rule)\n"
                     + "\n".join(notes)
                     + f"\n(between-run SD {SEED_SD_PLDDT} pLDDT)",
                     transform=ax.transAxes, ha="right", va="top", fontsize=7.0,
                     color=style.INK, linespacing=1.45,
                     bbox=dict(boxstyle="round,pad=0.42", fc=style.SURFACE,
                               ec=style.BASELINE, lw=0.7, alpha=0.93), zorder=6)
+
+        # Headroom for the note box. It is anchored at the top of the axes and the data
+        # slopes down-right, so without this it sits ON the cheapest-budget points -- the
+        # ones the matched-property read is anchored on, i.e. exactly the points a reader
+        # needs to see. Expand the top rather than shrink the box.
+        y0, y1 = ax.get_ylim()
+        ax.set_ylim(y0, y1 + 0.42 * (y1 - y0))
 
         ns = sorted({r[3] for r in rows})
         ax.set_title(f"{chr(ord('a') + pi)}. {hlabel}\n"
@@ -445,18 +473,18 @@ def fig_plane(panels, deltas, n_boot: int):
                         elinewidth=1.2, capsize=3, zorder=4)
             # The number itself, past the CI's right cap so it never lands on the bar.
             ax.annotate(f"{d:+.1f}", (hi, y), textcoords="offset points",
-                        xytext=(6, 0), fontsize=7.4, color=style.INK, ha="left", va="center",
-                        zorder=5)
-            # What was paid for it. Inside the bar when it fits (a saving, not a second
-            # effect); past the number otherwise, because a short bar -- which is exactly
-            # the case worth reading, GPS-0 at 650M -- had it spilling across the axis.
-            if d > 6.0:
-                ax.annotate(f"{ratio:.1f}x fewer edits", (0.35, y), fontsize=6.3,
-                            color=style.SURFACE, ha="left", va="center", zorder=5)
-            else:
-                ax.annotate(f"({ratio:.1f}x fewer edits)", (hi, y),
-                            textcoords="offset points", xytext=(34, 0), fontsize=6.3,
-                            color=style.MUTED, ha="left", va="center", zorder=5)
+                        xytext=(7, 3.5), fontsize=8.0, color=style.INK, ha="left",
+                        va="center", zorder=5, fontweight="semibold")
+            # THE VERDICT, on the bar it belongs to. The intervals are 99%, so "excludes
+            # zero" IS the 1% rule for this contrast -- which is the whole reason the
+            # figure moved to 99%, and it was previously stated only in a 6.6pt footer
+            # and a corner note on two of the four panels. A reader quotes this panel.
+            passes = lo > 0 or hi < 0
+            ax.annotate(f"1%: {'passes' if passes else 'n.s.'}"
+                        f"  ({ratio:.1f}x fewer edits)",
+                        (hi, y), textcoords="offset points", xytext=(7, -7.5),
+                        fontsize=6.4, color=style.INK if passes else style.MUTED,
+                        ha="left", va="center", zorder=5)
         # The seed term, not a reference line: a band either side of zero. 61 measured it
         # between two runs of ONE configuration, so a bar that does not clear the band is
         # inside what re-running the same cell can produce.
@@ -467,13 +495,22 @@ def fig_plane(panels, deltas, n_boot: int):
         ax.set_yticklabels([f"{h.replace(' - ', ' ')}\n{'GPS-0' if a is GPS_0 else 'correction only'}"
                             for h, _c, a, *_ in deltas], fontsize=6.8)
         ax.set_ylim(-0.6, len(deltas) - 0.4)
-        ax.margins(x=0.30)
+        ax.margins(x=0.46)
         ax.set_xlabel(f"delta pLDDT at matched property\n(arm - baseline curve; bar, {CI_LABEL} CI)",
                       fontsize=8.5, color=style.SECONDARY)
+        # The selection contrast's verdict, named here because this panel is what gets
+        # quoted and because GPS-0's two bars invite exactly that comparison by eye.
+        sel_note = ""
+        if sel_summary:
+            best = min(sel_summary.values())
+            sel_note = (f"\nGPS-0 vs correction (not a bar here): best p={best:.2f}"
+                        f" -> {'passes' if best < ALPHA_LEVEL else 'n.s.'} at 1%")
         ax.set_title(f"{chr(ord('a') + len(panels))}. each panel's ties, as numbers"
                      f"\nhatched = correction only, solid = GPS-0"
-                     f"\ngrey = +-1 between-run SD ({SEED_SD_PLDDT} pLDDT)",
-                     fontsize=8.2, color=style.SECONDARY, loc="left")
+                     f"\nverdicts are 29's 1% rule: does the {CI_LABEL} CI exclude zero"
+                     f"\ngrey = +-1 between-run SD ({SEED_SD_PLDDT} pLDDT), NOT a threshold"
+                     + sel_note,
+                     fontsize=7.6, color=style.SECONDARY, loc="left")
 
     fig.suptitle("At matched property, does the correction's budget saving come back as"
                  " structure?", fontsize=10.5, color=style.INK, x=0.012, ha="left", y=0.992)
