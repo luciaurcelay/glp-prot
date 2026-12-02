@@ -53,11 +53,13 @@ HOSTS = [
      [(3, "uniref50_100m_4096_b3"), (6, "uniref50_100m_4096_b6"),
       (12, "uniref50_100m_4096_b12"), (24, "uniref50_100m_4096_b24"),
       (42, "uniref50_100m_4096_b42"), (48, "uniref50_100m_4096_b48")],
-     (24, "esm8m_1b_stream_d24_fdown")),
+     {"own": (24, "esm8m_1b_stream_d24_fdown"),
+      "shared": (24, "esm8m_1b_stream_d24_fd100m")}),
     ("ESM-2-650M", 1, "s",
      [(3, "esm650m_100m_4096_d3"), (6, "esm650m_100m_4096_d6"),
       (12, "esm650m_100m_4096_d12"), (24, "esm650m_100m_4096_d24")],
-     (24, "esm650m_1b_stream_d24_fdown")),
+     {"own": (24, "esm650m_1b_stream_d24_fdown"),
+      "shared": (24, "esm650m_1b_stream_d24")}),
 ]
 DASH_100M = (0, (5, 2))   # budget is the dash, as in the other scaling figures
 
@@ -80,12 +82,28 @@ def _fd(run: str):
     return {"fd": hit[0]["fd"], "floor": d["lower_bound"], "store": store}
 
 
-def main() -> None:
+def main(grading: str = "own") -> None:
+    """Draw the figure under one grading convention: "own" or "shared".
+
+    "own" is Luo et al. 3.1 -- each run against the pool it trained on -- and is the
+    default because it is what the paper prescribes. Its cost is that the 1B marker is a
+    distance to a different target than the curve, so no percentage is printed.
+
+    "shared" grades the 1B cell on the depth scan's own store, which the configs confirm
+    (same store_dir, same floor to four decimals). Then every cell in a panel is a
+    distance to ONE target, the percentage is a quantity, and the figure answers "does
+    more data help" -- at the cost of grading the 1B model on a pool it never trained on,
+    where the 100M models are at home. Neither convention is the honest one on its own;
+    they bracket the answer, and the cell that would close the bracket (the 100M model on
+    the 1B pool) has never been run.
+    """
+    assert grading in ("own", "shared"), grading
     style.apply_style()
     import matplotlib.pyplot as plt
 
     fig, axes = plt.subplots(1, 2, figsize=(11.6, 4.8))
-    for ax, (host, slot, marker, grid, (b1_depth, b1_run)) in zip(axes, HOSTS):
+    for ax, (host, slot, marker, grid, b1_cells) in zip(axes, HOSTS):
+        b1_depth, b1_run = b1_cells[grading]
         c = style.color(slot)
         got = [(d, _fd(r)) for d, r in grid]
         missing = [d for (d, _), (_, m) in zip(grid, got) if m is None]
@@ -181,8 +199,10 @@ def main() -> None:
         ax.legend(loc="lower left", fontsize=9, frameon=False, handlelength=3.4)
 
     fig.tight_layout()
-    print("saved", style.save_fig(fig, "docs/figures/fd_depth_8m_650m.png"))
+    name = ("docs/figures/fd_depth_8m_650m.png" if grading == "own"
+            else "docs/figures/fd_depth_shared_8m_650m.png")
+    print("saved", style.save_fig(fig, name))
 
 
 if __name__ == "__main__":
-    main()
+    main("shared" if "--shared-pool" in sys.argv else "own")
