@@ -20,12 +20,14 @@ Every number below is from a run on disk. Section references (§) point to
    *same proteins* as the positives, so Table 1's AUC measures **where inside the right
    protein** a unit fires, never **which proteins** it fires on. Both results are true and
    they are about different questions.
-2. **The steering method splits in two, and only one half transfers.** The GLP
-   **correction** moves the property at both hosts (650M: +0.095/+0.163; GPS-0 over the
-   Huang-style default +0.117, all significant). The **density site selection** — GPS-0's
-   other half — helps at 8M, costs 3.69 pLDDT at 650M, and its ordering against Huang's
-   own rule *inverts* between hosts. At 650M `random` dominates both other site rules on
-   both axes.
+2. **The steering method splits in two, and only one half transfers — so the method is
+   the correction alone.** The GLP **correction** moves the property at both hosts (650M:
+   +0.095/+0.163; GPS-0 over the Huang-style default +0.117), and at **matched efficacy**
+   on the full 650M grid it also buys structure: **+4.07 pLDDT [+2.69, +5.51]** on the
+   preregistered estimator, +0.04 pTM. The **density site selection** — GPS-0's other
+   half — helps at 8M (+2.49) and **costs** at 650M (−2.47 at matched efficacy, −3.69 at
+   matched α); its ordering against Huang's own rule *inverts* between hosts, and at 650M
+   `random` dominates both other site rules on both axes.
 3. **The foldability axis has a seed-noise floor we had been reading through.** Three
    seeds of one configuration put the correction's ΔpLDDT at **−0.07 / +0.43 / +2.79**.
    No single-cell foldability conclusion on this branch — ours included — is safe at the
@@ -269,7 +271,40 @@ same cell and same starting proteins as the 8M parent:
   **−3.1 / −2.7 / +1.9 pLDDT** at 2.5 / 5 / 10%. *Do not quote §56's non-transfer as
   budget-independent.*
 
-### 4.2 Huang's own site rule, finally on the same grid (§63.2)
+### 4.2 Matched efficacy at 650M — both halves measured (§57.1)
+
+The comparison §56 said it could not settle (it was at matched *α*) was run at matched
+**efficacy** on the 650M budget grid. The two halves of GPS-0 answer in opposite
+directions, which is the cleanest statement of the month's steering result.
+
+**The site selection fails** — gravy constant-budget diagonal, `off_manifold` − `random`,
+corrected arm, preregistered `+comp` estimator:
+
+| | raw | +comp |
+|---|---|---|
+| 8M | +1.78 [−0.37, +4.39] | **+2.49 [+0.23, +4.90]** |
+| 650M | **−2.49 [−4.45, −0.75]** | **−2.47 [−4.38, −0.70]** |
+
+Near-symmetric inversion, pTM agreeing at 650M (−0.04), and it replicates in the naive arm
+(+1.84 / −1.93), so it is the rule and not an interaction with the correction.
+
+**The correction alone succeeds** — and this is the one place on the branch where its
+foldability half transfers. The three-cell diagonal could not detect this contrast even at
+8M, so the six missing `random` cells were generated at 650M (23 Nov, all nine 240/240):
+
+| grid | pLDDT raw | pLDDT +comp | pTM +comp |
+|---|---|---|---|
+| 8M, full 9 cells | +1.59 [+0.13, +3.29] | — | +0.02 [+0.01, +0.04] |
+| 650M, 3-cell diagonal | +1.08 [−0.28, +2.59] | — | +0.00 [−0.01, +0.01] |
+| **650M, full 9 cells** | **+1.46 [+0.14, +2.93]** | **+4.07 [+2.69, +5.51]** | **+0.04 [+0.02, +0.06]** |
+
+So **"the foldability half never transfers to 650M" is true of the selection and false of
+the correction** — the two must be quoted separately. Caveats: 100M prior (the grid exists
+only there, and §60.2 shows the prior can flip significance); `+comp` is the preregistered
+estimator and is 2.8× the raw one; the frontier estimator is silent rather than supporting
+(only the 0.25 target is reachable); single seed per cell.
+
+### 4.3 Huang's own site rule, finally on the same grid (§63.2)
 
 `relatedness` (Huang et al. Algorithm 1) had only ever existed for one of four families
 and on a different alpha grid from everything it was compared against. Now run at seven
@@ -285,7 +320,7 @@ alphas on all four families (560 rows each). At α=5, corrected arm (property / 
 dominates both other rules on both axes.** Huang's rule is resolved the wrong way at both
 hosts, but for different reasons: it pays pLDDT at 8M and simply steers less at 650M.
 
-### 4.3 Where to repair, not where to edit (§59) — discarded, with a keeper
+### 4.4 Where to repair, not where to edit (§59) — discarded, with a keeper
 
 A new axis: apply the correction to only m of the T masked positions, chosen by the
 prior. **Verdict: DISCARD** under its own preregistered rule — targeted vs random at
@@ -299,13 +334,13 @@ constraint on every "apply the prior more cheaply" design — you cannot buy a f
 it. And m<T is not even cheaper: the loop computes the correction over all T and the
 ranking calls the prior a second time.
 
-### 4.4 The budget is the only knob (§60.1)
+### 4.5 The budget is the only knob (§60.1)
 
 The nine (R, T) cells collapse onto **one curve per host, ordered by the product R×T**;
 every (R, T) split at matched budget is null on both axes at both hosts. There is no
 cleverer parametrisation to find.
 
-### 4.5 The dose grid, and today's 1% result
+### 4.6 The dose grid, and today's 1% result
 
 Four edit budgets (1 / 2.5 / 5 / 10% of L per round × 10 rounds) at three host×prior
 families. Read at **matched property** (the correction reaches a given property with fewer
@@ -323,7 +358,7 @@ preregistered 1% rule:
   curve makes the crossing ambiguous), so **no tie on that figure now excludes zero at
   99%**, where three of five did. That is a loss of resolution, not a reversal.
 
-### 4.6 Cross-flow conditioning (§58) — verdict withdrawn
+### 4.7 Cross-flow conditioning (§58) — verdict withdrawn
 
 A conditioned flow instead of steer+correct. The first read said the gate failed (0.53
 conditioning AUC, samples 44× off-manifold); the preregistered sanity check then came back
@@ -390,10 +425,12 @@ an interval crossing zero — **the error was changing a conclusion, not just a 
 - At 650M, more training activations help the prior; at 8M, depth helps and data does not.
 
 **Open, in rough priority order**
-1. **Matched-efficacy GPS-0 at 650M** (§57) — still never run, and it is the cell that
-   decides whether the editing half is presented as a method or as a host-dependent
-   finding. A cheap hypothesis is on record: the two hosts are hooked at different
-   *relative* depths (0.67 vs 0.55), which is testable against material already on disk.
+1. **Matched efficacy at the 1B prior.** The cell §57 asked for is **measured** (§4.2,
+   §57.1) but only with the 100M prior, and §60.2 shows the prior can flip whether a 650M
+   contrast is significant. Charge and instability are also still gravy-only here:
+   `chain_me650_chargeinst.sh` is written and has **never been launched**. A cheap
+   hypothesis for the host reversal is on record — the two hosts are hooked at different
+   *relative* depths (0.67 vs 0.55) — and is testable against material already on disk.
 2. **`off_manifold` at the high-budget end on 650M with the 1B prior** — the current
    cross-host comparison pits 650M's weakest cell against 8M's weakest.
 3. **The scope axis** (§63) — `--steer-scope all` / `probe`, i.e. Huang-faithful

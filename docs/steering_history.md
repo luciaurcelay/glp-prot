@@ -5072,6 +5072,69 @@ paper asserts a negative its own data refutes, and the sentence has to become th
 attenuated positive. The §19.3 ban on *absolute* diffusion loss as a quality metric is
 unaffected.
 
+### §57.1 AMENDMENT — §57's header says NOT RUN and that is now wrong (logged 2026-12-02)
+
+§57 was written 2026-11-16 and its title still reads "NOT RUN". **Both halves of the
+matched-efficacy question at 650M were measured within the following week**, and the entry
+was never amended, so a later reader (and a monthly summary written off it) repeated "never
+run" for a cell that exists. Correcting that here rather than editing §57's text, per the
+append-only rule.
+
+**(a) The site rules at matched efficacy, 650M — measured, and it answers §57 against
+GPS-0.** `plot_hre_matched_efficacy.py` on the gravy constant-budget diagonal (4×8, 8×4,
+16×2 — 32 edits, both rules, both arms, 100M prior), read 2026-11-16, drawn in
+`docs/figures/hre_matched_efficacy_650m.png` (2026-11-13) and reported in commit 6323628:
+
+| contrast: `off_manifold` − `random`, corrected arm | raw | +comp (preregistered) |
+|---|---|---|
+| 8M | +1.78 [−0.37, +4.39] | **+2.49 [+0.23, +4.90]\*** |
+| 650M | **−2.49 [−4.45, −0.75]\*** | **−2.47 [−4.38, −0.70]\*** |
+
+pTM agrees at 650M (−0.04 [−0.06, −0.01]). The inversion replicates in the **naive** arm
+(8M +1.84\*, 650M −1.93\*), so it is the selection rule and not an interaction with the
+correction. **So §57's "does not survive" branch is the one that fired**: at matched
+efficacy, not only at matched α, the density selection costs foldability at 650M. §56's
+verdict stands on the comparison §56 itself said could not settle it.
+
+**(b) The CORRECTION alone at matched efficacy, 650M — measured, positive, and it is the
+one number on this branch where the correction's foldability half transfers.**
+`chain_me650_randomgrid.sh` completed the six missing `random` cells at 650M on 2026-11-23
+(all nine 240/240 folded, log `chain_logs/me650_rnd_20261123_175815.log`), because the
+three-cell diagonal cannot detect this contrast even at 8M. Corrected − naive, OLS of the
+metric on efficacy plus an arm dummy, paired per resample:
+
+| grid | pLDDT raw | pLDDT +comp (preregistered) | pTM +comp |
+|---|---|---|---|
+| 8M, full 9 cells | +1.59 [+0.13, +3.29]\* | — | +0.02 [+0.01, +0.04]\* |
+| 8M, 3-cell diagonal only | −0.48 [−2.15, +1.12] | — | −0.00 [−0.01, +0.01] |
+| 650M, 3-cell diagonal | +1.08 [−0.28, +2.59] | — | +0.00 [−0.01, +0.01] |
+| **650M, full 9 cells** | **+1.46 [+0.14, +2.93]\*** | **+4.07 [+2.69, +5.51]\*** | **+0.04 [+0.02, +0.06]\*** |
+
+The diagonal's null at 650M was an **underpowered instrument**, not a refutation: the
+estimator needs cells spanning a range of efficacy and three points at a fixed 32-edit
+budget do not supply it — demonstrated at 8M, where the full grid finds the effect on both
+metrics and the diagonal does not.
+
+**This qualifies a sentence repeated across §56, §60.2 and §60.3**: "the foldability half
+never transfers positively at 650M" is true of the **selection** half and false of the
+**correction** half. Quote the two separately, as §60.3 already demands for the three
+contrasts.
+
+Four caveats that travel with (b):
+- **100M prior.** The nine-cell grid exists only there (§60.3's amendment), and §60.2 shows
+  the prior changes whether a 650M contrast is significant. Not measured at the 1B prior.
+- **The preregistered estimator is `+comp`, and it is 2.8× the raw one.** Composition
+  distance enters as a covariate; the two differ enough that the choice must be stated
+  every time, and raw is the conservative one.
+- **The frontier estimator is silent**, not supporting: only the 0.25 target is reachable
+  (216/1000 resamples) and it returns −0.15 [−4.41, +15.08]. The OLS is doing the work.
+- **Single seed per cell** (§61/§62), on a grid whose cells nest by budget.
+
+**What is still genuinely open after this**: the same two contrasts at the **1B prior**;
+charge and instability (`chain_me650_chargeinst.sh` is written and has **never been
+launched** — there is no `me650_ci_*.log`); and seed replicates for `off_manifold`, which
+`chain_seedcheck.sh` did not cover (the `_s1`/`_s2` cells carry rule `random` only, §62).
+
 ## §58 Cross-flow conditioning instead of steer+correct, isolated at one round (2026-11-20, DESIGNED, one gate queued)
 
 The checkpoint is `bsc070459`'s `uniref50_100m_4096_b12_crossfm/checkpoints/crossfm_final_num_epochs_1.pt`
