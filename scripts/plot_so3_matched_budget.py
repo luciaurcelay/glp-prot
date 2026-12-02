@@ -47,10 +47,40 @@ import _bootstrap  # noqa: F401,E402
 
 from glp_plm.experiments import style  # noqa: E402
 from plot_alpha7_families import BASE, GPS_BASE  # noqa: E402
+import plot_matched_property as pmp  # noqa: E402
 from plot_matched_property import crossing, load_deltas, load_plane  # noqa: E402
 
 ARMS = [(BASE, "baseline (no correction)", (0, (1.6, 1.8)), "D", False),
         (GPS_BASE, "+ GLP correction", "-", "o", True)]
+
+#: THE TWO BUDGET GRIDS, and they do not live on the same hosts.
+#:
+#: `frac` is the proportional grid -- 10 rounds x {1, 2.5, 5, 10}% of L -- which ran on
+#: both 1B-prior families. `rxt` is the ORIGINAL Huang-regime grid, R rounds x T edits per
+#: round, nine cells; it ran ONLY against the 500M prior (`uniref50_500m_4096_d24_steering`).
+#: The 1B families have a single r8xt4 cell each, which is a point, not a curve. So "1B
+#: only" and "the RxT grid" cannot both hold, and the rxt figure says 500M in its title
+#: rather than quietly drawing another prior under a 1B heading.
+#:
+#: Edits are R x T exactly (a count budget, not a fraction), which is why the two grids'
+#: x values are not interchangeable even where the numbers coincide.
+GRIDS = {
+    "frac": dict(
+        cells=[("1%", "r10_f1_n20", 13), ("2.5%", "r10_f2.5_n20", 34),
+               ("5%", "r10_f5_n20", 67), ("10%", "r10_f10_n20", 134)],
+        hosts=[h for h in pmp.HOSTS_ALL if "1B" in h[0]],
+        xlabel="edit budget: % of L masked per round x 10 rounds (~ residues rewritten)",
+        note="10 rounds x 1-10% of L",
+        suffix=""),
+    "rxt": dict(
+        cells=[(f"{k}x{t}", f"r{k}_t{t}_n20", k * t)
+               for k in (4, 8, 16) for t in (2, 4, 8)],
+        hosts=[("ESM-2-8M - prior 500M", "runs/uniref50_500m_4096_d24_steering", "",
+                style.ORANGE_MID)],
+        xlabel="edit budget: rounds x edits per round (= residues rewritten)",
+        note="nine (R, T) cells, R x T edits",
+        suffix="_rxt"),
+}
 
 
 def _frame(ax) -> None:
@@ -68,10 +98,17 @@ def fig_plane(panels, deltas):
     """Foldability against property gain; the tie drawn as the horizontal it is."""
     by_host = {h: (d, lo, hi, ratio) for h, _c, t, d, lo, hi, ratio in deltas
                if t == GPS_BASE}
-    fig, axes = plt.subplots(1, len(panels), figsize=(11.4, 4.3))
+    fig, axes = plt.subplots(1, len(panels), figsize=(max(4.3 * len(panels) + 0.6, 8.6), 4.3))
+    axes = np.atleast_1d(axes)
     fig.patch.set_facecolor(style.SURFACE)
     for i, ((hlabel, col, rows), ax) in enumerate(zip(panels, axes)):
         _frame(ax)
+        # ORDERED BY THE EDIT BUDGET, not by the cell's name. For the proportional grid
+        # the two agree; for the RxT grid they do not -- (4,8) and (8,4) and (16,2) are
+        # all 32 edits -- and joining the cells in (R, T) order draws a zigzag that is an
+        # artefact of the ordering. 60.1: the nine cells collapse onto one curve ordered
+        # by the product, which is the curve this draws.
+        rows = sorted(rows, key=lambda r: r[1])
         for arm, _lab, ls, mk, fill in ARMS:
             pts = [(r[2][arm]["prop"], r[2][arm]["fold"]) for r in rows if arm in r[2]]
             if not pts:
@@ -80,6 +117,16 @@ def fig_plane(panels, deltas):
             ax.plot(x, y, ls=ls, lw=1.8, color=col, zorder=3)
             ax.plot(x, y, mk, ms=6, mec=col, mew=1.4,
                     mfc=col if fill else style.SURFACE, ls="none", zorder=4)
+            # Which budget each marker IS. Without it the path is a shape with no
+            # readable abscissa: both arms visit the same budgets but land at different
+            # properties, so position alone does not say which cell a point is.
+            if fill:
+                for (clabel, _e, pt, _n) in rows:
+                    if arm not in pt:
+                        continue
+                    ax.annotate(clabel, xy=(pt[arm]["prop"], pt[arm]["fold"]),
+                                xytext=(0, 8), textcoords="offset points", fontsize=7.5,
+                                color=col, ha="center", va="bottom", zorder=5)
         # The tie: from the CHEAPEST corrected point the baseline curve actually reaches,
         # straight across to it. Cheapest, not richest, because that is load_deltas'
         # anchor rule -- and because the correction's richest cells out-steer every
@@ -115,13 +162,16 @@ def fig_plane(panels, deltas):
     return fig
 
 
-def fig_budget(panels):
+def fig_budget(panels, cells):
     """The same foldability, against the knob: how much structure rewriting costs."""
-    fig, axes = plt.subplots(1, len(panels), figsize=(11.4, 4.0), sharey=False)
+    fig, axes = plt.subplots(1, len(panels), figsize=(max(4.3 * len(panels) + 0.6, 8.6), 4.0),
+                             sharey=False)
+    axes = np.atleast_1d(axes)
     fig.patch.set_facecolor(style.SURFACE)
     for i, ((hlabel, col, rows), ax) in enumerate(zip(panels, axes)):
         _frame(ax)
         ax.grid(color=style.GRID, lw=0.5, axis="y")
+        rows = sorted(rows, key=lambda r: r[1])
         ed = [r[1] for r in rows]
         for arm, _lab, ls, mk, fill in ARMS:
             y = [r[2][arm]["fold"] for r in rows if arm in r[2]]
@@ -130,8 +180,19 @@ def fig_budget(panels):
             ax.plot(x, y, mk, ms=6, mec=col, mew=1.4,
                     mfc=col if fill else style.SURFACE, ls="none", zorder=4)
         ax.set_xscale("log")
-        ax.set_xticks(ed)
-        ax.set_xticklabels([f"{r[0]}\n~{r[1]}" for r in rows], fontsize=8.5)
+        # TICKS CARRY THE BUDGET, NOT THE CELL NAME. Several (R, T) cells share a budget
+        # -- 4x8, 8x4 and 16x2 are all 32 edits -- so one label per x position would name
+        # whichever cell was written last and hide the other two. Their markers stack at
+        # that x instead, which is 60.1's collapse onto the product, drawn rather than
+        # asserted. The cell names are on the matched-property figure, whose x is the
+        # property and so has no collisions.
+        uniq = sorted(set(ed))
+        if len(uniq) == len(ed):          # proportional grid: one cell per budget
+            ax.set_xticks(ed)
+            ax.set_xticklabels([f"{r[0]}\n~{r[1]}" for r in rows], fontsize=8.5)
+        else:                             # RxT: several cells per budget, name nothing
+            ax.set_xticks(uniq)
+            ax.set_xticklabels([f"{e:g}" for e in uniq], fontsize=8.5)
         ax.minorticks_off()
         ax.set_xlim(min(ed) / 1.5, max(ed) * 1.5)
         ax.set_title(hlabel, fontsize=10, color=style.INK, loc="left", pad=8)
@@ -145,7 +206,16 @@ def main() -> None:
     ap.add_argument("--n-boot", type=int, default=4000)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--outdir", default="docs/figures")
+    ap.add_argument("--grid", choices=sorted(GRIDS), default="frac")
     args = ap.parse_args()
+
+    # Rebind the loader module's grid, the pattern plot_hre_matched_efficacy.py already
+    # uses (`CELLS[:] = cs`): load_plane and load_deltas read these as globals, so this
+    # is the supported way to point them at another grid without a second copy of them.
+    g = GRIDS[args.grid]
+    pmp.CELLS[:] = g["cells"]
+    pmp.HOSTS_ALL[:] = g["hosts"]
+    print(f"[grid {args.grid}] {len(g['cells'])} cells x {len(g['hosts'])} host(s)")
 
     panels = load_plane(args.n_boot, args.seed)
     deltas = load_deltas(args.n_boot, args.seed)
@@ -163,31 +233,32 @@ def main() -> None:
     f.suptitle("Foldability at equal property change", fontsize=11.5, color=style.INK,
                x=0.008, ha="left", y=0.985)
     f.text(0.008, 0.925,
-           "Each path is one arm over the edit budgets (1 / 2.5 / 5 / 10% of L per round "
-           "x 10 rounds), alpha=5 raw.\\nArrow: the tie, read horizontally at the "
-           "correction's own property. Panels are not comparable vertically.".replace("\\n", "\n"),
+           f"Each path is one arm over the edit budgets ({g['note']}); alpha=5 raw.\n"
+           f"Labels name the cell; paths run in budget order. Arrow: the tie, read "
+           f"horizontally at the correction's own property.",
            fontsize=8.5, color=style.MUTED, ha="left", va="top")
     f.legend(handles=proxies, loc="upper right", bbox_to_anchor=(0.995, 0.995),
              ncol=1, frameon=False, fontsize=8.5, labelcolor=style.INK, handlelength=2.4)
     f.tight_layout(rect=(0, 0.02, 1, 0.84))
-    f.savefig(out / "so3_matched_efficacy.png", dpi=220, facecolor=style.SURFACE)
-    print(f"wrote {out / 'so3_matched_efficacy.png'}")
+    name = f"so3_matched_efficacy{g['suffix']}.png"
+    f.savefig(out / name, dpi=220, facecolor=style.SURFACE)
+    print(f"wrote {out / name}")
 
-    g = fig_budget(panels)
-    g.suptitle("What rewriting costs: foldability against edit budget", fontsize=11.5,
-               color=style.INK, x=0.008, ha="left", y=0.985)
-    g.text(0.008, 0.925,
-           "Same cells as the property figure, same alpha=5 raw; this is its cost side.\\n"
-           "Absolute levels sit on different foldability floors per family and are not "
-           "comparable between panels.".replace("\\n", "\n"),
-           fontsize=8.5, color=style.MUTED, ha="left", va="top")
-    g.legend(handles=proxies, loc="upper right", bbox_to_anchor=(0.995, 0.995),
-             ncol=1, frameon=False, fontsize=8.5, labelcolor=style.INK, handlelength=2.4)
-    g.text(0.5, 0.035, "edit budget: % of L masked per round x 10 rounds "
-                       "(~ residues rewritten)", fontsize=9, color=style.INK, ha="center")
-    g.tight_layout(rect=(0, 0.075, 1, 0.845))
-    g.savefig(out / "so3_fold_budget.png", dpi=220, facecolor=style.SURFACE)
-    print(f"wrote {out / 'so3_fold_budget.png'}")
+    gf = fig_budget(panels, g["cells"])  # noqa: F841 -- args read in its caption below
+    gf.suptitle("What rewriting costs: foldability against edit budget", fontsize=11.5,
+                color=style.INK, x=0.008, ha="left", y=0.985)
+    gf.text(0.008, 0.925,
+            f"Same cells as the matched-property figure ({g['note']}); alpha=5 raw.\n"
+            + ("Cells that share a budget stack at one x. " if args.grid == "rxt" else "")
+            + "Absolute levels sit on different foldability floors.",
+            fontsize=8.5, color=style.MUTED, ha="left", va="top")
+    gf.legend(handles=proxies, loc="upper right", bbox_to_anchor=(0.995, 0.995),
+              ncol=1, frameon=False, fontsize=8.5, labelcolor=style.INK, handlelength=2.4)
+    gf.text(0.5, 0.035, g["xlabel"], fontsize=9, color=style.INK, ha="center")
+    gf.tight_layout(rect=(0, 0.075, 1, 0.845))
+    bname = f"so3_fold_budget{g['suffix']}.png"
+    gf.savefig(out / bname, dpi=220, facecolor=style.SURFACE)
+    print(f"wrote {out / bname}")
 
 
 if __name__ == "__main__":
