@@ -25,7 +25,17 @@ BATCH = 4096
 
 
 def _seen_if_unfinished(r) -> bool:
-    """Replace D by the activations seen so far if the run has not reached its last step."""
+    """Replace D by the activations seen so far if the run has not reached its last step.
+
+    A run that wrote `final_loss` into summary.json is DONE, whatever the step arithmetic
+    says: train_glp.py writes that key only at the end. The step test alone called the
+    finished 650M/1B run partial over its last 41 steps of 244,141 (0.017% of D), which
+    stamped "in progress" on the figure and plotted D=999,837,696 instead of 1e9.
+    """
+    if (r.dir / "metrics" / "summary.json").exists():
+        s = json.loads((r.dir / "metrics" / "summary.json").read_text())
+        if s.get("final_loss") is not None:
+            return False
     rows = (r.dir / "metrics" / "train.jsonl").read_text().splitlines()
     last = json.loads(rows[-1])["step"]
     total = -(-r.n_activations // BATCH)  # ceil(D / B)
