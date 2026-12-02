@@ -63,15 +63,46 @@ FAMILIES = [
 BUDGETS = [("1%", "r10_f1_n20", 13), ("2.5%", "r10_f2.5_n20", 34),
            ("5%", "r10_f5_n20", 67), ("10%", "r10_f10_n20", 134)]
 ALPHA = 5.0
+
+#: THE TWO GRIDS, and the site rules are not on both.
+#:
+#: `frac` is the fractional masked-Gibbs schedule (10 rounds x a % of L), which is the
+#: general loop -- but only `random` and `off_manifold` ever ran on it, so it compares two
+#: site rules and cannot show that a THIRD behaves differently. `rxt` is the original
+#: Huang-regime grid, nine (R, T) cells masking a fixed count per round, where all three
+#: rules ran -- `relatedness` is Huang et al.'s own rule, so this is the grid on which the
+#: site-selection axis is actually verified against the published one. It exists at the
+#: 8M/500M family only.
+#:
+#: Keeping both is the point: the frac grid says what the method does on the general loop,
+#: the rxt grid says that the thing being varied is the site rule. Neither substitutes for
+#: the other and no path is ever drawn across them.
+GRIDS = {
+    "frac": dict(families=FAMILIES, budgets=BUDGETS,
+                 sweep="1% → 10% of L masked per round, 10 rounds",
+                 note="`relatedness` was never run on this grid: absent, not null",
+                 suffix=""),
+    "rxt": dict(
+        families=[("ESM-2-8M · prior 500M", "runs/uniref50_500m_4096_d24_steering", "")],
+        # Ordered by the product R x T, which is the budget; cells that tie on it keep
+        # their (R, T) order. 60.1: the nine collapse onto one curve ordered by the
+        # product, so this is the order the path is a curve in.
+        budgets=sorted(((f"{k}x{t}", f"r{k}_t{t}_n20", k * t)
+                        for k in (4, 8, 16) for t in (2, 4, 8)), key=lambda b: b[2]),
+        sweep="4x2 → 16x8, i.e. 8 → 128 residues rewritten",
+        note="all three site rules ran here, so the site axis is verified against the "
+             "published rule",
+        suffix="_rxt"),
+}
 #: Drawn at each arm's WIDEST budget, the end of its path.
 ENDPOINT_LABEL = {BASE: "random+naive\n(baseline)", GPS_BASE: "GPS-base", GPS_0: "GPS-0"}
 
 
-def load_family(root: str, tag: str):
+def load_family(root: str, tag: str, budgets):
     """{arm key: {budget label: per-init frame at ALPHA}} for one family."""
     arms: dict[str, dict] = {}
     for rule in ("random", "off_manifold", "relatedness"):
-        for blabel, frag, _edits in BUDGETS:
+        for blabel, frag, _edits in budgets:
             run = f"{root}/steering_diffmean_hydro_hre_{rule}_gravy_{frag}{tag}"
             if not os.path.isdir(run):
                 continue
@@ -88,7 +119,7 @@ def load_family(root: str, tag: str):
     return arms
 
 
-def levels(arms, metric: str, n_boot: int, seed: int) -> pd.DataFrame:
+def levels(arms, metric: str, n_boot: int, seed: int, budgets) -> pd.DataFrame:
     """Cell means per (budget, arm), bootstrapped ONE BUDGET AT A TIME.
 
     The resample is shared across the arms OF ONE BUDGET, never across budgets: the arms
@@ -96,7 +127,7 @@ def levels(arms, metric: str, n_boot: int, seed: int) -> pd.DataFrame:
     interval belongs to. Pooling budgets would tie cells that are separate runs.
     """
     rows = []
-    for blabel, _frag, edits in BUDGETS:
+    for blabel, _frag, edits in budgets:
         cells = {k: v[blabel] for k, v in arms.items() if blabel in v}
         cells = {k: v for k, v in cells.items() if len(v)}
         if BASE not in cells:
@@ -112,9 +143,10 @@ def levels(arms, metric: str, n_boot: int, seed: int) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def fig_plane(per_family, metric: str, ylab: str, n: int) -> plt.Figure:
-    order = [b for b, _f, _e in BUDGETS]
-    fig, axes = plt.subplots(1, len(per_family), figsize=(4.7 * len(per_family) + 0.6, 4.6),
+def fig_plane(per_family, metric: str, ylab: str, n: int, g) -> plt.Figure:
+    order = [b for b, _f, _e in g["budgets"]]
+    fig, axes = plt.subplots(1, len(per_family),
+                             figsize=(max(4.7 * len(per_family) + 0.6, 10.4), 4.8),
                              sharey=False)
     axes = np.atleast_1d(axes)
     fig.patch.set_facecolor(style.SURFACE)
@@ -163,10 +195,11 @@ def fig_plane(per_family, metric: str, ylab: str, n: int) -> plt.Figure:
                fontsize=8, bbox_to_anchor=(0.5, 0.0))
     fig.suptitle(
         "The (efficacy, foldability) plane, swept over the EDIT BUDGET\n"
-        f"masked-Gibbs, 10 rounds, gravy, α=5 raw, n={n} inits per cell · each path runs "
-        "1% → 10% of L per round, marker size growing in the budget\n"
-        "diamond = random sites, circle = off_manifold · crosshair = the Huang-style "
-        "default at 10% · `relatedness` was never run on this grid: absent, not null",
+        f"gravy, α=5 raw, n={n} inits per cell · each path runs {g['sweep']}, "
+        "marker size growing in the budget\n"
+        "diamond = random, circle = off_manifold, square = relatedness (Huang et al.'s "
+        f"own rule)\n{g['note']} · crosshair = the Huang-style default at the widest "
+        "budget · cell means, no CIs drawn",
         fontsize=8.5, color=style.INK, y=0.995, va="top")
     fig.tight_layout(rect=(0, 0.07, 1, 0.99))
     return fig
@@ -178,23 +211,25 @@ def main() -> None:
     ap.add_argument("--n-boot", type=int, default=4000)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--outdir", default="docs/figures")
+    ap.add_argument("--grid", choices=sorted(GRIDS), default="frac")
     args = ap.parse_args()
     ylab = {"plddt": "pLDDT", "ptm": "pTM"}[args.metric]
+    g = GRIDS[args.grid]
 
     per_family, ns = [], []
-    for label, root, tag in FAMILIES:
-        arms = load_family(root, tag)
+    for label, root, tag in g["families"]:
+        arms = load_family(root, tag, g["budgets"])
         if BASE not in arms:
             print(f"skip {label}: no fractional cells on disk under {root} {tag}")
             continue
-        lv = levels(arms, args.metric, args.n_boot, args.seed)
+        lv = levels(arms, args.metric, args.n_boot, args.seed, g["budgets"])
         if not len(lv):
             print(f"skip {label}: no budget has the baseline arm folded")
             continue
         per_family.append((label, lv))
         ns.append(int(lv["n"].max()))
         print(f"\n{label}: {sorted(set(lv['arm']))}")
-        for b, _f, e in BUDGETS:
+        for b, _f, e in g["budgets"]:
             s = lv[lv["budget"] == b]
             if not len(s):
                 continue
@@ -204,9 +239,9 @@ def main() -> None:
     if not per_family:
         raise SystemExit("no families found on disk")
 
-    out = Path(args.outdir) / f"budget_tradeoff_plane_{args.metric}.png"
+    out = Path(args.outdir) / f"budget_tradeoff_plane{g['suffix']}_{args.metric}.png"
     out.parent.mkdir(parents=True, exist_ok=True)
-    fig = fig_plane(per_family, args.metric, ylab, min(ns))
+    fig = fig_plane(per_family, args.metric, ylab, min(ns), g)
     fig.savefig(out, dpi=200, facecolor=style.SURFACE)
     print(f"wrote {out}")
 
