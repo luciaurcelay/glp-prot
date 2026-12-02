@@ -318,6 +318,22 @@ def per_protein_auc(v: np.ndarray, labels_col: np.ndarray, spans: pd.DataFrame,
     return float(np.mean(aucs)), float(np.mean(aps)), len(aucs)
 
 
+def top_protein_accessions(v: np.ndarray, spans: pd.DataFrame, meta: pd.DataFrame,
+                           k: int) -> list[dict]:
+    """The unit's k highest proteins by max activation, contiguous ranks 1..k.
+
+    For the family-diversity diagnostic: the bundle's bands are not contiguous (shown,
+    then held-out, then extra), so they cannot say how many families a unit's top 1%
+    spans. Accession and max only; annotations are joined offline.
+    """
+    starts = spans.start.to_numpy(); ends = spans.end.to_numpy()
+    pmax = np.array([v[s:e].max() for s, e in zip(starts, ends)])
+    order = np.argsort(-pmax)[:k]
+    return [{"accession": str(meta["Entry"].iloc[pi]), "max_activation": float(pmax[pi])}
+            for pi in order]
+
+
+# ---------------------------------------------------------------------------------
 #  the explainer bundle: what an LLM needs, assembled by the pass that has the GPU
 # ---------------------------------------------------------------------------------
 BANDS = (("top", 0.0), ("high", 0.01), ("mid", 0.10), ("low", 0.50), ("inactive", 0.90))
@@ -327,7 +343,9 @@ def bundle_unit(v: np.ndarray, spans: pd.DataFrame, labels: np.ndarray,
                 concept_names: list[str], meta: pd.DataFrame, meta_cols: list[str],
                 per_band: int, window: int, mark_frac: float,
                 props: pd.DataFrame | None,
-                heldout_per_band: int = 0) -> tuple[list[dict], list[dict]]:
+                heldout_per_band: int = 0,
+                extra_per_band: int = 0,
+                extra_bands: tuple[str, ...] = ("top", "high")) -> tuple[list[dict], list[dict]]:
     """Proteins at several activation levels, with marked residues and annotations.
 
     LEVELS, not just the top, because that is InterPLM's load-bearing design choice
@@ -359,6 +377,13 @@ def bundle_unit(v: np.ndarray, spans: pd.DataFrame, labels: np.ndarray,
     top one; here the low bands exist on purpose, and per-protein normalization would
     stamp confident marks onto a protein that barely activates at all. Recorded as
     `marking` in the bundle so the deviation is visible where the prompts are built.
+
+    EXTRA SHOWN PROTEINS (`extra_per_band`, only in `extra_bands`) are drawn in a THIRD
+    pass, after the held-out one, so the held-out set -- Stage C's target -- is
+    byte-identical to the bundle without them and a variant that shows the explainer
+    more examples is scored on exactly the baseline's proteins. They are tagged
+    `extra: True`. Built for units whose top proteins fall into several families: with
+    2 per band the explainer can see only one of them (the RING/kinase unit 57394).
     """
     starts = spans.start.to_numpy(); ends = spans.end.to_numpy()
     pmax = np.array([v[s:e].max() for s, e in zip(starts, ends)])
@@ -372,10 +397,14 @@ def bundle_unit(v: np.ndarray, spans: pd.DataFrame, labels: np.ndarray,
     # B's prompts and invalidate every description already written. Caught by
     # test_heldout_proteins_are_disjoint_and_stripped, which pins shown == shown at
     # heldout_per_band 0 and 4.
-    for want_heldout, n_want in ((False, per_band), (True, heldout_per_band)):
+    for want_heldout, n_want, is_extra in ((False, per_band, False),
+                                           (True, heldout_per_band, False),
+                                           (False, extra_per_band, True)):
         if n_want <= 0:
             continue
         for band, frac in BANDS:
+            if is_extra and band not in extra_bands:
+                continue
             at = int(frac * (len(order) - 1))
             # walk forward past proteins an earlier band already took: with a small
             # corpus the band offsets collide (0.01 * 14 == 0), and the same protein
@@ -430,6 +459,8 @@ def bundle_unit(v: np.ndarray, spans: pd.DataFrame, labels: np.ndarray,
                     for k in ("marked_positions_1idx", "concepts_at_marked_residues"):
                         row.pop(k)
                     row["split"] = ho_split
+                if is_extra:
+                    row["extra"] = True
                 if props is not None:
                     acc = row["accession"]
                     if acc in props.index:
@@ -487,6 +518,14 @@ def main() -> None:
                           "descriptions) and half `report`. 0 reproduces the pre-Stage-C "
                           "bundle. Costs no extra GPU -- the activations are already in "
                           "hand when this runs.")
+    ap_.add_argument("--bundle-extra-per-band", type=int, default=0,
+                     help="further SHOWN proteins in the top and high bands, drawn after "
+                          "the held-out ones so the held-out set is unchanged (see "
+                          "bundle_unit). 0 reproduces the earlier bundles")
+    ap_.add_argument("--bundle-dump-top", type=int, default=0,
+                     help="also record each unit's top-K proteins by max activation "
+                          "(contiguous ranks) under top_proteins_dump, for the "
+                          "family-diversity diagnostic. 0 = off")
     ap_.add_argument("--bundle-window", type=int, default=121)
     ap_.add_argument("--bundle-mark-frac", type=float, default=0.7,
                      help="mark residues at >= this fraction of the unit's CORPUS max "
@@ -721,7 +760,11 @@ def main() -> None:
                         v_np.astype(np.float32), spans, labels, concept_names,
                         prot_meta, META_COLS, args.bundle_per_band,
                         args.bundle_window, args.bundle_mark_frac, props,
-                        args.bundle_heldout_per_band))),
+                        args.bundle_heldout_per_band,
+                        args.bundle_extra_per_band))),
+                    **({"top_proteins_dump": top_protein_accessions(
+                        v_np.astype(np.float32), spans, prot_meta,
+                        args.bundle_dump_top)} if args.bundle_dump_top else {}),
                 })
 
             if args.bundle_only:
@@ -766,6 +809,8 @@ def main() -> None:
                      "window": args.bundle_window,
                      "mark_frac": args.bundle_mark_frac,
                      "heldout_per_band": args.bundle_heldout_per_band,
+                     "extra_per_band": args.bundle_extra_per_band,
+                     "dump_top": args.bundle_dump_top,
                      "marking": "fraction of the UNIT'S CORPUS max, not the "
                                 "protein max -- see bundle_unit()"},
             "units": bundles}, indent=1))

@@ -119,11 +119,40 @@ No database annotations are provided: identify what the neuron responds to from 
 sequences and activations alone."""
 
 
-def explainer_system(blind: bool = False) -> str:
-    if not blind:
-        return EXPLAINER_SYSTEM
-    return EXPLAINER_SYSTEM.replace(EXPLAINER_ANNOTATION_BULLETS,
-                                    EXPLAINER_BLIND_BULLETS)
+# --prompt multi: the same prompt with two lines changed, so the description may name
+# MORE THAN ONE group of strongly-activating proteins. Built for units whose top proteins
+# span two unrelated families (unit 57394: RING E3 ligases AND protein kinases), where the
+# single-pattern instruction ("disregard features that vary") makes the explainer name
+# whichever family happened to dominate the few proteins it saw. Everything else --
+# inputs, register, output tags, parser -- is untouched, and the instruction text the
+# echo-detector looks for is kept as a prefix, so `_is_nondescription` still catches it.
+EXPLAINER_SINGLE_RULE = "4. Disregard features that vary across the strongly-activating proteins."
+EXPLAINER_MULTI_RULE = ("4. The strongly-activating proteins may fall into more than one distinct group "
+                        "(for example two unrelated domains or protein families). If they do, describe "
+                        "EACH group that accounts for several strongly-activating proteins, not only the "
+                        "most frequent one. Disregard features seen in only one protein.")
+EXPLAINER_SINGLE_TAG = "<neuron_description>one sentence, as few words as possible, no introductory phrase</neuron_description>"
+EXPLAINER_MULTI_TAG = ("<neuron_description>one sentence, as few words as possible, no introductory phrase; "
+                       "if there are several groups, name each one, separated by semicolons (at most three)"
+                       "</neuron_description>")
+EXPLAINER_MULTI_EXAMPLE = ('"Strongly activates on cysteine pairs within zinc-finger motifs."\n'
+                           '"Strongly activates on C2H2 zinc-finger motifs; also on homeobox DNA-binding helices."\n')
+
+
+def explainer_system(blind: bool = False, prompt: str = "single") -> str:
+    text = EXPLAINER_SYSTEM
+    if blind:
+        text = text.replace(EXPLAINER_ANNOTATION_BULLETS, EXPLAINER_BLIND_BULLETS)
+    if prompt == "multi":
+        for old, new in ((EXPLAINER_SINGLE_RULE, EXPLAINER_MULTI_RULE),
+                         (EXPLAINER_SINGLE_TAG, EXPLAINER_MULTI_TAG),
+                         ('"Strongly activates on cysteine pairs within zinc-finger motifs."\n',
+                          EXPLAINER_MULTI_EXAMPLE)):
+            assert old in text, f"multi prompt: anchor not found: {old[:40]!r}"
+            text = text.replace(old, new)
+    elif prompt != "single":
+        raise ValueError(f"unknown prompt {prompt!r}")
+    return text
 
 
 def mark_sequence(seq: str, acts: list[float], marked_1idx: list[int]) -> str:
@@ -257,14 +286,14 @@ def protein_block(p: dict, window_start: int | None = None, blind: bool = False)
     return "\n".join(lines)
 
 
-def explainer_prompt(unit: dict, blind: bool = False) -> list[dict]:
+def explainer_prompt(unit: dict, blind: bool = False, prompt: str = "single") -> list[dict]:
     """(system, user) messages for one unit. Reads nothing about which model it came from."""
     ps = sorted(unit["proteins"],
                 key=lambda p: -(p.get("max_activation_normalized") or 0.0))
     body = "\n".join(protein_block(p, blind=blind) for p in ps)
     user = ("The proteins below span this neuron's activation range, strongest first.\n\n"
             f"{body}\n\nDescribe the neuron.")
-    return [{"role": "system", "content": explainer_system(blind)},
+    return [{"role": "system", "content": explainer_system(blind, prompt)},
             {"role": "user", "content": user}]
 
 
@@ -675,6 +704,10 @@ def main() -> None:
         q.add_argument("--seed", type=int, default=0)
         q.add_argument("--restart", action="store_true",
                        help="ignore an existing explanations.jsonl instead of resuming")
+        q.add_argument("--prompt", choices=["single", "multi"], default="single",
+                       help="multi: allow the description to name up to three groups of "
+                            "strongly-activating proteins (see EXPLAINER_MULTI_RULE). "
+                            "single reproduces every earlier run")
         q.add_argument("--n-candidates", type=int, default=1,
                        help="sample this many descriptions per unit and let Stage C's "
                             "`select` proteins choose among them -- Banerjee et al.'s "
@@ -828,6 +861,7 @@ def run_explain(args) -> None:
     # identical strings, so >1 requires sampling. Raise temperature rather than silently
     # producing duplicates the selector then "chooses" between.
     m = max(1, args.n_candidates)
+    prompt = getattr(args, "prompt", "single")
     temperature = args.temperature
     if m > 1 and temperature <= 0.0:
         temperature = 0.9
@@ -859,7 +893,8 @@ def run_explain(args) -> None:
         raws: list[str] = []
         for cand in sorted({c for _, c in chunk}):
             part = [u for u, c in chunk if c == cand]
-            raws += chat.chat([explainer_prompt(u, blind=args.blind) for u in part],
+            raws += chat.chat([explainer_prompt(u, blind=args.blind, prompt=prompt)
+                               for u in part],
                               temperature=temperature, seed=args.seed + cand)
         chunk = sorted(chunk, key=lambda uc: uc[1])
         with open(jsonl, "a") as f:
@@ -871,6 +906,7 @@ def run_explain(args) -> None:
                        "model": chat.model_path, "temperature": temperature,
                        "seed": args.seed + cand, "candidate": cand,
                        "blind": bool(args.blind),
+                       "prompt": prompt,
                        "parsed_ok": parsed is not None,
                        **(parsed or {}), "raw": raw}
                 if "_control" in u:

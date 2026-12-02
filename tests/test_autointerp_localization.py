@@ -123,6 +123,23 @@ def test_heldout_proteins_are_disjoint_and_stripped():
                                 mark_frac=0.7, props=None, heldout_per_band=0)
     assert held0 == [] and shown0 == shown
 
+    # extra shown proteins leave the held-out set byte-identical (they are drawn after
+    # it), add only to the requested bands, and never overlap anything
+    shownx, heldx = bundle_unit(v, spans, labels, ["Domain_A", "Domain_B", "Region_C"],
+                                meta, ["Protein names"], per_band=2, window=11,
+                                mark_frac=0.7, props=None, heldout_per_band=4,
+                                extra_per_band=5)
+    assert heldx == held
+    assert shownx[:len(shown)] == shown
+    extra = shownx[len(shown):]
+    assert len(extra) == 10 and all(p.get("extra") for p in extra)
+    assert {p["band"] for p in extra} == {"top", "high"}
+    accs = [p["accession"] for p in shownx + heldx]
+    assert len(accs) == len(set(accs))
+    for p in extra:          # shown rows keep the explainer's fields
+        assert "marked_positions_1idx" in p and "split" not in p
+
+
     # A SMALL CORPUS UNDER-FILLS THE LAST BAND, quietly. `inactive` starts at 90% of the
     # corpus, so per_band + heldout_per_band = 6 needs >= 6 proteins in the final 10%,
     # i.e. >= 60 proteins. Below that the bundle is simply shorter -- it does not
@@ -167,3 +184,17 @@ def test_circular_null_prices_protein_clustered_labels():
     spread = np.std(real)
     assert np.mean(sd["residue"]) < 0.2 * spread       # residue null: ~9x too narrow
     assert 0.5 * spread < np.mean(sd["circular"]) < 2 * spread
+
+
+def test_top_protein_dump_is_contiguous_ranks():
+    import pandas as pd
+
+    from scripts.autointerp_localization import top_protein_accessions
+
+    L = 5
+    peaks = np.array([0.2, 0.9, 0.5, 0.7, 0.1])
+    v = np.repeat(peaks, L)
+    spans = pd.DataFrame({"start": np.arange(5) * L, "end": (np.arange(5) + 1) * L})
+    meta = pd.DataFrame({"Entry": ["A", "B", "C", "D", "E"]})
+    got = top_protein_accessions(v, spans, meta, 3)
+    assert [g["accession"] for g in got] == ["B", "D", "C"]

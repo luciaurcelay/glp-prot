@@ -462,3 +462,24 @@ def test_simulate_permuted_null_derangement_and_resume_guard(tmp_path, monkeypat
     ax.run_simulate(args(true, None))
     with pytest.raises(SystemExit):
         ax.run_simulate(args(true, 1))
+
+
+def test_multi_prompt_changes_only_the_grouping_lines():
+    """--prompt multi must differ from single in the rule, the tag and one example only,
+    keep the echo-detector's instruction text, and leave single byte-identical."""
+    from scripts.autointerp_explain import (EXPLAINER_SYSTEM, _is_nondescription,
+                                            explainer_system)
+
+    assert explainer_system() == EXPLAINER_SYSTEM
+    multi = explainer_system(prompt="multi")
+    assert "describe EACH group" in multi and "separated by semicolons" in multi
+    assert "Disregard features that vary" not in multi
+    a, b = EXPLAINER_SYSTEM.splitlines(), multi.splitlines()
+    assert sum(x not in b for x in a) == 2          # rule and tag replaced
+    assert sum(x not in a for x in b) == 3          # ...plus one added example
+    # an echoed multi tag is still recognised as a non-answer
+    assert _is_nondescription("one sentence, as few words as possible, no introductory "
+                              "phrase; if there are several groups, name each one")
+    # blind and multi compose
+    bm = explainer_system(blind=True, prompt="multi")
+    assert "No database annotations" in bm and "describe EACH group" in bm
