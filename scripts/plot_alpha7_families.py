@@ -216,7 +216,10 @@ def fig_curves(per_family, metric: str, ylab: str, n: int) -> plt.Figure:
 
 
 def fig_plane(per_family, metric: str, ylab: str, n: int) -> plt.Figure:
-    fig, axes = plt.subplots(1, len(FAMILIES), figsize=(13.0, 4.2), sharey=True)
+    fig, axes = plt.subplots(1, len(FAMILIES),
+                             figsize=(max(3.3 * len(FAMILIES) + 0.4, 8.2), 4.2),
+                             sharey=True)
+    axes = np.atleast_1d(axes)
     fig.patch.set_facecolor(style.SURFACE)
     arm_cols = style.STEERING_ARM_COLORS
 
@@ -254,14 +257,30 @@ def fig_plane(per_family, metric: str, ylab: str, n: int) -> plt.Figure:
                           label=lab) for lab, m, _a, c, _ls in ARMS.values()]
     fig.legend(handles=handles, loc="lower center", ncol=3, frameon=False,
                fontsize=8, bbox_to_anchor=(0.5, 0.0))
+    # THE relatedness CAVEAT IS DERIVED, NOT TYPED. It used to be the literal string
+    # "(8M/500M only, α=1 and 5)", which was true of the four-family figure when it was
+    # written and is false of --families 1b, where that rule has the full seven-alpha
+    # grid at both hosts. A claim baked into a PNG goes stale against its own panel.
+    rel = "relatedness|corrected"
+    fams = [lab for (lab, *_r), (_c, lv) in per_family.items_pairs()
+            if (lv["arm"] == rel).any()]
+    ras = sorted({float(a) for (_s, (_c, lv)) in per_family.items_pairs()
+                  for a in lv[lv["arm"] == rel]["alpha"]})
+    if not fams:
+        rel_note = "square = relatedness (no cell on this grid)"
+    elif ras == sorted(ALPHAS) and len(fams) == len(list(per_family.items_pairs())):
+        rel_note = "square = relatedness"
+    else:
+        where = "all families" if len(fams) == len(list(per_family.items_pairs())) \
+            else "/".join(f.split("·")[-1].strip() for f in fams) + " only"
+        rel_note = (f"square = relatedness ({where}, "
+                    f"α={', '.join(f'{a:g}' for a in ras)})")
     fig.suptitle(
         f"The (efficacy, foldability) plane per family, swept over α (R8×T4, gravy, "
         f"n={n} inits per cell)\n"
         "each path runs α=0.25 → 5 with marker size growing in α · diamond = random "
-        "sites, circle = off_manifold, square = relatedness (8M/500M only, α=1 and 5) · "
-        "crosshair is the "
-        "Huang-style default at α=5\neach arm has its own colour · "
-        "points are cell means, no CIs drawn — "
+        f"sites, circle = off_manifold, {rel_note}\n"
+        "crosshair = the Huang-style default at α=5 · cell means, no CIs drawn — "
         "read differences off the curve figure",
         fontsize=8.5, color=style.INK, y=0.995, va="top")
     fig.tight_layout(rect=(0, 0.08, 1, 1.0))
@@ -283,8 +302,17 @@ def main() -> None:
     ap.add_argument("--n-boot", type=int, default=4000)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--outdir", default="docs/figures")
+    # The 2x2 of host x prior budget is the point of the four panels, so dropping two of
+    # them is a deliberate narrowing, not a default: `1b` keeps the prior fixed at 1B and
+    # leaves host as the only difference, which is the pair the paper reports. It writes
+    # its own file rather than overwriting the 2x2.
+    ap.add_argument("--families", default="all", choices=["all", "1b"])
     args = ap.parse_args()
     ylab = {"plddt": "pLDDT", "ptm": "pTM"}[args.metric]
+    stem_suffix = ""
+    if args.families == "1b":
+        FAMILIES[:] = [f for f in FAMILIES if "1B" in f[0]]
+        stem_suffix = "_1b"
 
     per_family, ns = _Pairs(), []
     for label, root, tag, _col, _ls in FAMILIES:
@@ -305,7 +333,7 @@ def main() -> None:
     for fn, stem in ((fig_curves, "alpha7_contrast_curves"),
                      (fig_plane, "alpha7_tradeoff_plane")):
         fig = fn(per_family, args.metric, ylab, n)
-        out = outdir / f"{stem}_{args.metric}.png"
+        out = outdir / f"{stem}{stem_suffix}_{args.metric}.png"
         fig.savefig(out, dpi=200, facecolor=style.SURFACE)
         plt.close(fig)
         print(f"wrote {out}")
