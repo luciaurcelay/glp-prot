@@ -1,29 +1,32 @@
 #!/usr/bin/env python
 """GLP d24: FD vs sampler steps at 100M vs 1B activations, for both ESM-2 hosts.
 
-**ONE reference pool per host.** Both curves of a host are graded on the SAME store, so
-the two points a reader compares differ only in the model:
+**OWN-POOL grading**, per Luo et al. §3.1: each run is scored against the distribution it
+was trained to model, not against a borrowed reference.
 
-  ESM-2-8M    100M acts -> uniref50_100m_4096_b24         | 100M store, floor 0.9563
-  ESM-2-8M    1B   acts -> esm8m_1b_stream_d24_fd100m     | 100M store, floor 0.9563
-  ESM-2-650M  100M acts -> esm650m_100m_4096_d24          | 650M store, floor 317.91
-  ESM-2-650M  1B   acts -> esm650m_1b_stream_d24          | 650M store, floor 317.91
+  ESM-2-8M    100M acts -> uniref50_100m_4096_b24         | own store,  floor 0.9563
+  ESM-2-8M    1B   acts -> esm8m_1b_stream_d24_fdown      | own buffer, floor 1.2340
+  ESM-2-650M  100M acts -> esm650m_100m_4096_d24          | own store,  floor 317.91
+  ESM-2-650M  1B   acts -> esm650m_1b_stream_d24_fdown    | own buffer, floor 319.79
 
-**This figure used to grade every run on its own pool, and that version was wrong.** A
-streamed run has no train_store, so its FD was taken against a reference built from its
-own retained buffer (`build_stream_fd_reference.py`, the `*_fdown` dirs). At 8M the two
-pools have equal variance (trace(cov) 223.64 vs 223.08) while their floors disagree by
-29% (0.9563 vs 1.2340), so dividing by the own floor flattered the 1B model: it scored
-ratio **2.391** against the 100M model's **4.058** — a 41% improvement — where the same
-weights on the shared 100M pool score **4.227**, i.e. **4.2% worse**. The −41% was
-reported before this was found. At 650M the floors agree to 0.6% and the own-pool version
-gave the same sign (3.415 vs 3.229), so only the 8M half was ever affected; both are
-switched anyway, because a figure should not be right by luck on half its curves.
+A streamed run has no train_store, so the `*_fdown` dirs re-evaluate its weights against
+a reference built from its own retained buffer shards (`build_stream_fd_reference.py`).
 
-The y axis is the lower-bound RATIO, FD / floor. With one pool per host that is a pure
-rescale *within* a host — it changes no comparison the figure invites — and it is what
-puts the two hosts on one axis at all (8M FD ~4, 650M FD ~1200). It is NOT a way to
-compare across pools; that is the error above.
+**WHAT THIS CONVENTION COSTS, and it is the reason the figure was briefly switched away
+from it.** The y axis is the ratio FD / floor, and under own-pool grading the four curves
+carry FOUR different references, so a vertical distance mixes the model with its pool.
+Measured on the same 8M 1B weights: ratio **2.391** on its own pool, **2.631** on the
+500M pool, **4.227** on the 100M pool. Against the 100M model's 4.058, that is a 41%
+improvement or a 4.2% regression depending only on where it was scored — and at 8M the
+two pools have equal variance (trace(cov) 223.64 vs 223.08) with floors 29% apart
+(0.9563 vs 1.2340), so the floor is not absorbing a real difference in pool difficulty.
+The −41% was reported from this figure before that was known; do not requote it as a
+data-scaling result. At 650M the floors agree to 0.6% and both conventions give the same
+sign (3.415 own vs 3.229 shared, against 3.861), so only the 8M half is sensitive.
+
+Shared-pool cells are on disk if the other reading is wanted: `esm8m_1b_stream_d24_fd100m`
+(4.227) and `esm650m_1b_stream_d24` (3.229), both already graded on the 100M-budget store
+of their host.
 
 The step sweep is kept because FD at 20 steps reports sampler error, not model quality
 (CLAUDE.md: always quote FD with its step count).
@@ -50,16 +53,20 @@ RUNS = Path(os.environ.get("GLP_RUNS_ROOT", "runs"))
 # (host, colour slot, [(budget, run_name), ...]) — budgets ascending.
 HOSTS = [
     ("ESM-2-8M", 0, [("100M acts", "uniref50_100m_4096_b24"),
-                     ("1B acts", "esm8m_1b_stream_d24_fd100m")]),
+                     ("1B acts", "esm8m_1b_stream_d24_fdown")]),
     ("ESM-2-650M", 1, [("100M acts", "esm650m_100m_4096_d24"),
-                       ("1B acts", "esm650m_1b_stream_d24")]),
+                       ("1B acts", "esm650m_1b_stream_d24_fdown")]),
 ]
-#: The two 1B entries are each host's 1B model graded on the OTHER budget's pool, i.e.
-#: one reference pool per host, NOT each run on its own. See the header: the own-pool
-#: version of this figure reported the 8M 1B model at ratio 2.391 against the 100M
-#: model's 4.058 -- a 41% improvement that does not exist. The same weights on the
-#: shared 100M pool score 4.227, i.e. 4.2% WORSE. The retired own-pool runs are
-#: esm8m_1b_stream_d24_fdown and esm650m_1b_stream_d24_fdown, kept on disk.
+#: OWN-POOL grading, per Luo et al. 3.1: every run is scored against the distribution it
+#: was trained to model. The *_fdown dirs hold the training run's weights re-evaluated
+#: against a reference built from its own retained buffer shards
+#: (build_stream_fd_reference.py), since a streamed run has no train_store.
+#:
+#: THE PRICE, so nobody rediscovers it from the figure: the same 8M 1B weights score
+#: ratio 2.391 here, 2.631 on the 500M pool and 4.227 on the 100M pool. The curves a
+#: reader compares within one host are therefore measured against DIFFERENT references,
+#: and their vertical distance mixes the models with their pools. Shared-pool cells exist
+#: on disk (esm8m_1b_stream_d24_fd100m, esm650m_1b_stream_d24) if that reading is wanted.
 # 1B is the headline, so it gets the solid line and filled marker.
 DASHED_BUDGET = "100M acts"
 
@@ -119,11 +126,11 @@ def main() -> None:
     ax.set_xlim(17, 1500)
     ax.set_ylim(0, None)
     ax.set_xlabel("sampler steps (Euler)")
-    ax.set_ylabel("FD lower-bound ratio  (FD / that host's pool floor)")
-    ax.set_title("GLP d24: FD vs activation budget, both budgets of a host on ONE pool",
+    ax.set_ylabel("FD lower-bound ratio  (FD / own-pool floor)")
+    ax.set_title("GLP d24: FD vs activation budget, each run on its own training pool",
                  fontsize=11, color=style.SECONDARY)
     y_line = 1.0 / ax.get_ylim()[1]
-    ax.annotate("ratio 1.0 = that pool's floor (two disjoint real samples)", xy=(0.03, y_line + 0.03),
+    ax.annotate("ratio 1.0 = each run's own reference floor", xy=(0.03, y_line + 0.03),
                 xycoords="axes fraction", fontsize=9, color=style.MUTED, style="italic")
     ax.annotate("lower = closer to real", xy=(0.03, y_line + 0.10),
                 xycoords="axes fraction", fontsize=9, color=style.MUTED, style="italic")

@@ -48,11 +48,11 @@ HOSTS = [
      [(3, "uniref50_100m_4096_b3"), (6, "uniref50_100m_4096_b6"),
       (12, "uniref50_100m_4096_b12"), (24, "uniref50_100m_4096_b24"),
       (42, "uniref50_100m_4096_b42"), (48, "uniref50_100m_4096_b48")],
-     (24, "esm8m_1b_stream_d24_fd100m")),
+     (24, "esm8m_1b_stream_d24_fdown")),
     ("ESM-2-650M", 1, "s",
      [(3, "esm650m_100m_4096_d3"), (6, "esm650m_100m_4096_d6"),
       (12, "esm650m_100m_4096_d12"), (24, "esm650m_100m_4096_d24")],
-     (24, "esm650m_1b_stream_d24")),
+     (24, "esm650m_1b_stream_d24_fdown")),
 ]
 DASH_100M = (0, (5, 2))   # budget is the dash, as in the other scaling figures
 
@@ -99,16 +99,28 @@ def main() -> None:
                         xytext=(0, dy), ha="center", fontsize=8.5, color=style.MUTED)
 
         if b1 is not None:
-            assert round(b1["floor"], 4) == round(floor, 4), (
-                f"{host}: the 1B cell was graded on a different pool "
-                f"({b1['floor']:.4f} vs {floor:.4f}) -- it cannot go in this panel")
+            if round(b1["floor"], 4) != round(floor, 4):
+                # OWN-POOL grading by project convention (Luo et al. 3.1), so the 1B cell
+                # carries its own reference and this panel mixes two. Printed every run
+                # rather than asserted, because the mixing is now deliberate -- but it is
+                # the whole content of the 8M comparison, where the floors are 29% apart
+                # at equal pool variance. See plot_fd_budget_8m_650m.py's header.
+                print(f"[mixed pools] {host}: depth scan floor {floor:.4f}, "
+                      f"1B cell floor {b1['floor']:.4f} -- the 1B marker is NOT on the "
+                      f"scan's reference", file=sys.stderr)
             ax.plot([b1_depth], [b1["fd"]], color=c, lw=2, marker=marker, ms=11,
                     mfc="white", mew=2.2, ls="none", zorder=4, label="1B acts")
             txt = f"{b1['fd']:.3f}"
             if same:
                 # Two lines, centred above the marker: on one line to its right this
                 # runs off the frame at 650M, where the numbers are four digits wide.
-                txt += f"\n{100 * (b1['fd'] / same['fd'] - 1):+.1f}% vs 100M acts"
+                #
+                # The delta is RATIO vs RATIO, each cell against its own floor, because
+                # under own-pool grading the two raw FDs are not on one scale. At 8M that
+                # is the whole difference: raw gives -24.0% and floor-relative -41.1%,
+                # and neither is a shared-pool measurement (that cell says +4.2%).
+                d_ratio = (b1["fd"] / b1["floor"]) / (same["fd"] / floor) - 1
+                txt += f"\n{100 * d_ratio:+.1f}% vs 100M acts (own floors)"
             ax.annotate(txt, (b1_depth, b1["fd"]), textcoords="offset points",
                         xytext=(0, 13 if b1_above else -15), ha="center",
                         va="bottom" if b1_above else "top", fontsize=9, color=c,
@@ -121,6 +133,20 @@ def main() -> None:
                     (0.015, floor), xycoords=("axes fraction", "data"),
                     textcoords="offset points", xytext=(0, 5), fontsize=8.5,
                     color=style.MUTED)
+        # The 1B cell is graded on its OWN reference, so the dotted line above is not its
+        # baseline. Draw that one too, in the host's colour and only under the marker:
+        # without it the hollow marker reads as a distance from a floor it was never
+        # measured against -- at 8M its own floor is 29% higher, which is most of the gap.
+        # Only when the two references actually differ enough to move a reading: at 650M
+        # they are 0.6% apart, so a second line there is two dotted rules on top of each
+        # other and two colliding labels for no information. At 8M they are 29% apart,
+        # which is the entire 1B gap, and the line is the point.
+        if b1 is not None and abs(b1["floor"] / floor - 1) > 0.02:
+            ax.plot([b1_depth * 0.74, b1_depth * 1.35], [b1["floor"]] * 2, color=c,
+                    lw=1.2, ls=":", alpha=0.9, zorder=2)
+            ax.annotate(f"1B cell's own floor {b1['floor']:.4g}",
+                        (b1_depth, b1["floor"]), textcoords="offset points",
+                        xytext=(0, 5), ha="center", va="bottom", fontsize=7.6, color=c)
 
         ax.set_xscale("log")
         depths = sorted({d for d, _ in got} | ({b1_depth} if b1 else set()))
@@ -191,10 +217,15 @@ def one_panel() -> None:
         b1 = _fd(b1_run)
         if b1 is None:
             continue
-        assert round(b1["floor"], 4) == round(floor, 4), (
-            f"{host}: the 1B cell was graded on a different pool -- it cannot be drawn here")
-        all_y.append(b1["fd"] / floor)
-        ax.plot([b1_depth], [b1["fd"] / floor], color=c, lw=2, marker=marker, ms=11,
+        if round(b1["floor"], 4) != round(floor, 4):
+            print(f"[mixed pools] {host}: 1B cell on its own reference "
+                  f"({b1['floor']:.4f}) against the scan's {floor:.4f}", file=sys.stderr)
+        # Each point is divided by the floor of the pool IT was graded on -- the 1B cell
+        # by its own, not by the depth scan's. Using the scan's floor here mixed one
+        # pool's FD with another's reference and put the 8M 1B marker at 3.08 instead of
+        # 2.391, a number belonging to neither convention.
+        all_y.append(b1["fd"] / b1["floor"])
+        ax.plot([b1_depth], [b1["fd"] / b1["floor"]], color=c, lw=2, marker=marker, ms=11,
                 mfc="white", mew=2.2, ls="none", zorder=4,
                 label=f"{host}  \u00b7  1B acts")
 
