@@ -109,6 +109,18 @@ def fig_plane(panels, deltas):
         # artefact of the ordering. 60.1: the nine cells collapse onto one curve ordered
         # by the product, which is the curve this draws.
         rows = sorted(rows, key=lambda r: r[1])
+        # THE MATCHED PAIR, drawn: each thin tie joins the two arms AT ONE BUDGET. The
+        # arms' points do not line up on either axis, so without it a reader has to match
+        # two sets of labels by eye to see what one budget bought. Drawn first and faint,
+        # under everything: it is scaffolding for reading the panel, not a measurement --
+        # the measurement is the black arrow, which is horizontal because it holds the
+        # PROPERTY fixed, not the budget.
+        for clabel, _e, pt, _n in rows:
+            if not all(a in pt for a in (BASE, GPS_BASE)):
+                continue
+            ax.plot([pt[BASE]["prop"], pt[GPS_BASE]["prop"]],
+                    [pt[BASE]["fold"], pt[GPS_BASE]["fold"]],
+                    "-", lw=0.9, color=col, alpha=0.3, zorder=2)
         for arm, _lab, ls, mk, fill in ARMS:
             pts = [(r[2][arm]["prop"], r[2][arm]["fold"]) for r in rows if arm in r[2]]
             if not pts:
@@ -117,16 +129,24 @@ def fig_plane(panels, deltas):
             ax.plot(x, y, ls=ls, lw=1.8, color=col, zorder=3)
             ax.plot(x, y, mk, ms=6, mec=col, mew=1.4,
                     mfc=col if fill else style.SURFACE, ls="none", zorder=4)
-            # Which budget each marker IS. Without it the path is a shape with no
-            # readable abscissa: both arms visit the same budgets but land at different
-            # properties, so position alone does not say which cell a point is.
-            if fill:
-                for (clabel, _e, pt, _n) in rows:
-                    if arm not in pt:
-                        continue
-                    ax.annotate(clabel, xy=(pt[arm]["prop"], pt[arm]["fold"]),
-                                xytext=(0, 8), textcoords="offset points", fontsize=7.5,
-                                color=col, ha="center", va="bottom", zorder=5)
+            # Which budget each marker IS -- ON BOTH ARMS, because the comparison the
+            # figure is for is the matched PAIR: the same budget on each curve. Labelling
+            # only the correction left the diamonds unreadable, and the arms' points do
+            # not line up vertically (that is the whole result), so neither position nor
+            # the x order identifies a diamond's cell.
+            #
+            # The two arms' labels sit on OPPOSITE SIDES of their markers -- correction
+            # above, baseline below -- which keeps them apart where the curves converge
+            # and doubles as a second cue to which arm a label belongs to.
+            for (clabel, _e, pt, _n) in rows:
+                if arm not in pt:
+                    continue
+                ax.annotate(clabel, xy=(pt[arm]["prop"], pt[arm]["fold"]),
+                            xytext=(0, 8) if fill else (-8, 0),
+                            textcoords="offset points", fontsize=7.5, color=col,
+                            ha="center" if fill else "right",
+                            va="bottom" if fill else "center", zorder=5,
+                            alpha=1.0 if fill else 0.75)
         # The tie: from the CHEAPEST corrected point the baseline curve actually reaches,
         # straight across to it. Cheapest, not richest, because that is load_deltas'
         # anchor rule -- and because the correction's richest cells out-steer every
