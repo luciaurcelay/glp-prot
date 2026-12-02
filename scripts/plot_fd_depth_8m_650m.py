@@ -157,12 +157,22 @@ def one_panel() -> None:
     what puts 8M (FD ~4) and 650M (FD ~1200) on one axis. Never read a ratio ACROSS the
     two colours as "8M is closer to real than 650M" -- those are different pools, and that
     cross-pool reading is the error the budget figure's header documents.
+
+    This is a CLOSE-UP: the y range is the data's, so ratio 1.0 (the floor) is below the
+    frame and the axis does not start at a meaningful zero. Every vertical distance here
+    is therefore a difference between models and never a distance from the floor. The
+    two-panel `main()` figure is the one that shows the floor.
+
+    No per-point value labels: with the frame this tight the markers separate on their
+    own, and the numbers belong in the text that quotes them. The x axis is LINEAR here,
+    not log as in main(), because that is what lets 42 and 48 carry their own tick labels
+    on one row instead of being staggered.
     """
     style.apply_style()
     import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(figsize=(7.6, 5.4))
-    all_depths, ends, all_y = set(), [], []
+    all_depths, all_y = set(), []
     for host, slot, marker, grid, (b1_depth, b1_run) in HOSTS:
         c = style.color(slot)
         got = [(d, m) for d, m in ((d, _fd(r)) for d, r in grid) if m is not None]
@@ -176,9 +186,7 @@ def one_panel() -> None:
         all_depths |= set(xs)
         all_y += ys
         ax.plot(xs, ys, color=c, lw=2, ls=DASH_100M, marker=marker, ms=8, zorder=3,
-                label=f"{host} \u00b7 100M acts, depth scan")
-        ends.append({"x": xs[-1], "y": ys[-1], "txt": f"{ys[-1]:.2f}", "c": c,
-                     "series": dict(zip(xs, ys))})
+                label=f"{host}  \u00b7  100M acts")
 
         b1 = _fd(b1_run)
         if b1 is None:
@@ -188,64 +196,35 @@ def one_panel() -> None:
         all_y.append(b1["fd"] / floor)
         ax.plot([b1_depth], [b1["fd"] / floor], color=c, lw=2, marker=marker, ms=11,
                 mfc="white", mew=2.2, ls="none", zorder=4,
-                label=f"{host} \u00b7 1B acts (24 blocks)")
-        same = dict(got).get(b1_depth)
-        if same:
-            ax.annotate(f"{100 * (b1['fd'] / same['fd'] - 1):+.1f}% vs 100M acts",
-                        (b1_depth, b1["fd"] / floor), textcoords="offset points",
-                        xytext=(0, 13 if b1["fd"] > same["fd"] else -15), ha="center",
-                        va="bottom" if b1["fd"] > same["fd"] else "top",
-                        fontsize=9, color=c, fontweight="bold")
+                label=f"{host}  \u00b7  1B acts")
 
-    # An end label sits beside its own last point, which at 650M is x=24 -- where the
-    # OTHER host's curve also runs. Offset it away from the neighbour rather than
-    # horizontally into it: "3.86" was landing on the 8M dashed line.
-    for e in ends:
-        # Compare against the other host's CURVE at this x, not against its end point:
-        # 650M ends at 24 blocks while 8M merely passes through 24, which is what the
-        # end-point-only version missed -- "3.86" stayed on the 8M dashed line.
-        near = [o["series"][e["x"]] for o in ends
-                if o is not e and e["x"] in o["series"]]
-        dy = 0 if not near else (11 if e["y"] > max(near) else -11)
-        ax.annotate(e["txt"], (e["x"], e["y"]), textcoords="offset points",
-                    xytext=(9, dy), ha="left", va="center", fontsize=9.5,
-                    color=e["c"], fontweight="bold")
-
-    ax.axhline(1.0, color=style.MUTED, lw=1, ls=":", zorder=1)
-    ax.annotate("ratio 1.0 = that pool's floor (two disjoint real samples)",
-                xy=(0.03, 0.035), xycoords="axes fraction", fontsize=9,
+    ax.annotate("lower = closer to real   (floor, ratio 1.0, is below this frame)",
+                xy=(0.03, 0.028), xycoords="axes fraction", fontsize=9,
                 color=style.MUTED, style="italic")
-    ax.annotate("lower = closer to real", xy=(0.03, 0.085), xycoords="axes fraction",
-                fontsize=9, color=style.MUTED, style="italic")
 
     depths = sorted(all_depths)
-    ax.set_xscale("log")
     ax.xaxis.set_major_locator(FixedLocator(depths))
     ax.xaxis.set_minor_locator(FixedLocator([]))
     ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
-    import numpy as _np
-    lg = _np.log10(depths)
-    span = lg[-1] - lg[0] if len(lg) > 1 else 1.0
-    for i, lab in enumerate(ax.get_xticklabels()):
-        if i and (lg[i] - lg[i - 1]) / span < 0.09:
-            lab.set_y(-0.045)
     ax.set_xlabel("GLP blocks")
     ax.set_ylabel("FD lower-bound ratio  (FD / that host's pool floor)")
     ax.set_title(f"GLP: FD @ {FD_STEPS} steps vs depth, each host on ONE pool",
                  fontsize=11, color=style.SECONDARY)
-    # Start just BELOW the floor line, not at zero. The depth axis spans a narrow FD
-    # band (3.2-4.5 against the budget figure's 2.4-12), so a zero-anchored axis put the
-    # curves in the top quarter and left 70% of the frame empty -- it read as a different
-    # kind of figure from fd_budget_8m_650m.png, which this is meant to pair with. The
-    # floor stays on the plot, one line above the bottom spine, exactly as it sits there.
-    # Top = the highest point DRAWN (the shallow cells and the 1B markers), not the
-    # highest end label: the curves descend with depth, so an end-anchored top clipped
-    # the 3- and 6-block points off the frame. The extra 9% is headroom for the "+x.x%
-    # vs 100M acts" annotation that sits above the 8M 1B marker.
-    ax.set_ylim(0.9, max(all_y) * 1.09)
-    ax.margins(x=0.20)
-    ax.legend(loc="lower left", fontsize=9, frameon=False, handlelength=3.4,
-              bbox_to_anchor=(0.0, 0.12))
+    lo, hi = min(all_y), max(all_y)
+    pad = 0.10 * (hi - lo)
+    # Headroom at the top for the legend, which sits upper-right over the shallow cells'
+    # plateau; the curves descend to the right, so that corner is the empty one.
+    # Bottom pad is larger than the top's share because the lowest point drawn -- the
+    # 650M 1B marker -- sat on the italic note at the default padding.
+    ax.set_ylim(lo - 2.2 * pad, hi + 3.0 * pad)
+    ax.margins(x=0.08)
+    leg = ax.legend(loc="upper right", fontsize=9.5, handlelength=3.0,
+                    labelspacing=0.55, borderpad=0.8, handletextpad=0.9,
+                    frameon=True, facecolor=style.SURFACE, edgecolor=style.BASELINE,
+                    framealpha=0.95, title="dashed = depth scan   \u00b7   hollow = 1B acts")
+    leg.get_title().set_fontsize(8.5)
+    leg.get_title().set_color(style.MUTED)
+    leg.get_frame().set_linewidth(0.7)
     fig.tight_layout()
     print("saved", style.save_fig(fig, "docs/figures/fd_depth_ratio_8m_650m.png"))
 
