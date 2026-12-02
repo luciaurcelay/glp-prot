@@ -127,6 +127,16 @@ def main() -> None:
         ax.xaxis.set_major_locator(FixedLocator(depths))
         ax.xaxis.set_minor_locator(FixedLocator([]))
         ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+        # Stagger a tick label that would land on its neighbour. On a log axis the deep
+        # cells crowd (42 and 48 are 4.8% of the axis apart, against ~13% on a linear
+        # one), and they rendered as one unreadable "4248". Dropping a tick would hide a
+        # trained cell, so the label moves to a second row instead.
+        import numpy as _np
+        lg = _np.log10(depths)
+        span = lg[-1] - lg[0] if len(lg) > 1 else 1.0
+        for i, lab in enumerate(ax.get_xticklabels()):
+            if i and (lg[i] - lg[i - 1]) / span < 0.09:
+                lab.set_y(-0.045)
         ax.set_xlabel("GLP blocks")
         ax.set_ylabel(f"FD @ {FD_STEPS} sampler steps")
         ax.set_ylim(bottom=0)

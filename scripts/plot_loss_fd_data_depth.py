@@ -221,6 +221,15 @@ def main() -> None:
         ax.xaxis.set_major_locator(FixedLocator(sorted(drawn_depths)))
         ax.xaxis.set_minor_locator(FixedLocator([]))
         ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+        # Stagger a depth label that would land on its neighbour: on this log axis 42 and
+        # 48 sit 4.8% of the axis apart and rendered as one unreadable "4248". Dropping a
+        # tick would hide a trained cell, so the label moves to a second row instead.
+        import math
+        lg = [math.log10(d) for d in sorted(drawn_depths)]
+        span = lg[-1] - lg[0] if len(lg) > 1 else 1.0
+        for i, lab in enumerate(ax.get_xticklabels()):
+            if i and (lg[i] - lg[i - 1]) / span < 0.09:
+                lab.set_y(-0.045)
         ax.set_xlabel("GLP blocks")
     for ax in axes.ravel():
         ax.margins(x=0.09, y=0.12)   # keep the end labels inside the frame
