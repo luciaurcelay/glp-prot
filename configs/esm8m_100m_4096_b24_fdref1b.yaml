@@ -1,0 +1,64 @@
+# FD-eval variant of the 8M 100M-activation d24 run (uniref50_100m_4096_b24), graded
+# against the 8M 1B run's OWN pool. Use with submit_eval_generation.sh only — trains nothing.
+#
+# Why: the missing symmetric cell of the 8M 100M-vs-1B FD comparison. Own-pool grading
+# gives 3.881 -> 2.950 (-24%), shared 100M-pool grading gives 3.881 -> 4.042 (+4.2%),
+# because the two 8M pools differ (pool-to-pool FD 3.485 vs within-pool floor ~1.08).
+# Grading the 100M model on the 1B pool puts both models on the 1B pool's reference:
+# compare this run's FD with esm8m_1b_stream_d24_fdown (2.950 @1000 steps, floor 1.2340).
+#
+# Launch (weights live in the training run's dir, which this output_dir is not):
+#   sbatch scripts/cluster/submit_eval_generation.sh \
+#     configs/esm8m_100m_4096_b24_fdref1b.yaml 50000 \
+#     --ckpt   $GLP_RUNS_ROOT/uniref50_100m_4096_b24/checkpoints/glp_final.pt \
+#     --scaler $GLP_RUNS_ROOT/uniref50_100m_4096_b24/checkpoints/rep_statistics.pt
+device: cuda
+precision: fp32
+seed: 0
+output_dir: runs/uniref50_100m_4096_b24_fd1b
+model:
+  activation_dim: 320
+  d_model: 640
+  d_mlp: 1280
+  n_blocks: 24
+data:
+  model_name: facebook/esm2_t6_8M_UR50D
+  layer: 4
+  n_train_activations: 100000000
+  store_mode: precache
+  activation_dtype: float16
+  train_fasta: uniref50
+  store_dir: esm8m_1b_stream_d24/fd_ref_store   # FD reference = the 1B run OWN pool
+  eval_dir: null
+  eval_uniprot_tsv: null
+  n_shards: 8
+  valid_shard_range:
+  - 0
+  - 3
+  test_shard_range:
+  - 4
+  - 7
+  min_aa_per_concept: 1500
+  min_domains_per_concept: 25
+diffusion:
+  num_train_timesteps: 1000
+sampler:
+  num_steps: 20
+  fd_num_steps: 1000
+  t_start: 1.0
+train:
+  lr: 5.0e-05
+  batch_size: 4096
+  num_epochs: 1
+  warmup_ratio: 0.01
+  lr_initial_factor: 0.01
+  lr_final_factor: 0.1
+  grad_clip: 1.0
+  log_every_n_steps: 50
+probing:
+  u_grid:
+  - 0.1
+  - 0.5
+  - 0.9
+  topk: 512
+  seed: 42
