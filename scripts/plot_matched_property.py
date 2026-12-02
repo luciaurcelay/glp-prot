@@ -2,8 +2,9 @@
 """4.2's figure: at matched property, which arm folds better?
 
 The trade-off plane, one panel per host: x is the property gain the arm actually achieved,
-y is how well its output folds, and each arm's three points are its three edit budgets
-(2.5 / 5 / 10 % of L per round x 10 rounds). Both axes use the statistic the rest of the
+y is how well its output folds, and each arm's points are its edit budgets (1 / 2.5 / 5 /
+10 % of L per round x 10 rounds; 1% ran only for the two 1B-prior families, so the 8M/500M
+panel has three points and the others four). Both axes use the statistic the rest of the
 branch uses -- per-init, direction-signed, differenced against the arm's own alpha=0 row
 for the property, degenerate rows gated, bootstrapped over the shared init proteins.
 
@@ -21,9 +22,26 @@ back as pLDDT and the corrected curve should sit ABOVE the baseline's at equal x
 two curves lie on top of each other, the decoding loop's fixed point ate the saving, which
 is 13's finding 5 with a new measurement behind it.
 
-THE BASELINE IS NOT MONOTONE IN PROPERTY AT 650M (+0.053 / +0.003 / +0.209 over the three
-budgets), so a crossing is interpolated only between the two points that bracket the
-target; outside that span the script refuses rather than extrapolating.
+THE BASELINE IS NOT MONOTONE IN PROPERTY AT 650M (+0.044 / +0.053 / +0.003 / +0.209 over
+the four budgets), so a crossing is interpolated only between the two points that bracket
+the target; outside that span the script refuses rather than extrapolating.
+
+WHAT THE 1% CELL DID TO THIS FIGURE, because it changed every number without changing a
+method. Two separate effects, and they are easy to conflate:
+  1. It MOVED THE ANCHOR at 8M/1B, where the correction does out-steer the baseline at 1%.
+     The tie is read off the arm's cheapest valid cell, so the correction went from +11.25
+     (anchored 2.5%) to +13.90 (anchored 1%) and GPS-0 from +12.76 to +4.32. Same data,
+     different anchor: `load_deltas` prints every anchor's number for exactly this reason.
+     At 650M the 1% cell is INVALID as an anchor -- the correction reaches +0.033 there
+     against the baseline's +0.044 at the same 13 edits (59.4: the correction is
+     all-or-nothing in dose, and at 1% it has not switched on) -- so those two ties stay
+     anchored at 2.5% and their point estimates are unchanged.
+  2. It ADDED A POINT TO THE BASELINE CURVE, which widened every interval, anchor moved or
+     not. 650M's correction tie is still +7.99 and its 99% CI went from [+1.89, +13.64] to
+     [-1.16, +13.55]: with four non-monotone baseline points a bootstrap draw's crossing
+     jumps between brackets far more often. NOTHING on this figure now excludes zero at
+     99%, where three of five ties did before. That is the cheap baseline point making the
+     crossing ambiguous, NOT a new measurement contradicting the old one.
 
 Single seed per cell. 61 puts the between-run SD of the foldability contrast at 2.31 pLDDT,
 drawn as a bar, because a vertical gap smaller than that is not a result.
@@ -52,7 +70,13 @@ from adhoc_property_axis_hre import load_prop  # noqa: E402
 from plot_nu_tradeoff import bootstrap, ci  # noqa: E402
 from plot_cell_tradeoff_by_alpha import per_init_at  # noqa: E402
 from plot_alpha7_families import BASE, GPS_BASE, GPS_0  # noqa: E402
-from plot_c1_property import ALPHA, CELLS, HOSTS_ALL, SEED_SD, _frame  # noqa: E402
+from plot_c1_property import ALPHA, CELLS as C1_CELLS, HOSTS_ALL, SEED_SD, _frame  # noqa: E402
+
+#: C1's three budgets plus the 1% cell (chain_dose_f1.sh, 13.0 mean edits measured). Only
+#: the two 1B-prior families ran 1%; the 8M/500M panel keeps its three cells, because
+#: host_frames / cell_point skip a cell whose run dirs are absent. Extended here rather
+#: than in C1's list so C1's published figure is untouched.
+CELLS = [("1%", "r10_f1_n20", 13)] + list(C1_CELLS)
 
 #: 61.1, foldability axis. The property axis's own SD is SEED_SD.
 SEED_SD_PLDDT = 2.31
@@ -153,24 +177,50 @@ def joint_draws(frames: dict, n_boot: int, seed: int):
     return shared, means, draws
 
 
-def matched_delta(means, draws, meta, n_boot: int, target: str = GPS_BASE):
+def anchor_cells(means, meta, target: str):
+    """The cells, cheapest first, where a matched-property tie is DEFINED for `target`.
+
+    A cell qualifies only if the arm's property gain there exceeds the BASELINE's gain in
+    that same cell. Otherwise the arm steered less than the baseline did at equal budget,
+    so there is no budget saving to cash in and the "crossing" lands at a budget cheaper
+    than any cell that ran -- the tie would then be reading interpolation noise between
+    two baseline points, not a saving. This is what the 1% cell forced: at 650M the
+    correction reaches +0.033 where the baseline reaches +0.044 at the same 13 edits (59.4,
+    the correction is all-or-nothing in dose -- at 1% it has not switched on), and
+    anchoring there turned 650M's +7.99 into +0.35.
+
+    The condition is read off the PROPERTY axis only, never off pLDDT: it is a validity
+    check on the statistic, not a choice among outcomes. Every anchor's number is printed
+    regardless, so the drawn one can be checked against the ones that were not drawn.
+    """
+    out = []
+    for c in sorted(meta, key=lambda c: meta[c]):
+        if (c, target) in means and means[(c, target)][0] > means[(c, BASE)][0]:
+            out.append(c)
+    return out
+
+
+def matched_delta(means, draws, meta, n_boot: int, target: str = GPS_BASE, anchor=None):
     """(delta pLDDT at matched property, CI, edit ratio, n usable draws) or None.
 
-    The target is `target`'s property at the CHEAPEST cell that has folds; the baseline is
-    interpolated between the two of its cells that bracket that property. Draws with no
-    bracketing pair are dropped and counted, never extrapolated.
+    The target is `target`'s property at the `anchor` cell; the baseline is interpolated
+    between the two of its cells that bracket that property. Draws with no bracketing pair
+    are dropped and counted, never extrapolated.
 
-    ANCHORING CAVEAT, and it bites GPS-0 at 650M. The target is read off the cheapest cell
-    because that is where the corrected arm's budget saving is largest. GPS-0's 650M
-    foldability advantage, though, grows with the budget (-3.1 / -2.7 / +1.9 pLDDT against
-    `random|corrected` at 2.5 / 5 / 10%), so anchoring on 2.5% reads GPS-0 at its worst
-    there and its matched-property number collapses. That is a property of this statistic,
-    not a second finding: quote it with the per-budget column beside it.
+    ANCHORING CAVEAT, and it bites GPS-0 at 650M. The anchor is the cheapest VALID cell
+    (`anchor_cells`) because that is where the corrected arm's budget saving is largest.
+    GPS-0's 650M foldability advantage, though, grows with the budget (-3.1 / -2.7 / +1.9
+    pLDDT against `random|corrected` at 2.5 / 5 / 10%), so anchoring low reads GPS-0 at its
+    worst there and its matched-property number collapses. That is a property of this
+    statistic, not a second finding: quote it with the per-budget column beside it, and
+    with the per-anchor column `load_deltas` prints.
     """
     cells = sorted(meta, key=lambda c: meta[c])
     if len(cells) < 2:
         return None
-    lo = cells[0]
+    lo = anchor if anchor is not None else cells[0]
+    if lo not in meta:
+        return None
 
     def cross(points, target):
         pts = sorted(points)
@@ -266,16 +316,32 @@ def load_deltas(n_boot: int, seed: int):
                     print(f"{hlabel}: {len(meta)} folded cell(s) -- no matched-property read")
                 continue
             _sh, means, draws = joint_draws(frames, n_boot, seed)
-            got = matched_delta(means, draws, meta, n_boot, target=target)
+            # EVERY cell's tie, printed, so the drawn one is checkable against the rest
+            # and the statistic's anchor-sensitivity is on the record rather than inferred.
+            valid = anchor_cells(means, meta, target)
+            for c in sorted(meta, key=lambda c: meta[c]):
+                g = matched_delta(means, draws, meta, n_boot, target=target, anchor=c)
+                flag = ("DRAWN" if valid and c == valid[0]
+                        else "valid" if c in valid
+                        else "invalid: arm steers <= baseline at this budget")
+                print(f"    [{hlabel} / {SHORT[target]}] anchor {c:>5}: "
+                      + (f"{g[0]:+.2f} pLDDT [{g[1][0]:+.2f}, {g[1][1]:+.2f}]"
+                         f" at {g[2]:.1f}x fewer edits" if g else "no bracketing pair")
+                      + f"  ({flag})")
+            if not valid:
+                print(f"{hlabel} / {target}: no cell where this arm out-steers the"
+                      " baseline at equal budget -- no matched-property read")
+                continue
+            got = matched_delta(means, draws, meta, n_boot, target=target, anchor=valid[0])
             if got is None:
                 print(f"{hlabel} / {target}: no baseline pair brackets this arm's property")
                 continue
             d, (lo, hi), ratio, nd = got
-            per_arm[target] = (d, lo, hi, ratio)
+            per_arm[target] = (d, lo, hi, ratio, valid[0])
             out.append((hlabel, col, target, d, lo, hi, ratio))
             print(f"{hlabel} / {ARM_STYLE[target][0]}: matched-property delta = "
                   f"{d:+.2f} pLDDT [{lo:+.2f}, {hi:+.2f}] at {ratio:.1f}x fewer edits "
-                  f"({nd}/{n_boot} draws usable)")
+                  f"(anchor {valid[0]}, {nd}/{n_boot} draws usable)")
         if GPS_BASE in per_arm and GPS_0 in per_arm:
             # The conjunction's increment, as a number only. Its two inputs are tied at
             # DIFFERENT anchor properties (each arm's own cheapest cell), so this is a
@@ -386,16 +452,23 @@ def fig_plane(panels, deltas, n_boot: int):
                         xytext=(9, -3), fontsize=7.4, color=col, fontweight="semibold",
                         ha="left", va="center", zorder=6)
 
-        # The horizontal read, one tie per corrected arm, each at ITS OWN cheapest cell and
-        # each against the same baseline curve.
-        lo = min(rows, key=lambda r: r[1])
-        ties = [a for a in TARGET_ARMS if a in present]
+        # The horizontal read, one tie per corrected arm, each at ITS OWN cheapest VALID
+        # cell and each against the same baseline curve. Valid = the arm out-steers the
+        # baseline at that same budget; `anchor_cells` has the reasoning, and this repeats
+        # its rule on `rows` rather than importing the choice, so panel and bar must agree
+        # by construction (they are the same condition on the same means).
+        def anchor_row(arm):
+            ok = [r for r in rows if r[2][arm]["prop"] > r[2][BASE]["prop"]]
+            return min(ok, key=lambda r: r[1]) if ok else None
+
+        ties = [a for a in TARGET_ARMS if a in present and anchor_row(a) is not None]
         # The two ties land at nearly the same property (each arm's cheapest cell steers
         # about equally), so labelling them in place overlaps them. The lines are drawn on
         # the plane; their NUMBERS go in one block in the corner, which also keeps the two
         # readable as a pair rather than as two unrelated annotations.
         notes = []
         for arm in ties:
+            lo = anchor_row(arm)
             tgt = lo[2][arm]["prop"]
             cr = crossing(rows, tgt)
             if cr is None:
@@ -413,7 +486,7 @@ def fig_plane(panels, deltas, n_boot: int):
                 _d, dlo, dhi = dd
                 verdict = (f"  [{CI_LABEL} CI {dlo:+.1f}, {dhi:+.1f}"
                            f" -> 1%: {'passes' if (dlo > 0 or dhi < 0) else 'n.s.'}]")
-            notes.append(f"{'GPS-0' if solid else 'correction'}:"
+            notes.append(f"{'GPS-0' if solid else 'correction'} (anchor {lo[0]}):"
                          f" {ycorr - ybase:+.1f} pLDDT at {ebase / lo[1]:.1f}x the edits"
                          + verdict)
         if not notes:
@@ -514,18 +587,24 @@ def fig_plane(panels, deltas, n_boot: int):
 
     fig.suptitle("At matched property, does the correction's budget saving come back as"
                  " structure?", fontsize=10.5, color=style.INK, x=0.012, ha="left", y=0.992)
-    fig.text(0.012, 0.012, "Each path is one arm over three edit budgets, alpha=5 raw. Read"
-             " HORIZONTALLY: at equal property an arm that uses fewer edits lands further"
-             " left on the baseline curve, and the tie is what that is worth in pLDDT."
-             " GPS-0 = the correction plus density site selection; it ran only for the two"
-             f" 1B-prior families, so panel a has two arms.\n{n_boot} bootstrap draws over"
-             " init proteins; single seed per cell. The grey band is the between-run SD of"
-             " one configuration (61; 62 measured a three-seed RANGE of 2.9 pLDDT), not a"
-             " significance threshold. Each tie is anchored on its own arm's cheapest cell,"
-             " so the two bars per host are not a decomposition and do not sum.\n"
+    fig.text(0.012, 0.012, "Each path is one arm over the edit budgets that ran (1 / 2.5 /"
+             " 5 / 10 % of L per round; 1% only for the 1B-prior families), alpha=5 raw."
+             " Read HORIZONTALLY: at equal property an arm that uses fewer edits lands"
+             " further left on the baseline curve, and the tie is what that is worth in"
+             " pLDDT. GPS-0 = the correction plus density site selection; it ran only for"
+             f" the two 1B-prior families, so panel a has two arms.\n{n_boot} bootstrap"
+             " draws over init proteins; single seed per cell. The grey band is the"
+             " between-run SD of one configuration (61; 62 measured a three-seed RANGE of"
+             " 2.9 pLDDT), not a significance threshold. Each tie is anchored on its own"
+             " arm's cheapest VALID cell -- one where that arm out-steers the baseline at"
+             " the same budget, which 1% is not at 650M (59.4) -- so the two bars per host"
+             " are not a decomposition and do not sum, and the anchor is named on each.\n"
              f"ALL intervals are {CI_LABEL}, and verdicts use 29's preregistered 1% rule."
-             " The GPS-0-vs-correction contrast clears it in NO cell of either grid, raw or"
-             " Holm-adjusted; its per-budget point estimates are printed by the script.",
+             " NO tie on this figure clears it, and neither does the GPS-0-vs-correction"
+             " contrast in any cell of any grid, raw or Holm-adjusted. Three ties did"
+             " exclude zero before the 1% cell existed; adding a fourth, cheap point to a"
+             " non-monotone baseline curve widened the crossings, which is a change in what"
+             " the figure can resolve, not a reversal. Per-anchor numbers: run the script.",
              fontsize=6.6, color=style.MUTED, ha="left", va="bottom")
     fig.tight_layout(rect=(0, 0.06, 1, 0.95))
     return fig
