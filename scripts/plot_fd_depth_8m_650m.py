@@ -148,5 +148,99 @@ def main() -> None:
     print("saved", style.save_fig(fig, "docs/figures/fd_depth_8m_650m.png"))
 
 
+def one_panel() -> None:
+    """The same data as a single panel, to pair with docs/figures/fd_budget_8m_650m.png.
+
+    y is FD / that host's pool floor, exactly as in the budget figure. The ratio is legal
+    here for the same reason it is legal there and for no other: **one pool per host**, so
+    within a host it is a pure rescale and changes no comparison the panel invites. It is
+    what puts 8M (FD ~4) and 650M (FD ~1200) on one axis. Never read a ratio ACROSS the
+    two colours as "8M is closer to real than 650M" -- those are different pools, and that
+    cross-pool reading is the error the budget figure's header documents.
+    """
+    style.apply_style()
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(7.6, 5.4))
+    all_depths, ends = set(), []
+    for host, slot, marker, grid, (b1_depth, b1_run) in HOSTS:
+        c = style.color(slot)
+        got = [(d, m) for d, m in ((d, _fd(r)) for d, r in grid) if m is not None]
+        if not got:
+            continue
+        floors = {round(m["floor"], 4) for _, m in got}
+        assert len(floors) == 1, f"{host}: mixes reference pools {floors}"
+        floor = got[0][1]["floor"]
+        xs = [d for d, _ in got]
+        ys = [m["fd"] / floor for _, m in got]
+        all_depths |= set(xs)
+        ax.plot(xs, ys, color=c, lw=2, ls=DASH_100M, marker=marker, ms=8, zorder=3,
+                label=f"{host} \u00b7 100M acts, depth scan")
+        ends.append({"x": xs[-1], "y": ys[-1], "txt": f"{ys[-1]:.2f}", "c": c,
+                     "series": dict(zip(xs, ys))})
+
+        b1 = _fd(b1_run)
+        if b1 is None:
+            continue
+        assert round(b1["floor"], 4) == round(floor, 4), (
+            f"{host}: the 1B cell was graded on a different pool -- it cannot be drawn here")
+        ax.plot([b1_depth], [b1["fd"] / floor], color=c, lw=2, marker=marker, ms=11,
+                mfc="white", mew=2.2, ls="none", zorder=4,
+                label=f"{host} \u00b7 1B acts (24 blocks)")
+        same = dict(got).get(b1_depth)
+        if same:
+            ax.annotate(f"{100 * (b1['fd'] / same['fd'] - 1):+.1f}% vs 100M acts",
+                        (b1_depth, b1["fd"] / floor), textcoords="offset points",
+                        xytext=(0, 13 if b1["fd"] > same["fd"] else -15), ha="center",
+                        va="bottom" if b1["fd"] > same["fd"] else "top",
+                        fontsize=9, color=c, fontweight="bold")
+
+    # An end label sits beside its own last point, which at 650M is x=24 -- where the
+    # OTHER host's curve also runs. Offset it away from the neighbour rather than
+    # horizontally into it: "3.86" was landing on the 8M dashed line.
+    for e in ends:
+        # Compare against the other host's CURVE at this x, not against its end point:
+        # 650M ends at 24 blocks while 8M merely passes through 24, which is what the
+        # end-point-only version missed -- "3.86" stayed on the 8M dashed line.
+        near = [o["series"][e["x"]] for o in ends
+                if o is not e and e["x"] in o["series"]]
+        dy = 0 if not near else (11 if e["y"] > max(near) else -11)
+        ax.annotate(e["txt"], (e["x"], e["y"]), textcoords="offset points",
+                    xytext=(9, dy), ha="left", va="center", fontsize=9.5,
+                    color=e["c"], fontweight="bold")
+
+    ax.axhline(1.0, color=style.MUTED, lw=1, ls=":", zorder=1)
+    ax.annotate("ratio 1.0 = that pool's floor (two disjoint real samples)",
+                xy=(0.03, 0.04), xycoords="axes fraction", fontsize=9,
+                color=style.MUTED, style="italic")
+    ax.annotate("lower = closer to real", xy=(0.03, 0.10), xycoords="axes fraction",
+                fontsize=9, color=style.MUTED, style="italic")
+
+    depths = sorted(all_depths)
+    ax.set_xscale("log")
+    ax.xaxis.set_major_locator(FixedLocator(depths))
+    ax.xaxis.set_minor_locator(FixedLocator([]))
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+    import numpy as _np
+    lg = _np.log10(depths)
+    span = lg[-1] - lg[0] if len(lg) > 1 else 1.0
+    for i, lab in enumerate(ax.get_xticklabels()):
+        if i and (lg[i] - lg[i - 1]) / span < 0.09:
+            lab.set_y(-0.045)
+    ax.set_xlabel("GLP blocks")
+    ax.set_ylabel("FD lower-bound ratio  (FD / that host's pool floor)")
+    ax.set_title(f"GLP: FD @ {FD_STEPS} steps vs depth, each host on ONE pool",
+                 fontsize=11, color=style.SECONDARY)
+    ax.set_ylim(0, None)
+    ax.margins(x=0.20, y=0.14)
+    ax.legend(loc="lower left", fontsize=9, frameon=False, handlelength=3.4,
+              bbox_to_anchor=(0.0, 0.14))
+    fig.tight_layout()
+    print("saved", style.save_fig(fig, "docs/figures/fd_depth_ratio_8m_650m.png"))
+
+
 if __name__ == "__main__":
-    main()
+    if "--one-panel" in sys.argv:
+        one_panel()
+    else:
+        main()
