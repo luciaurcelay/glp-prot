@@ -1,24 +1,29 @@
 #!/usr/bin/env python
 """FD vs depth at ESM-2-8M and -650M, for the 100M and 1B activation budgets.
 
-One panel per host, and **each panel is exactly one reference pool**, which is what makes
-every number in it directly comparable with no normalisation at all:
+One panel per host, raw FD, each panel's own lower bound drawn as a rule -- the layout
+Luo et al. use in Table 1, where Llama1B (d=2048) and Llama8B (d=4096) are separate
+blocks with a "Lower Bound" row each and no normalisation anywhere. FD carries the units
+of the activations (8M ~ 3-4, 650M ~ 1000-1350), so the two panels never share an axis
+and no ratio is formed to make them share one. An FD/floor version of this figure
+existed and was wrong: the floor is a finite-sample noise level inflated by dimension
+(floor/tr(Sigma) 0.00426 at 8M against 0.01304 at 650M), and dividing by it manufactured
+a -41% that was a change of denominator, not of model.
 
-  - 8M   -> uniref50_100m_4096/train_store   (floor 0.9563): the 3/6/12/24/42(/48) depth
-            grid, plus the 1B d24 model graded on that same store (run
-            esm8m_1b_stream_d24_fd100m, configs/esm8m_1b_stream_d24_fdref100m.yaml).
-  - 650M -> esm650m_100m_l18/train_store     (floor 317.91): the 3/6/12/24 grid, plus the
-            1B d24 model, which configs/esm650m_1b_stream_d24.yaml already grades on that
-            same store.
+  - 8M   -> depth grid 3/6/12/24/42(/48) on uniref50_100m_4096/train_store (floor 0.9563)
+            + the 1B d24 cell on ITS OWN pool (esm8m_1b_stream_d24_fdown, floor 1.2340)
+  - 650M -> depth grid 3/6/12/24 on esm650m_100m_l18/train_store (floor 317.91)
+            + the 1B d24 cell on its own pool (esm650m_1b_stream_d24_fdown, floor 319.79)
 
-FD is computed on raw (de-standardized) activations, so its scale is a property of the
-pool -- hence two panels rather than one axis (8M ~ 3-4, 650M ~ 1000-1350), and hence the
-rule that FDs from different pools are never put side by side. Do NOT reintroduce the
-lower-bound ratio FD/floor to merge the panels: at 8M the floors disagree with the pool
-variances by 29% (configs/esm8m_1b_stream_d24_fdref100m.yaml), which is what produced a
-spurious -41% in an earlier figure. The floor is drawn as a horizontal line instead --
-it is the FD between two disjoint real samples of the same pool, i.e. the finite-sample
-value a perfect model would score, so the gap above it is what the model has left to give.
+So a panel is NOT one reference pool: the 1B marker is graded against the distribution
+that run trained on, per Luo et al. 3.1 ("50k activations sampled from the dataset used
+to train GLP"). The panel prints a mixed-pools warning on stderr every render to keep
+that visible. Measured, the two 8M pools are 3.485 apart in FD against a within-pool
+floor of ~1.08 -- as far from each other as a model is from either -- so the 1B marker's
+height is not on the scan's scale, and the percentage against the 100M cell is printed
+ONLY where both cells name the same store_dir. Today that is nowhere, by design; the
+shared-pool cells (esm8m_1b_stream_d24_fd100m 4.042, esm650m_1b_stream_d24 1026.5) are
+on disk for that reading.
 
 The 1B budget is a single marker, not a curve: only the 24-block cell was trained at 1B.
 
@@ -63,7 +68,16 @@ def _fd(run: str):
         return None
     d = json.loads(p.read_text())
     hit = [s for s in d["sweep"] if s["steps"] == FD_STEPS]
-    return {"fd": hit[0]["fd"], "floor": d["lower_bound"]} if hit else None
+    if not hit:
+        return None
+    # The reference store, read from the run's own config rather than assumed. Two cells
+    # are only directly comparable when this string matches: similar FLOORS do not imply
+    # the same pool (the two 8M pools have equal trace and floors within noise, yet FD
+    # between them is 3.485), so the floor cannot stand in for this test.
+    cfg = (RUNS / run / "config.yaml").read_text()
+    store = next((ln.split(":", 1)[1].strip() for ln in cfg.splitlines()
+                  if ln.strip().startswith("store_dir:")), None)
+    return {"fd": hit[0]["fd"], "floor": d["lower_bound"], "store": store}
 
 
 def main() -> None:
@@ -110,17 +124,13 @@ def main() -> None:
                       f"scan's reference", file=sys.stderr)
             ax.plot([b1_depth], [b1["fd"]], color=c, lw=2, marker=marker, ms=11,
                     mfc="white", mew=2.2, ls="none", zorder=4, label="1B acts")
+            # The raw FD alone, no percentage against the 100M cell: under own-pool
+            # grading the two are distances to DIFFERENT pools (FD between the two 8M
+            # pools is 3.485, as large as either model's own error), so a delta between
+            # them is not a quantity. Luo et al. Table 1 likewise lists FDs and no ratios.
             txt = f"{b1['fd']:.3f}"
-            if same:
-                # Two lines, centred above the marker: on one line to its right this
-                # runs off the frame at 650M, where the numbers are four digits wide.
-                #
-                # The delta is RATIO vs RATIO, each cell against its own floor, because
-                # under own-pool grading the two raw FDs are not on one scale. At 8M that
-                # is the whole difference: raw gives -24.0% and floor-relative -41.1%,
-                # and neither is a shared-pool measurement (that cell says +4.2%).
-                d_ratio = (b1["fd"] / b1["floor"]) / (same["fd"] / floor) - 1
-                txt += f"\n{100 * d_ratio:+.1f}% vs 100M acts (own floors)"
+            if same and b1["store"] is not None and b1["store"] == same["store"]:
+                txt += f"\n{100 * (b1['fd'] / same['fd'] - 1):+.1f}% vs 100M acts"
             ax.annotate(txt, (b1_depth, b1["fd"]), textcoords="offset points",
                         xytext=(0, 13 if b1_above else -15), ha="center",
                         va="bottom" if b1_above else "top", fontsize=9, color=c,
@@ -174,95 +184,5 @@ def main() -> None:
     print("saved", style.save_fig(fig, "docs/figures/fd_depth_8m_650m.png"))
 
 
-def one_panel() -> None:
-    """The same data as a single panel, to pair with docs/figures/fd_budget_8m_650m.png.
-
-    y is FD / that host's pool floor, exactly as in the budget figure. The ratio is legal
-    here for the same reason it is legal there and for no other: **one pool per host**, so
-    within a host it is a pure rescale and changes no comparison the panel invites. It is
-    what puts 8M (FD ~4) and 650M (FD ~1200) on one axis. Never read a ratio ACROSS the
-    two colours as "8M is closer to real than 650M" -- those are different pools, and that
-    cross-pool reading is the error the budget figure's header documents.
-
-    This is a CLOSE-UP: the y range is the data's, so ratio 1.0 (the floor) is below the
-    frame and the axis does not start at a meaningful zero. Every vertical distance here
-    is therefore a difference between models and never a distance from the floor. The
-    two-panel `main()` figure is the one that shows the floor.
-
-    No per-point value labels: with the frame this tight the markers separate on their
-    own, and the numbers belong in the text that quotes them. The x axis is LINEAR here,
-    not log as in main(), because that is what lets 42 and 48 carry their own tick labels
-    on one row instead of being staggered.
-    """
-    style.apply_style()
-    import matplotlib.pyplot as plt
-
-    fig, ax = plt.subplots(figsize=(7.6, 5.4))
-    all_depths, all_y = set(), []
-    for host, slot, marker, grid, (b1_depth, b1_run) in HOSTS:
-        c = style.color(slot)
-        got = [(d, m) for d, m in ((d, _fd(r)) for d, r in grid) if m is not None]
-        if not got:
-            continue
-        floors = {round(m["floor"], 4) for _, m in got}
-        assert len(floors) == 1, f"{host}: mixes reference pools {floors}"
-        floor = got[0][1]["floor"]
-        xs = [d for d, _ in got]
-        ys = [m["fd"] / floor for _, m in got]
-        all_depths |= set(xs)
-        all_y += ys
-        ax.plot(xs, ys, color=c, lw=2, ls=DASH_100M, marker=marker, ms=8, zorder=3,
-                label=f"{host}  \u00b7  100M acts")
-
-        b1 = _fd(b1_run)
-        if b1 is None:
-            continue
-        if round(b1["floor"], 4) != round(floor, 4):
-            print(f"[mixed pools] {host}: 1B cell on its own reference "
-                  f"({b1['floor']:.4f}) against the scan's {floor:.4f}", file=sys.stderr)
-        # Each point is divided by the floor of the pool IT was graded on -- the 1B cell
-        # by its own, not by the depth scan's. Using the scan's floor here mixed one
-        # pool's FD with another's reference and put the 8M 1B marker at 3.08 instead of
-        # 2.391, a number belonging to neither convention.
-        all_y.append(b1["fd"] / b1["floor"])
-        ax.plot([b1_depth], [b1["fd"] / b1["floor"]], color=c, lw=2, marker=marker, ms=11,
-                mfc="white", mew=2.2, ls="none", zorder=4,
-                label=f"{host}  \u00b7  1B acts")
-
-    ax.annotate("lower = closer to real",
-                xy=(0.03, 0.028), xycoords="axes fraction", fontsize=9,
-                color=style.MUTED, style="italic")
-
-    depths = sorted(all_depths)
-    ax.xaxis.set_major_locator(FixedLocator(depths))
-    ax.xaxis.set_minor_locator(FixedLocator([]))
-    ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
-    ax.set_xlabel("GLP blocks")
-    ax.set_ylabel("FD lower-bound ratio  (FD / that host's pool floor)")
-    # The "one pool per host" fact is what makes this panel's ratio legible at all; it
-    # is off the plot by request and now lives in the y label, the docstring and the
-    # caption. If the caption drops it too, the figure has no provenance on it.
-    ax.set_title(f"GLP: FD @ {FD_STEPS} steps vs depth",
-                 fontsize=11, color=style.SECONDARY)
-    lo, hi = min(all_y), max(all_y)
-    pad = 0.10 * (hi - lo)
-    # Headroom at the top for the legend, which sits upper-right over the shallow cells'
-    # plateau; the curves descend to the right, so that corner is the empty one.
-    # Bottom pad is larger than the top's share because the lowest point drawn -- the
-    # 650M 1B marker -- sat on the italic note at the default padding.
-    ax.set_ylim(lo - 2.2 * pad, hi + 3.0 * pad)
-    ax.margins(x=0.08)
-    leg = ax.legend(loc="upper right", fontsize=9.5, handlelength=3.0,
-                    labelspacing=0.55, borderpad=0.8, handletextpad=0.9,
-                    frameon=True, facecolor=style.SURFACE, edgecolor=style.BASELINE,
-                    framealpha=0.95)
-    leg.get_frame().set_linewidth(0.7)
-    fig.tight_layout()
-    print("saved", style.save_fig(fig, "docs/figures/fd_depth_ratio_8m_650m.png"))
-
-
 if __name__ == "__main__":
-    if "--one-panel" in sys.argv:
-        one_panel()
-    else:
-        main()
+    main()
