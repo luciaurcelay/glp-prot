@@ -5924,3 +5924,54 @@ docstring's "exists ONLY for the 8M/500M family right now" note goes stale at th
 
 Launched 2026-12-01 behind the other two chains (acc_debug is one job at a time; it blocks
 until both of their logs report ALL DONE rather than contending with them).
+
+## §63.2 The push × repair square, read: the scope helps, the aim does not (2026-12-02)
+
+The `chain_steerscope_v2` cells finished 2026-12-01 23:41 — five cells, 240 rows each, all
+folded, all seven sequence hashes distinct (log `chain_logs/scopev2_20261201_201158.log`).
+This is their first reading. 650M host + 1B prior, R8×T4, gravy, α=5, n=39 shared inits,
+both arms, degenerate rows gated.
+
+| push | repair | naive eff / pLDDT | corrected eff / pLDDT |
+|---|---|---|---|
+| masked | the masked T (GPS-base) | +0.016 / 67.8 | **+0.126 / 70.6** |
+| all L | all L (Huang-faithful) | +0.067 / 66.7 | **+0.228 / 67.5** |
+| all L | 4 highest-loss | +0.067 / 66.7 | +0.008 / 69.6 |
+| all L | 4 at random | +0.011 / 68.2 | −0.000 / 68.1 |
+| probe | 4 highest-loss | +0.017 / 67.6 | −0.020 / 71.6 |
+| probe | 4 at random | −0.041 / 71.1 | −0.024 / 70.5 |
+
+**1. The scope is a real effect, and it is the untested deviation finally tested.** Steering
+all L and repairing all L beats the masked-scope default by **+0.102 ± 0.030 ΔGRAVY** at a
+cost of **−3.12 ± 0.99 pLDDT** and −0.038 ± 0.017 pTM. The naive arms alone — the faithful
+Huang baseline this repo had never run — already carry +0.050 ± 0.016 of it. So most of
+what full-scope steering buys survives the correction, and it is paid for in structure.
+Huang et al. §3.2 were right that the scope matters; CLAUDE.md can stop calling it untested.
+
+**2. The aim is null, in the design that was built to give it its best chance.** §59 could
+not separate a targeted repair from its dose control because m of T=4 overlapped by m²/T.
+Picking 4 of L≈134 they essentially never coincide, and the contrast is still nothing:
+off_manifold − random is **+0.008 ± 0.046 ΔGRAVY / +1.46 ± 1.39 pLDDT** under `all`, and
++0.005 ± 0.044 / +1.07 ± 1.40 under `probe`. Neither axis clears §61's bar. Two independent
+scopes, same answer: **the prior ranks residues, and ranking them does not tell you where to
+repair.** §28's site-selection result does not extend to repair selection.
+
+**3. Repairing a few residues after pushing all of them destroys the efficacy, it does not
+preserve it.** `all/off4` reaches +0.008 against repair-all's +0.228 (**−0.220 ± 0.036**),
+and lands *below its own naive arm's* +0.067. This is the §13-finding-1 drift seen from the
+other side: a large part of the property gain IS the correction's compositional bias, applied
+everywhere. Restrict the correction to 4 residues and you remove the mechanism, not the
+side-effect. Any future "cheap correction" proposal has to answer this cell.
+
+**4. An internal noise floor, unplanned and useful.** `all/off4` and `all/rnd4` must have
+identical naive arms — the repair rule touches only the corrected arm — and they differ by
+0.056 ΔGRAVY (+0.067 vs +0.011). The repair draw consumes the RNG stream, so the two cells
+decode different sequences; that is consistent with §61's 0.047 property SD and it is
+measured *inside this experiment*. The aim contrast (+0.008) is six times smaller than the
+gap between two cells that should agree. Quote the aim as null **with this number attached**,
+not as a tight zero.
+
+**What is still open.** One host, one cell, one property, α=5 only; the scope result deserves
+the alpha grid and the 8M host before it goes in a paper. `probe` behaves as predicted — it
+strips the steered background and the efficacy goes with it (−0.020) — so the background,
+not the repaired sites, is what carried §63's push.
