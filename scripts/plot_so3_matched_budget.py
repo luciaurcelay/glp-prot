@@ -232,9 +232,20 @@ def fig_budget(panels, cells, by_host):
                         zorder=6)
             break
         ax.set_yscale("log")
+        # THE TICKS NAME THE CELLS, because here the budget is the y axis: every point on
+        # either curve sits on one of these lines, so one label per tick identifies both
+        # arms at once and no point needs its own. (On the matched-property figure the
+        # budget is not an axis at all, which is why its points are labelled instead.)
+        #
+        # Name them only where a budget belongs to ONE cell. On the RxT grid 4x8, 8x4 and
+        # 16x2 are all 32 edits, so a tick there can only honestly carry the number.
         eds = sorted({r[1] for r in rows})
+        by_edits = {}
+        for clabel, e, _pt, _n in rows:
+            by_edits.setdefault(e, []).append(clabel)
         ax.set_yticks(eds)
-        ax.set_yticklabels([f"{e:g}" for e in eds], fontsize=8.5)
+        ax.set_yticklabels([f"{by_edits[e][0]}  ({e:g})" if len(by_edits[e]) == 1
+                            else f"{e:g}" for e in eds], fontsize=8.5)
         ax.minorticks_off()
         ax.set_ylim(min(eds) / 1.6, max(eds) * 1.6)
         if hlabel in by_host:
@@ -246,7 +257,7 @@ def fig_budget(panels, cells, by_host):
         ax.set_xlabel("property gain (steering-attributable dGRAVY)", fontsize=8.5,
                       color=style.MUTED)
         if i == 0:
-            ax.set_ylabel("residues rewritten to get there", fontsize=9.5,
+            ax.set_ylabel("edit budget: cell (~ residues rewritten)", fontsize=9.5,
                           color=style.INK)
     return fig
 
