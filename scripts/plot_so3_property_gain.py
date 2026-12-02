@@ -150,25 +150,18 @@ def figure(grid, n_boot: int):
                  fontsize=11.5, color=style.INK, x=0.008, ha="left", y=0.985)
     fig.text(0.008, 0.922,
              "Both hosts carry the 1B-activation prior; steering strength alpha = 5 (raw); "
-             "n = 39 held-out proteins per point.",
+             "n = 39 held-out start proteins per point.\nEach arm differenced against its own "
+             "alpha=0 run; bars are 95% CI. At zero edits both arms are zero by construction.",
              fontsize=8.5, color=style.MUTED, ha="left", va="top")
-    fig.text(0.5, 0.125, "edit budget: % of residues masked per round x 10 rounds "
-                         "(~ residues rewritten)",
-             fontsize=9.5, color=style.INK, ha="center")
-    fig.text(0.008, 0.012,
-             "Steering-attributable, direction-signed: each arm differenced against its own "
-             "alpha=0 run, degenerate\nsequences gated out. Bars: 95% CI over "
-             f"{n_boot} bootstrap draws on the shared init proteins; between-run "
-             f"SD of the gap is {SEED_SD:.3f}.\nAt zero edits the sequence is unchanged, so "
-             "both arms are zero there by construction. Bold: the paired corrected - "
-             "uncorrected gap at the widest budget.",
-             fontsize=7, color=style.MUTED, ha="left", va="bottom", linespacing=1.5)
+    fig.text(0.5, 0.04, "edit budget: % of L masked per round x 10 rounds "
+                        "(~ residues rewritten)",
+             fontsize=9, color=style.INK, ha="center")
     leg = axes[0].legend(handles=proxies, loc="upper left", frameon=False,
                          fontsize=8.5, handlelength=2.4, labelcolor=style.INK,
                          borderaxespad=0.6, handletextpad=0.7)
     for t in leg.get_texts():
         t.set_color(style.INK)
-    fig.tight_layout(rect=(0, 0.165, 1, 0.9))
+    fig.tight_layout(rect=(0, 0.075, 1, 0.885))
     return fig
 
 

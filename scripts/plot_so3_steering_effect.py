@@ -131,22 +131,16 @@ def main() -> None:
     fig.suptitle("Steering three whole-sequence properties, in both directions",
                  fontsize=11.5, color=style.INK, x=0.008, ha="left", y=0.985)
     fig.text(0.008, 0.925,
-             "ESM-2-8M. 40 held-out start proteins per direction, 30 decoding rounds, "
-             "t_start 0.7, degenerate sequences gated out.",
+             "ESM-2-8M. 40 held-out start proteins per direction, 30 decoding rounds at "
+             "10% of L, degenerate sequences gated out.\nEach arm differenced against its "
+             "own alpha=0 run; bars are SEM. Panel y units differ and are not comparable.",
              fontsize=8.5, color=style.MUTED, ha="left", va="top")
     fig.legend(handles=proxies, loc="upper right", bbox_to_anchor=(0.995, 0.995),
                ncol=2, frameon=False, fontsize=8.5, handlelength=2.2,
                columnspacing=1.4, labelcolor=style.INK)
-    fig.text(0.5, 0.055,
-             "steering strength alpha, in units of the contrast vector's norm "
-             "(relative mode, so one x position is one perturbation size in all three panels)",
-             fontsize=8.5, color=style.INK, ha="center")
-    fig.text(0.008, 0.012,
-             "Steering-attributable change: each arm differenced against its own alpha=0 "
-             "run. Bars: SEM over start proteins. Panels share the alpha grid; their y "
-             "units differ and are not comparable.",
-             fontsize=7, color=style.MUTED, ha="left", va="bottom")
-    fig.tight_layout(rect=(0, 0.105, 1, 0.885))
+    fig.text(0.5, 0.04, "steering strength alpha (units of the contrast vector's norm)",
+             fontsize=9, color=style.INK, ha="center")
+    fig.tight_layout(rect=(0, 0.075, 1, 0.885))
     out = Path(args.outdir) / "so3_steering_effect.png"
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, dpi=220, facecolor=style.SURFACE)
