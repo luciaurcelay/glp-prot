@@ -198,7 +198,7 @@ def one_panel() -> None:
                 mfc="white", mew=2.2, ls="none", zorder=4,
                 label=f"{host}  \u00b7  1B acts")
 
-    ax.annotate("lower = closer to real   (floor, ratio 1.0, is below this frame)",
+    ax.annotate("lower = closer to real",
                 xy=(0.03, 0.028), xycoords="axes fraction", fontsize=9,
                 color=style.MUTED, style="italic")
 
@@ -208,7 +208,10 @@ def one_panel() -> None:
     ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
     ax.set_xlabel("GLP blocks")
     ax.set_ylabel("FD lower-bound ratio  (FD / that host's pool floor)")
-    ax.set_title(f"GLP: FD @ {FD_STEPS} steps vs depth, each host on ONE pool",
+    # The "one pool per host" fact is what makes this panel's ratio legible at all; it
+    # is off the plot by request and now lives in the y label, the docstring and the
+    # caption. If the caption drops it too, the figure has no provenance on it.
+    ax.set_title(f"GLP: FD @ {FD_STEPS} steps vs depth",
                  fontsize=11, color=style.SECONDARY)
     lo, hi = min(all_y), max(all_y)
     pad = 0.10 * (hi - lo)
@@ -221,9 +224,7 @@ def one_panel() -> None:
     leg = ax.legend(loc="upper right", fontsize=9.5, handlelength=3.0,
                     labelspacing=0.55, borderpad=0.8, handletextpad=0.9,
                     frameon=True, facecolor=style.SURFACE, edgecolor=style.BASELINE,
-                    framealpha=0.95, title="dashed = depth scan   \u00b7   hollow = 1B acts")
-    leg.get_title().set_fontsize(8.5)
-    leg.get_title().set_color(style.MUTED)
+                    framealpha=0.95)
     leg.get_frame().set_linewidth(0.7)
     fig.tight_layout()
     print("saved", style.save_fig(fig, "docs/figures/fd_depth_ratio_8m_650m.png"))
