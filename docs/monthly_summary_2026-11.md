@@ -30,9 +30,11 @@ Every number below is from a run on disk. Section references (§) point to
    seeds of one configuration put the correction's ΔpLDDT at **−0.07 / +0.43 / +2.79**.
    No single-cell foldability conclusion on this branch — ours included — is safe at the
    ±3 pLDDT scale we had been quoting. The property axis (SD 0.032–0.047) is unaffected.
-4. **More activations help at 650M and do not help at 8M**; depth helps more than data
-   (24→42 blocks = −13.1% FD, the largest step in the scan). A previously-reported
-   "−41% FD at 8M" was a normalisation artifact and is retracted.
+4. **More activations help at 650M and do not help at 8M** (FD −16.4% vs +4.2%); depth
+   helps more than data (24→42 blocks = −13.1% FD, the largest step in the scan). A
+   previously-reported "−41% FD at 8M" was a normalisation artifact and is retracted.
+   **Probing is nearly blind to all of it**: 10× the activations moves concept AUC by
+   −0.001 (p=0.35) at 8M and +0.004 (p=0.06) at 650M.
 5. **One silent data-integrity failure, caught and fixed.** A family of runs labelled
    "8M · prior 1B" had loaded the **500M** checkpoint — config and checkpoint defaulted
    independently, and the directory name came from the config. Byte-identical output to
@@ -110,6 +112,51 @@ Consolidation rather than new experiments, but it changed what is quotable.
 - **A claim was weakened because it was not checkable:** "the meta-neuron beats every
   single SAE feature" became *selected-vs-selected*. Both arms report their
   validation-selected unit and no per-feature test AUCs are stored.
+
+### 2.1 Probing on the 1B priors — the 2×2 closed
+
+The 8M/1B checkpoint had **no probing at all** (its `metrics/` held only FD, PCA and
+training), so the two 1B models were not comparable on the paper's first claim. That was
+run on 24 Nov, reusing the existing frozen concept set (no re-freezing, or the legacy 8M
+numbers would be scored on a different pool). All four cells are now on the **same 110
+concepts**, mean test AUC:
+
+| host / prior | GLP | SAE | GLP − SAE (paired) | GLP wins |
+|---|---|---|---|---|
+| 8M / 500M *(paper)* | 0.9031 | 0.8453 | **+0.058** | 104/110 |
+| **8M / 1B** | **0.9019** | 0.8453 | **+0.057** | 105/110 |
+| 650M / 100M *(paper)* | 0.9320 | 0.8721 | **+0.060** | 105/110 |
+| **650M / 1B** | **0.9362** | 0.8721 | **+0.064** | 108/110 |
+
+All Wilcoxon p ≤ 5e-19. Against the other baselines the 8M/1B cell gives +0.025 vs
+ESM-FFN (89/110) and +0.069 vs the raw residual (106/110).
+
+**The prior's training budget barely moves probing, and the two hosts differ in the same
+direction as FD.** Paired per concept, GLP arm only:
+
+- **8M, 500M → 1B: −0.0011 [−0.0048, +0.0028], p=0.35**, better on 52/110 — a coin flip.
+  10× the activations buys **nothing** on this task, which is the same verdict FD gives at
+  that host (+4.2%, i.e. slightly worse).
+- **650M, 100M → 1B: +0.0041 [+0.0003, +0.0080], p=0.063**, better on 59/110 — positive,
+  tiny, and marginal. FD at that host moves −16.4% over the same change, so the
+  reconstruction metric is far more sensitive to data than probing is.
+
+**Continuous properties (Spearman ρ over 10 whole-sequence properties) tell a different
+story at the two hosts**, and this one matters for the paper:
+
+| host / prior | GLP | SAE | GLP − SAE | GLP wins |
+|---|---|---|---|---|
+| 8M / 500M | 0.669 | 0.602 | **+0.067** | — |
+| 8M / 1B | 0.673 | 0.602 | **+0.072** | 8/10 |
+| 650M / 100M | 0.555 | 0.569 | −0.014 | — |
+| 650M / 1B | 0.570 | 0.569 | **+0.000** | 5/10 |
+
+**At 650M the GLP's continuous-property lead disappears** — it is a dead tie with the SAE
+(5/10 properties each, mean difference 0.000), where at 8M it leads by +0.07 on 8 of 10.
+The paper's continuous claim (ρ 0.663 vs 0.605) is an **8M result and should be labelled
+as one**; the discrete-concept lead is the one that reproduces at both hosts. Note also
+that both representations score *lower* at 650M than at 8M on these properties, so this is
+not the SAE improving.
 
 ---
 
@@ -365,3 +412,5 @@ an interval crossing zero — **the error was changing a conclusion, not just a 
 - §38.4's "selection passes at p=4.9e-09" — no per-cell test is within six orders of that,
   so it pooled something (alpha, most likely). Chase before reuse.
 - Any single-cell foldability number at the ±3 pLDDT scale (§61/§62).
+- The continuous-property lead (ρ 0.663 vs 0.605) as a general result — it is **8M-only**;
+  at 650M the GLP and the SAE tie (§2.1).
