@@ -96,7 +96,7 @@ def _frame(ax) -> None:
 
 def fig_plane(panels, deltas):
     """Foldability against property gain; the tie drawn as the horizontal it is."""
-    by_host = {h: (d, lo, hi, ratio) for h, _c, t, d, lo, hi, ratio in deltas
+    by_host = {h: (d, lo, hi, ratio, anc) for h, _c, t, d, lo, hi, ratio, anc in deltas
                if t == GPS_BASE}
     fig, axes = plt.subplots(1, len(panels), figsize=(max(4.3 * len(panels) + 0.6, 8.6), 4.3))
     axes = np.atleast_1d(axes)
@@ -148,7 +148,7 @@ def fig_plane(panels, deltas):
         # arrow lands on top of them. Top right is empty in all three panels -- every
         # path runs down and to the right.
         if hlabel in by_host:
-            d, lo, hi, ratio = by_host[hlabel]
+            d, lo, hi, ratio, _anc = by_host[hlabel]
             ax.text(0.975, 0.97,
                     f"{d:+.1f} pLDDT at matched property\n[{lo:+.1f}, {hi:+.1f}]"
                     f"\n{ratio:.1f}x fewer edits",
@@ -162,42 +162,72 @@ def fig_plane(panels, deltas):
     return fig
 
 
-def fig_budget(panels, cells):
-    """The same foldability, against the knob: how much structure rewriting costs."""
-    fig, axes = plt.subplots(1, len(panels), figsize=(max(4.3 * len(panels) + 0.6, 8.6), 4.0),
-                             sharey=False)
+def fig_budget(panels, cells, by_host):
+    """How many residues each arm must rewrite to reach the same property gain.
+
+    The axes of `so3_property_gain` transposed, and transposed ON PURPOSE: that figure is
+    read vertically (more property at one budget) and this one horizontally (less budget
+    at one property). The second reading is the claim -- with the prior you need fewer
+    rewrites for the same gain -- and it is the one the tie ratio states.
+
+    Y IS THE EDIT BUDGET ON A LOG AXIS, because the grid doubles. The baseline's budget at
+    the correction's property is INTERPOLATED by `crossing`, which is linear in
+    (property, log edits) between the two baseline cells that bracket it, and never
+    extrapolates -- so a correction point richer than every baseline cell gets no arrow
+    rather than an invented one.
+    """
+    fig, axes = plt.subplots(1, len(panels),
+                             figsize=(max(4.3 * len(panels) + 0.6, 8.6), 4.2))
     axes = np.atleast_1d(axes)
     fig.patch.set_facecolor(style.SURFACE)
     for i, ((hlabel, col, rows), ax) in enumerate(zip(panels, axes)):
         _frame(ax)
-        ax.grid(color=style.GRID, lw=0.5, axis="y")
         rows = sorted(rows, key=lambda r: r[1])
-        ed = [r[1] for r in rows]
         for arm, _lab, ls, mk, fill in ARMS:
-            y = [r[2][arm]["fold"] for r in rows if arm in r[2]]
-            x = [r[1] for r in rows if arm in r[2]]
+            pts = sorted((r[2][arm]["prop"], r[1]) for r in rows if arm in r[2])
+            if not pts:
+                continue
+            x, y = zip(*pts)
             ax.plot(x, y, ls=ls, lw=1.8, color=col, zorder=3)
             ax.plot(x, y, mk, ms=6, mec=col, mew=1.4,
                     mfc=col if fill else style.SURFACE, ls="none", zorder=4)
-        ax.set_xscale("log")
-        # TICKS CARRY THE BUDGET, NOT THE CELL NAME. Several (R, T) cells share a budget
-        # -- 4x8, 8x4 and 16x2 are all 32 edits -- so one label per x position would name
-        # whichever cell was written last and hide the other two. Their markers stack at
-        # that x instead, which is 60.1's collapse onto the product, drawn rather than
-        # asserted. The cell names are on the matched-property figure, whose x is the
-        # property and so has no collisions.
-        uniq = sorted(set(ed))
-        if len(uniq) == len(ed):          # proportional grid: one cell per budget
-            ax.set_xticks(ed)
-            ax.set_xticklabels([f"{r[0]}\n~{r[1]}" for r in rows], fontsize=8.5)
-        else:                             # RxT: several cells per budget, name nothing
-            ax.set_xticks(uniq)
-            ax.set_xticklabels([f"{e:g}" for e in uniq], fontsize=8.5)
+        # The saving, drawn where it is read: horizontally, at one property.
+        # ANCHORED ON THE CELL load_deltas CHOSE, not on the cheapest cell this figure
+        # could bracket. Its rule (`anchor_cells`) drops any cell where the corrected arm
+        # does not out-steer the baseline at equal budget, which the cheapest cell can
+        # fail; picking again here put a 1.5x arrow under a 3.3x caption at 650M.
+        anchor = by_host.get(hlabel, (None,) * 5)[4]
+        corr = [(r[2][GPS_BASE]["prop"], r[1]) for r in rows
+                if GPS_BASE in r[2] and r[0] == anchor]
+        for px, pe in corr:
+            hit = crossing(rows, px)
+            if not hit:
+                continue
+            ax.annotate("", xy=(px, hit[1]), xytext=(px, pe),
+                        arrowprops=dict(arrowstyle="<->", color=style.INK, lw=1.2,
+                                        shrinkA=1, shrinkB=1), zorder=5)
+            ax.annotate(f"{hit[1] / pe:.1f}x", xy=(px, (pe * hit[1]) ** 0.5),
+                        xytext=(7, 0), textcoords="offset points", fontsize=9,
+                        fontweight="bold", color=style.INK, va="center", ha="left",
+                        zorder=6)
+            break
+        ax.set_yscale("log")
+        eds = sorted({r[1] for r in rows})
+        ax.set_yticks(eds)
+        ax.set_yticklabels([f"{e:g}" for e in eds], fontsize=8.5)
         ax.minorticks_off()
-        ax.set_xlim(min(ed) / 1.5, max(ed) * 1.5)
-        ax.set_title(hlabel, fontsize=10, color=style.INK, loc="left", pad=8)
+        ax.set_ylim(min(eds) / 1.6, max(eds) * 1.6)
+        if hlabel in by_host:
+            ratio = by_host[hlabel][3]
+            ax.set_title(f"{hlabel}  ·  {ratio:.1f}x fewer edits",
+                         fontsize=10, color=style.INK, loc="left", pad=8)
+        else:
+            ax.set_title(hlabel, fontsize=10, color=style.INK, loc="left", pad=8)
+        ax.set_xlabel("property gain (steering-attributable dGRAVY)", fontsize=8.5,
+                      color=style.MUTED)
         if i == 0:
-            ax.set_ylabel("foldability (mean pLDDT)", fontsize=9.5, color=style.INK)
+            ax.set_ylabel("residues rewritten to get there", fontsize=9.5,
+                          color=style.INK)
     return fig
 
 
@@ -244,19 +274,20 @@ def main() -> None:
     f.savefig(out / name, dpi=220, facecolor=style.SURFACE)
     print(f"wrote {out / name}")
 
-    gf = fig_budget(panels, g["cells"])  # noqa: F841 -- args read in its caption below
-    gf.suptitle("What rewriting costs: foldability against edit budget", fontsize=11.5,
-                color=style.INK, x=0.008, ha="left", y=0.985)
+    by_host = {h: (d, lo, hi, ratio, anc) for h, _c, t, d, lo, hi, ratio, anc in deltas
+               if t == GPS_BASE}
+    gf = fig_budget(panels, g["cells"], by_host)
+    gf.suptitle("How much rewriting each arm needs for the same property gain",
+                fontsize=11.5, color=style.INK, x=0.008, ha="left", y=0.985)
     gf.text(0.008, 0.925,
             f"Same cells as the matched-property figure ({g['note']}); alpha=5 raw.\n"
-            + ("Cells that share a budget stack at one x. " if args.grid == "rxt" else "")
-            + "Absolute levels sit on different foldability floors.",
+            "Arrow: at the correction's property, how far up the baseline curve must go. "
+            "Lower is cheaper.",
             fontsize=8.5, color=style.MUTED, ha="left", va="top")
     gf.legend(handles=proxies, loc="upper right", bbox_to_anchor=(0.995, 0.995),
               ncol=1, frameon=False, fontsize=8.5, labelcolor=style.INK, handlelength=2.4)
-    gf.text(0.5, 0.035, g["xlabel"], fontsize=9, color=style.INK, ha="center")
-    gf.tight_layout(rect=(0, 0.075, 1, 0.845))
-    bname = f"so3_fold_budget{g['suffix']}.png"
+    gf.tight_layout(rect=(0, 0.02, 1, 0.845))
+    bname = f"so3_edit_saving{g['suffix']}.png"
     gf.savefig(out / bname, dpi=220, facecolor=style.SURFACE)
     print(f"wrote {out / bname}")
 

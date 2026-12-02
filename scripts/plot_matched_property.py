@@ -338,7 +338,11 @@ def load_deltas(n_boot: int, seed: int):
                 continue
             d, (lo, hi), ratio, nd = got
             per_arm[target] = (d, lo, hi, ratio, valid[0])
-            out.append((hlabel, col, target, d, lo, hi, ratio))
+            # The ANCHOR CELL travels with its number. Without it a caller can only
+            # re-pick an anchor by its own rule and silently draw a different cell's tie
+            # beside this cell's ratio -- which so3_edit_saving did, labelling 650M 3.3x
+            # over an arrow worth 1.5x.
+            out.append((hlabel, col, target, d, lo, hi, ratio, valid[0]))
             print(f"{hlabel} / {ARM_STYLE[target][0]}: matched-property delta = "
                   f"{d:+.2f} pLDDT [{lo:+.2f}, {hi:+.2f}] at {ratio:.1f}x fewer edits "
                   f"(anchor {valid[0]}, {nd}/{n_boot} draws usable)")
@@ -416,7 +420,7 @@ def fig_plane(panels, deltas, n_boot: int):
     # {(host, arm): (delta, lo, hi)} so a panel's box and panel d read ONE source. They
     # are the same numbers and were previously computed in two places, with the 1% verdict
     # attached in only one of them -- which is what made the rule look absent from b and c.
-    delta_by = {(h, a): (d, lo, hi) for h, _c, a, d, lo, hi, _r in deltas}
+    delta_by = {(h, a): (d, lo, hi) for h, _c, a, d, lo, hi, *_ in deltas}
 
     for pi, (ax, (hlabel, col, rows)) in enumerate(zip(axes, panels)):
         _frame(ax)
