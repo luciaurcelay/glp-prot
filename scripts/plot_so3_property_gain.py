@@ -85,42 +85,46 @@ def panel(ax, title: str, col: str, rows: list[tuple], show_y: bool) -> None:
     ax.tick_params(labelsize=8.5, colors=style.MUTED, length=3)
     ax.axhline(0, color=style.GRID, lw=1, zorder=1)
 
-    ed = np.array([e for _c, e, _lv, _n, _g in rows], float)
-    base = np.array([lv[BASE][0] for _c, _e, lv, _n, _g in rows])
-    corr = np.array([lv[GPS_BASE][0] for _c, _e, lv, _n, _g in rows])
+    # CATEGORICAL X, with a zero-edit anchor prepended. The budgets are ~13/34/67/134,
+    # so a linear axis crowds the left and a log one cannot show 0 at all. Even spacing
+    # also stops the eye reading the slope between budgets as a rate.
+    #
+    # THE ANCHOR IS A DEFINITION, NOT A MEASUREMENT, and is drawn as such (hollow dot, no
+    # error bar, its own tick label): with no residues rewritten the sequence is the init
+    # protein, so the steering-attributable change is exactly 0 for both arms. It is here
+    # because without it both curves begin mid-air at the 1% budget and the growth from
+    # nothing is invisible.
+    x = np.arange(len(rows) + 1, dtype=float)
+    base = np.array([0.0] + [lv[BASE][0] for _c, _e, lv, _n, _g in rows])
+    corr = np.array([0.0] + [lv[GPS_BASE][0] for _c, _e, lv, _n, _g in rows])
 
     # The separation, as area. Drawn under the lines so neither marker is dimmed.
-    ax.fill_between(ed, base, corr, color=col, alpha=0.13, lw=0, zorder=2)
+    ax.fill_between(x, base, corr, color=col, alpha=0.13, lw=0, zorder=2)
 
-    for arm, lab, ls, mk, fill in ((BASE, "no correction (Huang-style default)", (0, (1.6, 1.8)), "D", style.SURFACE),
-                                   (GPS_BASE, "+ GLP correction", "-", "o", col)):
+    for arm, ls, mk, fill in ((BASE, (0, (1.6, 1.8)), "D", style.SURFACE),
+                              (GPS_BASE, "-", "o", col)):
         m = np.array([lv[arm][0] for _c, _e, lv, _n, _g in rows])
         lo = m - np.array([lv[arm][1] for _c, _e, lv, _n, _g in rows])
         hi = np.array([lv[arm][2] for _c, _e, lv, _n, _g in rows]) - m
-        ax.errorbar(ed, m, yerr=[lo, hi], fmt=mk, ls=ls, ms=6, lw=1.9, color=col,
+        ax.plot(x, np.r_[0.0, m], ls=ls, lw=1.9, color=col, zorder=3)
+        ax.errorbar(x[1:], m, yerr=[lo, hi], fmt=mk, ls="none", ms=6, color=col,
                     mec=col, mfc=fill, mew=1.4, ecolor=col, elinewidth=1.1,
                     capsize=2.5, zorder=4)
+    ax.plot([0], [0], "o", ms=5, mfc=style.SURFACE, mec=style.MUTED, mew=1.2, zorder=4)
 
-    # The gap, written only where its 95% CI excludes zero. That rule, rather than taste,
-    # is what keeps a number off the 1% budget -- where the two arms meet and a label
-    # would both collide with the lines and assert a separation the interval does not
-    # support (8M [-0.006, +0.112], 650M [-0.050, +0.030]).
-    for (_c, e, lv, _n, g) in rows:
-        if g[1] <= 0 <= g[2]:
-            continue
-        mid = 0.5 * (lv[BASE][0] + lv[GPS_BASE][0])
-        ax.annotate(f"{g[0]:+.2f}", xy=(e, mid), xytext=(4, 0), textcoords="offset points",
-                    fontsize=8.5, color=col, fontweight="bold", va="center", ha="left",
-                    zorder=5)
+    # ONE number per panel, at the widest budget: the figure's claim is the separation,
+    # and the shaded band already carries it at every budget. The 5% and 10% gaps agree
+    # to 0.01 at both hosts, so a second label would repeat this one.
+    _c, _e, lv, _n, g = rows[-1]
+    ax.annotate(f"{g[0]:+.2f}", xy=(x[-1], 0.5 * (lv[BASE][0] + lv[GPS_BASE][0])),
+                xytext=(7, 0), textcoords="offset points", fontsize=9, color=col,
+                fontweight="bold", va="center", ha="left", zorder=5)
 
-    ax.set_xscale("log")
-    ax.set_xticks(ed)
-    ax.set_xticklabels([f"{c}\n~{int(e)}" for c, e, _lv, _n, _g in rows], fontsize=8.5)
-    ax.minorticks_off()
-    ax.set_xlim(ed.min() / 1.45, ed.max() * 1.45)
-    n = rows[0][3]
-    ax.set_title(f"{title}  ·  n={n} proteins", fontsize=10, color=style.INK,
-                 loc="left", pad=8)
+    ax.set_xticks(x)
+    ax.set_xticklabels(["0\nnone"] + [f"{c}\n~{int(e)}" for c, e, _lv, _n, _g in rows],
+                       fontsize=8.5)
+    ax.set_xlim(-0.35, len(rows) + 0.42)
+    ax.set_title(title, fontsize=10.5, color=style.INK, loc="left", pad=8)
     if show_y:
         ax.set_ylabel("steering-attributable change in GRAVY", fontsize=9.5,
                       color=style.INK)
@@ -145,7 +149,8 @@ def figure(grid, n_boot: int):
     fig.suptitle("Property change from steering, with and without the GLP correction",
                  fontsize=11.5, color=style.INK, x=0.008, ha="left", y=0.985)
     fig.text(0.008, 0.922,
-             "Both hosts carry the 1B-activation prior; steering strength alpha = 5 (raw).",
+             "Both hosts carry the 1B-activation prior; steering strength alpha = 5 (raw); "
+             "n = 39 held-out proteins per point.",
              fontsize=8.5, color=style.MUTED, ha="left", va="top")
     fig.text(0.5, 0.125, "edit budget: % of residues masked per round x 10 rounds "
                          "(~ residues rewritten)",
@@ -154,8 +159,9 @@ def figure(grid, n_boot: int):
              "Steering-attributable, direction-signed: each arm differenced against its own "
              "alpha=0 run, degenerate\nsequences gated out. Bars: 95% CI over "
              f"{n_boot} bootstrap draws on the shared init proteins; between-run "
-             f"SD of the gap is {SEED_SD:.3f}.\nBold: the paired corrected - uncorrected "
-             "gap, written only at budgets where its 95% CI excludes zero.",
+             f"SD of the gap is {SEED_SD:.3f}.\nAt zero edits the sequence is unchanged, so "
+             "both arms are zero there by construction. Bold: the paired corrected - "
+             "uncorrected gap at the widest budget.",
              fontsize=7, color=style.MUTED, ha="left", va="bottom", linespacing=1.5)
     leg = axes[0].legend(handles=proxies, loc="upper left", frameon=False,
                          fontsize=8.5, handlelength=2.4, labelcolor=style.INK,
