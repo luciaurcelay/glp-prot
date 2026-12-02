@@ -162,7 +162,7 @@ def one_panel() -> None:
     import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(figsize=(7.6, 5.4))
-    all_depths, ends = set(), []
+    all_depths, ends, all_y = set(), [], []
     for host, slot, marker, grid, (b1_depth, b1_run) in HOSTS:
         c = style.color(slot)
         got = [(d, m) for d, m in ((d, _fd(r)) for d, r in grid) if m is not None]
@@ -174,6 +174,7 @@ def one_panel() -> None:
         xs = [d for d, _ in got]
         ys = [m["fd"] / floor for _, m in got]
         all_depths |= set(xs)
+        all_y += ys
         ax.plot(xs, ys, color=c, lw=2, ls=DASH_100M, marker=marker, ms=8, zorder=3,
                 label=f"{host} \u00b7 100M acts, depth scan")
         ends.append({"x": xs[-1], "y": ys[-1], "txt": f"{ys[-1]:.2f}", "c": c,
@@ -184,6 +185,7 @@ def one_panel() -> None:
             continue
         assert round(b1["floor"], 4) == round(floor, 4), (
             f"{host}: the 1B cell was graded on a different pool -- it cannot be drawn here")
+        all_y.append(b1["fd"] / floor)
         ax.plot([b1_depth], [b1["fd"] / floor], color=c, lw=2, marker=marker, ms=11,
                 mfc="white", mew=2.2, ls="none", zorder=4,
                 label=f"{host} \u00b7 1B acts (24 blocks)")
@@ -211,9 +213,9 @@ def one_panel() -> None:
 
     ax.axhline(1.0, color=style.MUTED, lw=1, ls=":", zorder=1)
     ax.annotate("ratio 1.0 = that pool's floor (two disjoint real samples)",
-                xy=(0.03, 0.04), xycoords="axes fraction", fontsize=9,
+                xy=(0.03, 0.035), xycoords="axes fraction", fontsize=9,
                 color=style.MUTED, style="italic")
-    ax.annotate("lower = closer to real", xy=(0.03, 0.10), xycoords="axes fraction",
+    ax.annotate("lower = closer to real", xy=(0.03, 0.085), xycoords="axes fraction",
                 fontsize=9, color=style.MUTED, style="italic")
 
     depths = sorted(all_depths)
@@ -231,10 +233,19 @@ def one_panel() -> None:
     ax.set_ylabel("FD lower-bound ratio  (FD / that host's pool floor)")
     ax.set_title(f"GLP: FD @ {FD_STEPS} steps vs depth, each host on ONE pool",
                  fontsize=11, color=style.SECONDARY)
-    ax.set_ylim(0, None)
-    ax.margins(x=0.20, y=0.14)
+    # Start just BELOW the floor line, not at zero. The depth axis spans a narrow FD
+    # band (3.2-4.5 against the budget figure's 2.4-12), so a zero-anchored axis put the
+    # curves in the top quarter and left 70% of the frame empty -- it read as a different
+    # kind of figure from fd_budget_8m_650m.png, which this is meant to pair with. The
+    # floor stays on the plot, one line above the bottom spine, exactly as it sits there.
+    # Top = the highest point DRAWN (the shallow cells and the 1B markers), not the
+    # highest end label: the curves descend with depth, so an end-anchored top clipped
+    # the 3- and 6-block points off the frame. The extra 9% is headroom for the "+x.x%
+    # vs 100M acts" annotation that sits above the 8M 1B marker.
+    ax.set_ylim(0.9, max(all_y) * 1.09)
+    ax.margins(x=0.20)
     ax.legend(loc="lower left", fontsize=9, frameon=False, handlelength=3.4,
-              bbox_to_anchor=(0.0, 0.14))
+              bbox_to_anchor=(0.0, 0.12))
     fig.tight_layout()
     print("saved", style.save_fig(fig, "docs/figures/fd_depth_ratio_8m_650m.png"))
 
