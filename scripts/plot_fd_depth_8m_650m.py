@@ -1,8 +1,9 @@
 #!/usr/bin/env python
 """FD vs depth at ESM-2-8M and -650M, for the 100M and 1B activation budgets.
 
-One panel per host, raw FD, each panel's own lower bound drawn as a rule -- the layout
-Luo et al. use in Table 1, where Llama1B (d=2048) and Llama8B (d=4096) are separate
+One panel per host, raw FD, drawn as a close-up (y spans the data; the lower bound is
+below the frame and not drawn; depths <= 24 unless --all-depths) -- one panel per host as
+Luo et al. do in Table 1, where Llama1B (d=2048) and Llama8B (d=4096) are separate
 blocks with a "Lower Bound" row each and no normalisation anywhere. FD carries the units
 of the activations (8M ~ 3-4, 650M ~ 1000-1350), so the two panels never share an axis
 and no ratio is formed to make them share one. An FD/floor version of this figure
@@ -82,27 +83,28 @@ def _fd(run: str):
     return {"fd": hit[0]["fd"], "floor": d["lower_bound"], "store": store}
 
 
-def main(grading: str = "own") -> None:
+def main(grading: str = "own", max_depth: int = 24) -> None:
     """Draw the figure under one grading convention: "own" or "shared".
 
     "own" is Luo et al. 3.1 -- each run against the pool it trained on -- and is the
-    default because it is what the paper prescribes. Its cost is that the 1B marker is a
-    distance to a different target than the curve, so no percentage is printed.
+    default because it is what the paper prescribes. "shared" grades the 1B cell on the
+    depth scan's own store. The two disagree in sign at 8M, and the symmetric cell
+    (uniref50_100m_4096_b24_fd1b: the 100M model on the 1B pool, FD 7.052 vs the 1B
+    model's 2.950) settles it for own-pool: each model wins at home, but the 100M model
+    loses far more away (+82%) than the 1B model does (+37%).
 
-    "shared" grades the 1B cell on the depth scan's own store, which the configs confirm
-    (same store_dir, same floor to four decimals). Then every cell in a panel is a
-    distance to ONE target, the percentage is a quantity, and the figure answers "does
-    more data help" -- at the cost of grading the 1B model on a pool it never trained on,
-    where the 100M models are at home. Neither convention is the honest one on its own;
-    they bracket the answer, and the cell that would close the bracket (the 100M model on
-    the 1B pool) has never been run.
+    A CLOSE-UP, as the paper figure: y spans the data, so the floor is below the frame and
+    is not drawn; no per-point values (they belong in the text that quotes them); depths
+    above max_depth are dropped (42/48 are not in the paper). The x axis is log2, which
+    puts the doubling grid 3/6/12/24 at even spacing.
     """
     assert grading in ("own", "shared"), grading
     style.apply_style()
     import matplotlib.pyplot as plt
 
-    fig, axes = plt.subplots(1, 2, figsize=(11.6, 4.8))
+    fig, axes = plt.subplots(1, 2, figsize=(9.6, 3.9))
     for ax, (host, slot, marker, grid, b1_cells) in zip(axes, HOSTS):
+        grid = [(d, r) for d, r in grid if d <= max_depth]
         b1_depth, b1_run = b1_cells[grading]
         c = style.color(slot)
         got = [(d, _fd(r)) for d, r in grid]
@@ -110,93 +112,33 @@ def main(grading: str = "own") -> None:
         got = [(d, m) for d, m in got if m is not None]
         if missing:
             print(f"[skip] {host}: depths {missing} not graded yet", file=sys.stderr)
-
         floors = {round(m["floor"], 4) for _, m in got}
-        assert len(floors) == 1, f"{host}: panel mixes reference pools {floors}"
-        floor = got[0][1]["floor"]
-
-        b1 = _fd(b1_run)
-        # Which side each label goes on at the shared depth: the 1B marker sits above the
-        # curve at 8M and well below it at 650M, so a fixed side collides in one of them.
-        same = dict(got).get(b1_depth)
-        b1_above = bool(b1 and same and b1["fd"] > same["fd"])
+        assert len(floors) == 1, f"{host}: depth scan mixes reference pools {floors}"
 
         ax.plot([d for d, _ in got], [m["fd"] for _, m in got], color=c, lw=2,
-                ls=DASH_100M, marker=marker, ms=8, zorder=3, label="100M acts")
-        for d, m in got:
-            # The 1B marker lands on the same depth, so that cell's value label goes
-            # BELOW the curve to leave the space above for the 1B annotation.
-            dy = 10 if (d != b1_depth or not b1_above) else -17
-            ax.annotate(f"{m['fd']:.3f}", (d, m["fd"]), textcoords="offset points",
-                        xytext=(0, dy), ha="center", fontsize=8.5, color=style.MUTED)
-
+                ls=DASH_100M, marker=marker, ms=7, zorder=3, label="100M acts")
+        ys = [m["fd"] for _, m in got]
+        b1 = _fd(b1_run)
         if b1 is not None:
-            if round(b1["floor"], 4) != round(floor, 4):
-                # OWN-POOL grading by project convention (Luo et al. 3.1), so the 1B cell
-                # carries its own reference and this panel mixes two. Printed every run
-                # rather than asserted, because the mixing is now deliberate -- but it is
-                # the whole content of the 8M comparison, where the floors are 29% apart
-                # at equal pool variance. See plot_fd_budget_8m_650m.py's header.
-                print(f"[mixed pools] {host}: depth scan floor {floor:.4f}, "
-                      f"1B cell floor {b1['floor']:.4f} -- the 1B marker is NOT on the "
-                      f"scan's reference", file=sys.stderr)
-            ax.plot([b1_depth], [b1["fd"]], color=c, lw=2, marker=marker, ms=11,
-                    mfc="white", mew=2.2, ls="none", zorder=4, label="1B acts")
-            # The raw FD alone, no percentage against the 100M cell: under own-pool
-            # grading the two are distances to DIFFERENT pools (FD between the two 8M
-            # pools is 3.485, as large as either model's own error), so a delta between
-            # them is not a quantity. Luo et al. Table 1 likewise lists FDs and no ratios.
-            txt = f"{b1['fd']:.3f}"
-            if same and b1["store"] is not None and b1["store"] == same["store"]:
-                txt += f"\n{100 * (b1['fd'] / same['fd'] - 1):+.1f}% vs 100M acts"
-            ax.annotate(txt, (b1_depth, b1["fd"]), textcoords="offset points",
-                        xytext=(0, 13 if b1_above else -15), ha="center",
-                        va="bottom" if b1_above else "top", fontsize=9, color=c,
-                        fontweight="bold")
+            ax.plot([b1_depth], [b1["fd"]], color=c, marker=marker, ms=10, mfc="white",
+                    mew=2.2, ls="none", zorder=4, label="1B acts")
+            ys.append(b1["fd"])
         else:
             print(f"[skip] {host}: 1B cell {b1_run} not graded yet", file=sys.stderr)
 
-        ax.axhline(floor, color=style.MUTED, lw=1, ls=":", zorder=1)
-        ax.annotate(f"FD floor {floor:.4g}  (two disjoint real samples of this pool)",
-                    (0.015, floor), xycoords=("axes fraction", "data"),
-                    textcoords="offset points", xytext=(0, 5), fontsize=8.5,
-                    color=style.MUTED)
-        # The 1B cell is graded on its OWN reference, so the dotted line above is not its
-        # baseline. Draw that one too, in the host's colour and only under the marker:
-        # without it the hollow marker reads as a distance from a floor it was never
-        # measured against -- at 8M its own floor is 29% higher, which is most of the gap.
-        # Only when the two references actually differ enough to move a reading: at 650M
-        # they are 0.6% apart, so a second line there is two dotted rules on top of each
-        # other and two colliding labels for no information. At 8M they are 29% apart,
-        # which is the entire 1B gap, and the line is the point.
-        if b1 is not None and abs(b1["floor"] / floor - 1) > 0.02:
-            ax.plot([b1_depth * 0.74, b1_depth * 1.35], [b1["floor"]] * 2, color=c,
-                    lw=1.2, ls=":", alpha=0.9, zorder=2)
-            ax.annotate(f"1B cell's own floor {b1['floor']:.4g}",
-                        (b1_depth, b1["floor"]), textcoords="offset points",
-                        xytext=(0, 5), ha="center", va="bottom", fontsize=7.6, color=c)
-
-        ax.set_xscale("log")
+        lo, hi = min(ys), max(ys)
+        pad = 0.12 * (hi - lo)
+        ax.set_ylim(lo - pad, hi + pad)
+        ax.set_xscale("log", base=2)
         depths = sorted({d for d, _ in got} | ({b1_depth} if b1 else set()))
         ax.xaxis.set_major_locator(FixedLocator(depths))
         ax.xaxis.set_minor_locator(FixedLocator([]))
         ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
-        # Stagger a tick label that would land on its neighbour. On a log axis the deep
-        # cells crowd (42 and 48 are 4.8% of the axis apart, against ~13% on a linear
-        # one), and they rendered as one unreadable "4248". Dropping a tick would hide a
-        # trained cell, so the label moves to a second row instead.
-        import numpy as _np
-        lg = _np.log10(depths)
-        span = lg[-1] - lg[0] if len(lg) > 1 else 1.0
-        for i, lab in enumerate(ax.get_xticklabels()):
-            if i and (lg[i] - lg[i - 1]) / span < 0.09:
-                lab.set_y(-0.045)
+        ax.set_xlim(depths[0] / 1.35, depths[-1] * 1.35)
         ax.set_xlabel("GLP blocks")
         ax.set_ylabel(f"FD @ {FD_STEPS} sampler steps")
-        ax.set_ylim(bottom=0)
-        ax.margins(x=0.26, y=0.16)
         ax.set_title(host, loc="left")
-        ax.legend(loc="lower left", fontsize=9, frameon=False, handlelength=3.4)
+        ax.legend(loc="upper right", fontsize=9, frameon=False, handlelength=3.0)
 
     fig.tight_layout()
     name = ("docs/figures/fd_depth_8m_650m.png" if grading == "own"
@@ -205,4 +147,5 @@ def main(grading: str = "own") -> None:
 
 
 if __name__ == "__main__":
-    main("shared" if "--shared-pool" in sys.argv else "own")
+    main("shared" if "--shared-pool" in sys.argv else "own",
+         max_depth=48 if "--all-depths" in sys.argv else 24)
