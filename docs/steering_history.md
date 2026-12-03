@@ -6297,3 +6297,84 @@ col 33, scored by the neutral raw-activation probe, no decoder (§66.0's arms an
 otherwise unchanged). If that is null, nothing further needs building. If it moves, the decoder
 step has HMM+regex waiting. A null is also a bound worth having — *not even a conditional
 generator installs a rigid motif at one layer* — which is what a minimal experiment is for.
+
+## §67 The §58.2 gate is CLOSED, and the cause is the conditioning door: eval fed an untrained embedding table (2026-12-03)
+
+§58.2 left part 3 blocked on "wrong harness, not a dead checkpoint" — pool true-token loss
+**6.880** against the training log's **1.0333** — with three suspects and no verdict. The
+verdict is the first suspect, §58.1's caveat 1, and it is now measured rather than suspected.
+
+All numbers below: same checkpoint, same `(z0, eps, t_act)`, 4096 rows, CPU, in the training
+container with `CROSSFM_CODE=d3a88014`. Scripts in this session's scratchpad (they are
+diagnostics, not pipeline).
+
+### 67.1 What was ruled out first, so nobody re-runs it
+
+| hypothesis | measurement | verdict |
+|---|---|---|
+| scaler wrong | standardized pool: mean −0.0002, std 0.9937; per-dim std 0.954–1.038 | no |
+| time or sign convention | all five permutations (`t→1−t`, target `z0−eps`, flipped interpolation, two combinations) give **5.71–8.95**, against **1.987** for predicting zero | no — none beats the trivial predictor |
+| EMA vs raw weights | `model` 6.922 vs `model_train` 7.062; median relative difference between them 2.1% | no |
+| off-distribution corpus | the activation flow trained on **UniRef50** (`store_dir: uniref50_100m_4096/train_store`, config.yaml) while eval measures the **Swiss-Prot pool**. Measured on the UniRef50 store itself: **6.949** vs the pool's 6.922 | **no** — this was the leading benign explanation and it is dead |
+| `t` not reaching the model | `t × 1000` drops cos from +0.148 to +0.036 | no, `t` is consumed in [0,1] |
+
+What the output actually was: `|v|rms` 2.44 against the target's 1.41, `cos(v, target)` **+0.148**,
+optimal rescale `a* = 0.085` (**12× too large**), and loss at that optimum 1.944 against 1.987 —
+**~2% of the target's variance**. A least-squares fit of `v` on `(z0, eps, z_t, 1)` leaves
+residual 5.51 of variance 5.89: the output was not even a linear function of its own input.
+
+### 67.2 The cause, and the proof
+
+`crossfm_trainer.py:363-369` passes **`text_tokens = x_t`** — the **noised Dirichlet simplex
+point**, a float `(B, S, 880)` — and never integer ids. `eval_crossfm.py` passed integer ids,
+and the model dispatches on `text_tokens.is_floating_point()` (`mmdit.py:863-868`), so **the
+dtype is the door**: ids go to `nn.Embedding`, floats to `text_simplex_embedder`.
+
+The embedding table was never trained, and the checkpoint proves it without running anything.
+EMA-vs-raw relative L2 per tensor:
+
+| tensor | relative ‖train − ema‖ | std |
+|---|---|---|
+| **`text_embedder.weight`** | **1.4e-05** — smallest of all, 50× below the next | **0.9990** = `nn.Embedding`'s N(0,1) init |
+| `text_simplex_embedder.weight` | 7.2e-02 | 0.0236 |
+| `text_simplex_embedder.bias` | 9.9e-03 | 0.0149 |
+| (busiest tensors) | 1.4–1.6e-01 | — |
+
+An EMA of a parameter that never receives a gradient equals that parameter, and an untrained
+`nn.Embedding` keeps its unit-variance init. Both signatures are present.
+
+### 67.3 The gate, re-measured through the trained door
+
+UniRef50 store, same `(z0, eps, t_act)`, `interpolate`/`velocity_target` taken from the
+snapshot rather than reimplemented:
+
+| door | loss | cos | `a*` |
+|---|---|---|---|
+| integer ids — what `eval_crossfm` did | 6.897 | +0.153 | 0.091 |
+| **noised simplex `x_t` + its own `t_ann` — the trainer's own call** | **1.185** | **+0.660** | **0.989** |
+| clean one-hot `x0`, `t_ann = 1.0` | 1.188 | +0.658 | 0.990 |
+| clean one-hot `x0`, `t_ann = 0.5` | 1.184 | +0.660 | 0.990 |
+
+Against the training log's `loss1` **1.0320** and 2.097 for predicting zero. **The gate passes.**
+
+Two consequences beyond the gate:
+
+- **Every conditioning number in §58.1 is void, not merely unquotable** — `detect` AUC 0.534,
+  `gen` AUC 0.420, `text_auc_test` 0.509, and the per-concept table including the zinc-finger
+  cells (`Zinc finger_C2H2-type`: `p_gen_c` 0.0004 vs `p_gen_mask` 0.0012,
+  `auc_gen_c_vs_gen_mask` 0.396) all conditioned on a random embedding table. The linear-probe
+  ceilings in the same files are unaffected (they never touch the model): zinc finger's probe
+  gets **AUC 0.9991** on real positives vs negatives, which is the neutral instrument §66.0
+  asks for, already fitted.
+- **§58's "continuous dial" caveat is lifted.** The trained door was fed *noised* simplex
+  points, which **are** mixtures, so `0.7·c₁ + 0.3·c₂` is in-distribution rather than an
+  off-manifold interpolation of embedding rows. The guidance-weight workaround §58 prescribed
+  is no longer necessary. `t_ann` is near-irrelevant through this door (1.184 vs 1.188).
+
+### 67.4 Fix and re-run
+
+`scripts/eval_crossfm.py` gains `--text-door {simplex,ids}`, default **simplex**, applied in
+one place (`text_input` inside `forward`, plus the text-copy call site) so every stage inherits
+it; `ids` reproduces the pre-§67 runs. Re-run of `loss detect gen --max-concepts 40` submitted
+as **job 49668859** (`crossfm_eval/simplex_door`), which is the first measurement of this
+checkpoint's conditioning through the door it was trained on.
