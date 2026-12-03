@@ -92,6 +92,12 @@ def truthy(v) -> bool:
 #: name otherwise; `col` is the generation CSV's per-row column. Set by --property.
 PROPS = {"gravy": ("hydro", "gravy"), "charge": ("charge", "charge"),
          "instability": ("instability", "instability")}
+#: How the steered property is named in the figure. Three properties now share this
+#: layout and the panels are otherwise indistinguishable, so the property goes IN the
+#: PNG -- the figure states what is plotted (CLAUDE.md).
+PROP_LABEL = {"gravy": "hydrophobicity (ΔGRAVY)",
+              "charge": "net charge per residue (Δcharge)",
+              "instability": "instability (ΔGuruprasad index)"}
 PROP = "gravy"
 
 
@@ -531,24 +537,31 @@ def main() -> None:
                     zorder=3, alpha=0.9)
             ax.scatter([dm], [ri], s=40, color=col, marker=marker, zorder=4,
                        edgecolors=style.SURFACE, linewidths=0.9)
-            # The value beside the point, so the figure does not need its table.
-            ax.annotate(f"{dm:+.2f}", (dm, ri), textcoords="offset points",
-                        xytext=(0, 7), ha="center", color=col, fontsize=6.5,
-                        fontweight="bold")
+            # The value past the RIGHT END of its own interval, not above the marker:
+            # adjacent rows (relatedness and composite λ=1 are one apart) put a label
+            # straight through the bar above it. Anchoring to `hi` cannot collide
+            # vertically with anything, whatever rows are present on a given property.
+            ax.annotate(f"{dm:+.2f}", (hi, ri), textcoords="offset points",
+                        xytext=(4, 0), ha="left", va="center", color=col,
+                        fontsize=6.5, fontweight="bold")
             yticks.append(ri); ylabels.append(label)
         ax.set_yticks(yticks); ax.set_yticklabels(ylabels)
         ax.tick_params(colors=style.MUTED, labelsize=7)
         ax.set_title(arm_name, color=style.SECONDARY, fontsize=8)
     axes[0].invert_yaxis()
-    axes[0].margins(y=0.35)
+    axes[0].margins(y=0.35, x=0.12)   # room for the value labels past the bar ends
     # No legend: the y-tick labels already name every row, so a legend would repeat
     # them and (at this figure size) land on the intervals it is explaining.
+    fig.suptitle(f"Site rules at matched efficacy · {PROP_LABEL[args.property]}\n"
+                 f"9-cell R×T budget grid, α∈{{"
+                 f"{', '.join(f'{a:g}' for a in alphas)}}}",
+                 color=style.INK, fontsize=8.0, y=0.995, va="top")
     fig.supxlabel(f"{ylab} vs uniform random at matched efficacy"
                   "   ($\\leftarrow$ worse $\\cdot$ better $\\rightarrow$)",
                   color=style.SECONDARY, fontsize=7.5)
     out = Path(args.out or f"docs/figures/hre_matched_efficacy_{args.metric}.png")
     out.parent.mkdir(parents=True, exist_ok=True)
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0, 1, 0.94))
     fig.savefig(out, dpi=200, facecolor=style.SURFACE)
     print(f"\nwrote {out}")
 

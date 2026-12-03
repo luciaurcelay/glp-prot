@@ -6458,3 +6458,63 @@ so these are model numbers, not sampler error.
 4. One checkpoint, ESM-2-8M layer 4, **1 epoch**, 21 concepts of 880.
 5. `text_auc_test` 0.509 — the model conditions *on* annotations well and reads them *out* not
    at all. Unexplained, and it is now its own question.
+
+## §69 Matched efficacy on charge and instability: `off_manifold` beats random on all three properties, 6/6 (2026-12-03)
+
+No new generation — the cells were already on disk and already folded, which is the first
+finding: the 9-cell R×T budget grid × 4 site rules exists for **all three** properties at
+8M/prior-500M, α ∈ {0, 1, 5}, 240 rows per cell, 9/9 folded for every (property, rule).
+`plot_hre_matched_efficacy.py` already took `--property`, so this was a plotting run.
+
+### 69.1 The result
+
+Regression offset against uniform random at matched efficacy, all cells, coherent bootstrap
+over the shared held-out inits (`*` = interval excludes zero). `+comp` is the preregistered
+composition-gated version:
+
+| property | arm | `off_manifold` − random, pLDDT | `+comp` |
+|---|---|---|---|
+| gravy | naive | +1.84 [+0.00, +4.04] * | +1.78 [+0.04, +4.03] * |
+| gravy | corrected | +2.36 [+0.72, +4.33] * | +1.78 [+0.18, +3.89] * |
+| charge | naive | **+2.90** [+1.14, +4.58] * | +2.74 [+1.16, +4.38] * |
+| charge | corrected | **+3.02** [+1.69, +4.25] * | +2.84 [+1.61, +4.01] * |
+| instability | naive | +2.18 [+0.41, +4.59] * | +2.31 [+0.55, +4.69] * |
+| instability | corrected | **+3.67** [+1.82, +5.59] * | +3.72 [+1.97, +5.55] * |
+
+**Six of six, gated and ungated.** §38/§42's "off-manifold is the one selection rule that
+wins at matched efficacy" was a gravy-only claim; it holds on all three properties and in
+both arms, and the two new properties give *larger* margins than the one it was established
+on. This is the selection axis's best-supported result on this branch.
+
+Huang's own rule in the same frame: `relatedness` − random is −1.28 / −0.18 (gravy),
+−0.65 / +1.32* (charge), +2.12 / +2.30* (instability) for naive / corrected, and the §39
+contrast `relatedness − off_manifold` is significantly negative on gravy (−3.14*, −2.59*) and
+on charge naive (−3.55*), null on instability. So off-manifold beats the published rule on two
+of three properties and ties on the third.
+
+### 69.2 Two things that do not follow, and one that is new
+
+- **It does not close §46.1 item 1.** That item asks for the **r10 GPS-0 conjunction** on
+  charge and instability. This is the 9-cell budget grid at α ∈ {1, 5} — a different cell set,
+  and a site-rule comparison rather than the conjunction. The conjunction is still gravy-only.
+- **pTM: mostly null, but NOT in the usual direction.** Gravy is null in both arms (−0.00 /
+  +0.01), as §51 would predict. But the **corrected** arm clears zero on **charge** (+0.02
+  [+0.01, +0.04] *) and **instability** (+0.03 [+0.00, +0.06] *, `+comp` [+0.01, +0.05] *).
+  So the "pLDDT only, pTM does not replicate" pattern is itself gravy-specific here. Weak
+  effects, but they are the preregistered gated intervals and they exclude zero.
+- **The frontier table is vacuous for charge** and must not be quoted: its four targets
+  (0.25/0.5/0.75/1.0) are in GRAVY units, and charge-per-residue moves ~0.1 over the whole
+  grid, so every target reads "out of reach" except the smallest. The figure plots the
+  **regression**, which does not use the targets, so the figure is unaffected. Making the
+  targets property-relative is a real fix and is not done.
+
+### 69.3 Figure hygiene, fixed while generating these
+
+Three properties now share one layout and the panels were otherwise **indistinguishable** —
+nothing in the PNG said which property it was. The property and the α grid are now in the
+suptitle, derived from the arguments. The value labels moved from above each marker to past
+the right end of each interval: `relatedness` and `composite λ=1` sit one row apart, so the
+old placement drew a label straight through the bar above it.
+
+Files: `docs/figures/hre_matched_efficacy_{charge,instability}_{plddt,ptm}.png`, with the
+gravy pair regenerated unchanged in substance.
