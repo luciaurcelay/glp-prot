@@ -6378,3 +6378,83 @@ one place (`text_input` inside `forward`, plus the text-copy call site) so every
 it; `ids` reproduces the pre-§67 runs. Re-run of `loss detect gen --max-concepts 40` submitted
 as **job 49668859** (`crossfm_eval/simplex_door`), which is the first measurement of this
 checkpoint's conditioning through the door it was trained on.
+
+## §68 Through the trained door the conditioning works, and it works on exactly the concepts a vector failed on (2026-12-03)
+
+Job 49668859, 8m44s, `crossfm_eval/simplex_door`, `--stages loss detect gen --max-concepts 40`,
+`--text-door simplex` (§67). First measurement of this checkpoint's conditioning through the
+door it was trained on. Everything here is **activation space only** — no decoder, no sequence,
+no HMM.
+
+### 68.1 The gate, in the harness rather than in a scratchpad
+
+| | pool | test |
+|---|---|---|
+| true-token loss | **1.040** | 1.1175 |
+| true − mask (annotated) | −0.1715 | −0.1658 |
+| true − shuffled (annotated) | −0.2227 | −0.2416 |
+
+Against the training log's `loss1` **1.0320**, and §58.2's 6.880. The conditioning value also
+roughly doubles against §58.2's −0.138 / −0.052: through the wrong door the model was still
+using the annotation a little, through the right one it uses it properly.
+
+### 68.2 `detect` — the conditioning path carries real concept signal, and loses to a probe
+
+Pooled over 40 concepts: diffusion-classifier AUC **0.849** [0.814, 0.881] (was 0.534), mean-t
+0.852, against a linear probe on the identical residues at **0.957**. `crossfm − linear` =
+−0.109 [−0.136, −0.084], crossfm wins **1 of 40**, Wilcoxon p=5.5e-12. A generative classifier
+losing to a discriminative probe is the textbook expectation; say it that way rather than as a
+failure. `text_auc_test` is **0.509** — the annotation read-out head is still null, and that is
+now a separate open question rather than a symptom of the door.
+
+### 68.3 `gen` — and this is the result
+
+21 concepts cleared the residue minimum. Median `auc_gen_c_vs_gen_mask` **0.928**, 13/21 above
+0.9 (§58.1: mean 0.420, 6 of 21 above 0.5). The ordering is the content:
+
+| concept | gen AUC | probe ceiling | `p_gen_c` | `p_gen_mask` | FD gen vs test |
+|---|---|---|---|---|---|
+| `Zinc finger_C2H2-type` | **1.0000** | 0.9991 | 0.995 | 0.0014 | 173 |
+| `Signal peptide` | 0.9976 | 0.9974 | 0.972 | 0.0082 | 57 |
+| `Transmembrane_Helical` | 0.9920 | 0.9905 | 0.965 | 0.0320 | 161 |
+| `Coiled coil` | 0.9807 | 0.9792 | 0.905 | 0.0364 | 30 |
+| `Region_Disordered` | 0.9776 | 0.9804 | 0.906 | 0.0548 | 27 |
+| `Beta strand` | 0.7168 | 0.8459 | 0.579 | 0.2634 | 79 |
+| `Comp. bias_Low complexity` | 0.7970 | 0.9780 | 0.275 | — | 105 |
+| `Helix` | 0.6688 | 0.7578 | 0.593 | 0.3486 | 65 |
+| `Turn` | 0.5975 | 0.7499 | 0.466 | — | 51 |
+
+**It reaches the ceiling on specific, localized, discrete annotations and falls short on diffuse
+secondary structure and compositional bias.** `detect` agrees concept by concept (zinc finger
+crossfm 1.000 vs linear 0.999; Helix 0.669 vs 0.759; Turn 0.610 vs 0.742), so §68.2's pooled
+loss to the probe is an average dominated by the diffuse concepts, not a uniform deficit.
+
+**This is §66.5's prediction, and it inverts in the predicted direction.** Vector steering
+*worked* on `Helix` (12% → 85% by α=1, §18) and scored **0 of ~1800** on the C2H2 zinc finger
+across 19 runs. The conditional flow is at the ceiling on the zinc finger and is **worst of all
+21 concepts** on Helix and Turn. Axes and modes, measured on the same host, the same layer and
+the same label set.
+
+Quality, with its step count (CLAUDE.md): median `fd_gen_vs_test` **81.5** against
+`fd_mask_vs_test` 206.3 and real-vs-real `fd_pool_vs_test` **27.5** — conditioned samples are
+~3× the real-real distance, unconditioned ~7.5×, where §58.1 had 25×. **FD is converged**: on
+the 50/200/1000 grid Helix moves 63.3 → 60.3 → 59.5 and Region_Disordered 27.9 → 26.5 → 26.1,
+so these are model numbers, not sampler error.
+
+### 68.4 Five things this does NOT yet say
+
+1. **It is activation space only.** The zinc-finger 0/1800 was measured on **decoded sequences**
+   against Pfam PF00096 + PROSITE PS00028. §68.3 establishes that the conditioning reaches the
+   activation the decoder would read; it does **not** refute that null. The decode step is next
+   and the oracle is already built.
+2. **The instrument is one linear probe.** It is not circular — the probe never saw the model —
+   but it is one readout. `p_gen_c` median 0.702 against real positives' 0.967 says generated
+   activations are generally *less* prototypical than real ones (above real on only 2 of 21),
+   which argues against probe-gaming in general; the zinc finger is one of those 2 (0.995 vs
+   0.991), and at AUC 1.000 on a 0.9991 ceiling there is no headroom left to be informative.
+   The specificity matrix over all concepts is the check that matters.
+3. **Conditioned samples are still 3× the real-real FD.** On-manifold relative to the
+   unconditioned baseline, not relative to real activations.
+4. One checkpoint, ESM-2-8M layer 4, **1 epoch**, 21 concepts of 880.
+5. `text_auc_test` 0.509 — the model conditions *on* annotations well and reads them *out* not
+   at all. Unexplained, and it is now its own question.
