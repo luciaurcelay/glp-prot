@@ -6235,3 +6235,65 @@ simplex door** (`text_simplex_embedder`, §58's correction) and the ***t* conven
 Also carry forward, so the checkpoint is not over-read: ESM-2-8M, layer 4, 100M activations,
 **1 epoch**, and **69% of training rows were all-mask** — which means *unannotated*, not
 *unconditional*, and must be said that way whenever all-mask is used as a base.
+
+### 66.5 AMENDMENT — the use case is MOTIF INSTALLATION, and the baseline is already a hard zero (2026-12-03)
+
+§66.2 picked annotation grafting (TM) for its positional axis. A better case was sitting in
+this notebook already: **C2H2 zinc finger**, §18.5–§18.6. It is promoted to primary; TM
+grafting is demoted to the extension, and §66.2c's reasoning about it stands unchanged.
+
+**Why this is the case the conditioning path exists for, in order:**
+
+1. **It is a mode, not an axis.** "More hydrophobic" is meaningful; "more zinc finger" is not
+   — it is a discrete pattern, `C-x(2,4)-C-x(3)-[LIVMFYWC]-x(8)-H-x(3,5)-H`. Difference-of-means
+   vectors encode **axes**; conditioning encodes **modes**. That is the structural reason a
+   vector cannot and a conditional flow might, and it is part 3's one-sentence claim.
+2. **The vector baseline is already measured, and it is a hard zero.** 19 tracked runs,
+   **0 corroborated hits over ~1800 sequences**: feature 1435 (α 0–50), its top-2, a 6-feature
+   joint clamp, and `zinc_any` 5696 at F1=0.91 — across every masking variant (full / 10%
+   random / confidence-frozen / relatedness), with the masking lever then declared closed.
+   The comparison is paid for; any non-zero is a result.
+3. **The documented failure mode is exactly what conditioning attacks.** Feature 1435 detects
+   zinc fingers at F1=0.907; clamping it perturbs hard (diffusion loss 0.87 → 17.3 at α=8) and
+   cysteine content moves 0.36% → 1.14%. A **detector direction is not a generator**: the
+   direction can say "this looks like a zinc finger", it cannot build one. `p(h | c)` is a
+   generator if anything here is.
+4. **The oracle is deterministic, external and already implemented**: Pfam HMM PF00096 **+**
+   PROSITE PS00028 regex, corroborated across both (regex alone produced false positives —
+   §18.5). No probe circularity, no ESMFold, no fitness CNN, nothing of ours.
+5. **It is in the frozen 110** (`Zinc finger_C2H2-type`, `_any`, `_RING-type`, C2H2-type 1–4),
+   so the meta-neuron arm has a **pre-registered** winning probe — unlike TM (§66.2b fact 2).
+6. **Per-residue conditioning is the right shape.** C2H2 needs specific residues at specific
+   offsets. A global vector has no address; per-residue tokens do.
+
+**The control that makes it an axis rather than a cell.** In the same pipeline, `Helix` with
+feature 5355 gives a clean dose-response (12% → 85% by α=1), so the loop works and the zinc
+null is concept-specific. Three points, preregistered as a **monotone prediction — the
+conditioning advantage grows with motif rigidity** — and falsifiable at each:
+
+| concept | shape | vector result |
+|---|---|---|
+| hydrophobicity | axis | works (+0.228 ΔGRAVY) |
+| `Helix` | diffuse mode | works (12% → 85%) |
+| `Zinc finger_C2H2-type` | rigid motif | **0 / ~1800** |
+
+**Vocabulary check — done, and it resolves the one blocking assumption.** `eval_crossfm.py:236`
+reads the vocabulary from **our own** relabel dir, so the cross-flow's 880 tokens are the same
+`selected_min100` selection as our eval labels and the concepts are directly comparable to our
+probes. From `$GLP_DATA_ROOT/swissprot/eval_relabel/selected_min100/concepts.tsv`:
+
+| col | concept | pool instances | pool residues | test res / inst / proteins |
+|---|---|---|---|---|
+| 33 | `Zinc finger_C2H2-type` (merges types 1–10) | 11,790 | 274,557 | 6,570 / 278 / 86 |
+| 1 | `Transmembrane_Helical` | 263,378 | 5,566,088 | 147,758 / 6,865 / 2,143 |
+| 18 | `Signal peptide` | 29,899 | 693,153 | 37,137 / 1,613 / 1,613 |
+
+Incidentally this answers §66.2b's open question: TM and Signal peptide are absent from the
+frozen 110 by the **selection criterion** (3 per category by SAE tractability), not for want of
+data.
+
+**And the minimal cell specialises to one line:** a single residue activation conditioned on
+col 33, scored by the neutral raw-activation probe, no decoder (§66.0's arms and instruments
+otherwise unchanged). If that is null, nothing further needs building. If it moves, the decoder
+step has HMM+regex waiting. A null is also a bound worth having — *not even a conditional
+generator installs a rigid motif at one layer* — which is what a minimal experiment is for.
