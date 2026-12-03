@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import textwrap
 from pathlib import Path
 
 import matplotlib
@@ -62,6 +63,25 @@ FAMILIES = [
      style.PURPLE_DARK, "-"),
 ]
 ALPHAS = [0.25, 0.5, 1.0, 2.0, 3.0, 5.0]
+
+#: Edit-budget grids this figure can be drawn on. `cell` is the run-name fragment and
+#: `tags` says, per family label, which cell tag that family's run carries on THIS grid —
+#: a family absent from `tags` has no cell on the grid and is dropped.
+#:
+#: r16_t2 is the SAME 32-edit budget as r8_t4 split the other way (§38's Huang-regime
+#: sweep), but it was run before the seven-alpha grid, so it has three alphas (0, 1, 5)
+#: and therefore TWO interior points per path, and it exists only at the 500M/100M prior
+#: budgets — there is no 1B-prior cell on it, so `--families 1b` is empty there.
+GRIDS = {
+    "r8_t4": {"cell": "r8_t4", "alphas": ALPHAS,
+              "tags": {"ESM-2-8M · prior 500M": "_a7", "ESM-2-8M · prior 1B": "_8m1b_a7",
+                       "ESM-2-650M · prior 100M": "_650m_a7",
+                       "ESM-2-650M · prior 1B": "_650m1b_a7"}},
+    "r16_t2": {"cell": "r16_t2", "alphas": [1.0, 5.0],
+               "tags": {"ESM-2-8M · prior 500M": "", "ESM-2-650M · prior 100M": "_650m"}},
+}
+#: Set in main() from --grid; the cell fragment every run name is built from.
+CELL = "r8_t4"
 
 BASE = "random|naive"            # the Huang-style default
 GPS_BASE = "random|corrected"    # + the correction
@@ -106,9 +126,9 @@ def load_family(root: str, tag: str):
         # be drawn at all; its path then has TWO interior points (α=1, α=5) against the
         # others' six, which the subtitle states. Everything else still requires the
         # tagged cell, so no other arm can silently come from a different run.
-        run = f"{root}/steering_diffmean_hydro_hre_{rule}_gravy_r8_t4_n20{tag}"
+        run = f"{root}/steering_diffmean_hydro_hre_{rule}_gravy_{CELL}_n20{tag}"
         if rule == "relatedness" and not os.path.isdir(run):
-            alt = f"{root}/steering_diffmean_hydro_hre_{rule}_gravy_r8_t4_n20"
+            alt = f"{root}/steering_diffmean_hydro_hre_{rule}_gravy_{CELL}_n20"
             if os.path.isdir(alt):
                 run = alt
         for arm, corrected in (("naive", False), ("corrected", True)):
@@ -204,8 +224,8 @@ def fig_curves(per_family, metric: str, ylab: str, n: int) -> plt.Figure:
     fig.legend(handles=handles, loc="lower center", ncol=4, frameon=False,
                fontsize=8, bbox_to_anchor=(0.5, 0.0))
     fig.suptitle(
-        "GPS-0 decomposed against steering strength, at four GLP families "
-        f"(R8×T4, gravy, n={n} inits per cell)\n"
+        f"GPS-0 decomposed against steering strength, at {len(FAMILIES)} GLP families "
+        f"({_grid_label()}, gravy, n={n} inits per cell)\n"
         "host crossed with the prior's activation budget · bands are 95% "
         "coherent-bootstrap CIs ON THE CONTRAST (paired); a ringed marker is a cell "
         "whose CI clears zero\nefficacy is differenced against each arm's own α=0 "
@@ -243,9 +263,16 @@ def fig_plane(per_family, metric: str, ylab: str, n: int) -> plt.Figure:
             # everything else is read against.
             top = s[s["alpha"] == ALPHAS[-1]]
             if len(top) and key in ENDPOINT_LABEL:
-                ax.annotate(ENDPOINT_LABEL[key],
-                            (float(top["eff"].iloc[0]), float(top["fold"].iloc[0])),
-                            textcoords="offset points", xytext=(7, 5), fontsize=7.0,
+                x, y = float(top["eff"].iloc[0]), float(top["fold"].iloc[0])
+                # An endpoint high in the panel would put its two-line label over the
+                # panel title, so the text goes BELOW the marker there. Decided from the
+                # data, not per figure: the r16_t2 grid moves these points around.
+                lo, hi = lv["fold"].min(), lv["fold"].max()
+                high = (y - lo) > 0.90 * max(hi - lo, 1e-9)
+                nlines = ENDPOINT_LABEL[key].count("\n") + 1
+                dy = -(4 + 8 * nlines) if high else 5
+                ax.annotate(ENDPOINT_LABEL[key], (x, y),
+                            textcoords="offset points", xytext=(7, dy), fontsize=7.0,
                             color=col, fontweight="bold")
         ax.set_title(label, fontsize=9.5, color=style.INK)
         ax.set_xlabel("steering-attributable ΔGRAVY", fontsize=8,
@@ -275,16 +302,27 @@ def fig_plane(per_family, metric: str, ylab: str, n: int) -> plt.Figure:
             else "/".join(f.split("·")[-1].strip() for f in fams) + " only"
         rel_note = (f"square = relatedness ({where}, "
                     f"α={', '.join(f'{a:g}' for a in ras)})")
+    npts = "" if len(ALPHAS) > 2 else f" ({len(ALPHAS)} points)"
+    # This middle line is assembled from the data (grid, alpha range, which families
+    # carry `relatedness`), so its LENGTH varies between figures and it has overflowed
+    # the canvas before. Wrap it rather than trusting it to fit.
+    markers = (f"each path runs α={ALPHAS[0]:g} → {ALPHAS[-1]:g}{npts} with marker size "
+               f"growing in α · diamond = random sites, circle = off_manifold, {rel_note}")
     fig.suptitle(
-        f"The (efficacy, foldability) plane per family, swept over α (R8×T4, gravy, "
-        f"n={n} inits per cell)\n"
-        "each path runs α=0.25 → 5 with marker size growing in α · diamond = random "
-        f"sites, circle = off_manifold, {rel_note}\n"
+        f"The (efficacy, foldability) plane per family, swept over α ({_grid_label()}, "
+        f"gravy, n={n} inits per cell)\n"
+        + "\n".join(textwrap.wrap(markers, 108)) + "\n"
         "crosshair = the Huang-style default at α=5 · cell means, no CIs drawn — "
         "read differences off the curve figure",
         fontsize=8.5, color=style.INK, y=0.995, va="top")
-    fig.tight_layout(rect=(0, 0.08, 1, 1.0))
+    fig.tight_layout(rect=(0, 0.08, 1, 0.98))
     return fig
+
+
+def _grid_label() -> str:
+    """'R8×T4' from the cell fragment — typed once, in GRIDS, and nowhere else."""
+    r, t = CELL.split("_")
+    return f"R{r[1:]}×T{t[1:]}"
 
 
 class _Pairs(dict):
@@ -307,12 +345,26 @@ def main() -> None:
     # leaves host as the only difference, which is the pair the paper reports. It writes
     # its own file rather than overwriting the 2x2.
     ap.add_argument("--families", default="all", choices=["all", "1b"])
+    # The edit budget. r8_t4 is the grid every §38+ cell uses; r16_t2 is the same 32
+    # edits split the other way, and it predates the seven-alpha grid -- see GRIDS.
+    ap.add_argument("--grid", default="r8_t4", choices=sorted(GRIDS))
     args = ap.parse_args()
     ylab = {"plddt": "pLDDT", "ptm": "pTM"}[args.metric]
-    stem_suffix = ""
+
+    global CELL
+    grid = GRIDS[args.grid]
+    CELL = grid["cell"]
+    ALPHAS[:] = grid["alphas"]
+    # A family keeps its colour and linestyle and only its cell tag changes with the
+    # grid; one with no cell on this grid is dropped here rather than failing later.
+    FAMILIES[:] = [(lab, root, grid["tags"][lab], col, ls)
+                   for (lab, root, _t, col, ls) in FAMILIES if lab in grid["tags"]]
+    stem_suffix = "" if args.grid == "r8_t4" else f"_{args.grid}"
     if args.families == "1b":
         FAMILIES[:] = [f for f in FAMILIES if "1B" in f[0]]
-        stem_suffix = "_1b"
+        stem_suffix += "_1b"
+    if not FAMILIES:
+        raise SystemExit(f"--grid {args.grid} has no cells for --families {args.families}")
 
     per_family, ns = _Pairs(), []
     for label, root, tag, _col, _ls in FAMILIES:
