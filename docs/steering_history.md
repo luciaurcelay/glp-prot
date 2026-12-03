@@ -5975,3 +5975,111 @@ not as a tight zero.
 the alpha grid and the 8M host before it goes in a paper. `probe` behaves as predicted — it
 strips the steered background and the efficacy goes with it (−0.020) — so the background,
 not the repaired sites, is what carried §63's push.
+
+## §65 Reference: what Huang et al. actually do, and why their pLDDT is high and ours is not (2026-12-03)
+
+No new measurement — a reading session, written down because the same two questions keep
+being re-derived. Source: Huang, Zhu, He, Yao, *Steering Protein Language Models*, ICML 2025
+poster (arXiv:2509.07983, `docs/papers/2509.07983v2.pdf`), plus its OpenReview rebuttal,
+which is where the pLDDT numbers live — **they are not in the paper**.
+
+### 65.1 The paper is TWO methods, and we conflate them in conversation
+
+Shared by both: steering vector per layer = mean(positive set) − mean(negative set) (Eq. 2
+for AE-PLMs, over all tokens; Eq. 3 for AR-PLMs, last token), |P| = |N| = 100, and the edit
+is Eq. 1 `h̃_l = h_l + α·v_l` **rescaled to ‖h_l‖**, applied to **all layers except the input
+layer and across all tokens** (§3.2, confirmed verbatim in the ApT8 rebuttal W3). α = 1.0.
+
+- **AS — steering for GENERATION (§3.2, §4.1).** Task: lysozyme-like with high
+  thermostability or solubility. AR-PLM (ProLLaMA) generates directly. AE-PLM (ESM2-650M,
+  ESM3) cannot, so: start from a reference sequence and each iteration **randomly mask 10% of
+  the tokens without replacement** and regenerate (§4.1.1). No site rule. Metrics: property
+  fitness, diversity, novelty. Starts are **1000 lysozyme-like UniRef50 proteins drawn at
+  random** — not a curated set — at pLDDT 74.09, ending at 73.02.
+  **The round count for generation is never stated.** §4.1.1 gives only the schedule; the
+  ceiling is arithmetic (1/0.10 → 10 rounds exhaust the protein, each position rewritten
+  exactly once, which is how Zhang et al. read it, §19.1). Reviewer ApT8 asked for "the
+  number of iterations T" and the rebuttal answered for **optimization only** (T=8/K=4
+  thermo, T=4/K=2 solubility and GFP). So their generation budget is ~1 rewrite per residue
+  in one pass, against our 30 × 10% with replacement ≈ 3 rewrites as a Gibbs chain.
+- **ASPO — steering for OPTIMIZATION (§3.3, Algorithm 1, §4.2).** Adds the site rule:
+  `relatedness`, Eq. 4 `s_k = cos(h_k^ℓ, v_ℓ)`, mask the **T lowest** (most opposed to the
+  target). The layer ℓ is **not arbitrary** — a linear classifier P vs N is trained per layer
+  and the highest validation accuracy picks ℓ (this is only for the *score*; the steering is
+  still all layers). R rounds, re-scoring every round. **R=8, T=4** for thermostability;
+  **R=4, T=2** for solubility and GFP. Baselines AdaLead, PEX, GGS.
+
+Mapping to this repo: our `R8×T4` grid is ASPO's thermostability setting; our `naive` arm
+with `random` masking is AS; `--mask-selection relatedness` is Eq. 4 but we do **not** pick ℓ
+by linear probe and we steer **one** layer. Neither method has any prior or correction —
+`naive` *is* Huang.
+
+**They DO steer every residue.** The thing they do not do is *rewrite* every residue: the
+push covers all L (and all layers), only the T masked positions get a new amino acid. That
+distinction is the whole content of the `--steer-scope` axis (§63), and `masked` — our
+default until §63 — was the deviation.
+
+### 65.2 Why their pLDDT barely moves (rebuttal tables, Reviewer Vbjw Q2)
+
+Their numbers, ESMFold, means only — no CIs, no degeneracy gate, kept rows only:
+
+| | generation (ESM2) | optimization, thermo med / hard |
+|---|---|---|
+| original / before | 74.09 | 79.75 / 79.99 |
+| Activation Steering / ASPO | 73.02 | 76.75 / 79.59 |
+| AdaLead | — | **51.06 / 31.15** |
+
+Four reasons the comparison with our collapse is not like-for-like, in order of weight:
+
+1. **The edit budget is tiny.** R×T is the *total* count: 32 positions of L≈184 (17%) for
+   thermostability, **8** (~4%) for solubility and GFP. Our collapse regime is r30 × 10%
+   **with replacement** ≈ 3 rewrites per residue, i.e. 3–12× their budget — the point §38
+   already made, together with its measurement: **in their regime the published method is
+   clean** (junk at the 2.5% floor, composition flat, the 63–88pp catastrophe only above ~40%
+   coverage).
+2. **At their budget OUR pLDDT does not collapse either.** §63.2's cells *are* R8×T4: naive
+   66.7–71.1, corrected 67.5–71.6, from starts ~69. A 0–3 point drop, the same shape as their
+   79.75 → 76.75. The 53-pLDDT / 0.28-pTM disaster is r30 only.
+3. **The starting set.** Lysozyme-like and GFP at pLDDT 76–80 — real, densely represented
+   folds. We start from held-out UniRef50 at ~69, worse at 8M. §13 finding 5's fixed point
+   says the better the start the more it loses, but 32 one-pass edits do not reach the fixed
+   point.
+4. **Without replacement is the mechanism** (§19.1). Their generation loop rewrites each
+   position exactly once; ours ~3 times, which makes it a Gibbs chain that forgets its initial
+   condition. The collapse is the schedule, not the steering and not the prior.
+
+Do not read their table as "steering costs no structure". Read it as "we move the protein very
+little, and AdaLead moves it a lot" — AdaLead is in the same table at 51.06 / 31.15.
+
+**What would make the absolute numbers comparable:** a high-pLDDT start set (lysozyme-like,
+~78) instead of random held-out UniRef50. Same pipeline, one chain. NOT RUN.
+
+### 65.3 The axis-2 question, parked with its arithmetic
+
+Asked after §63.2: can a *rule* on the repair axis move the property, since the scope axis
+already does? The blocker is prior to any rule — **the correction's efficacy is joint over the
+repaired positions, not dose-linear**:
+
+- §59.4: m=3 of T≈13, i.e. 23% of the dose, buys **0%** of the effect (m=3 − m=T = −0.363,
+  p=1.6e-08; m=3 − m=0 = −0.048, p=0.77).
+- §63.2: m=4 of L≈134, **3%** of the dose → +0.008 against repair-all's +0.228.
+
+So both aim cells sat far below a dose that already bought nothing. Order of work, if this is
+resumed:
+
+1. **Decouple the selection RNG.** `torch.randperm(..., generator=generator)` at
+   `run_steering.py:1068` consumes the shared stream, so two cells whose naive arms must be
+   identical decode different sequences and differ by 0.056 ΔGRAVY — six times the effect
+   being looked for (§63.2 finding 4). Identity smoke: m ≥ L reproduces byte for byte.
+2. **Dose curve under `all`**: m ∈ {4, 16, 32, 64, L}, rule `random`, α=5, same 39 inits.
+   **Gate** — a step at m≈L closes the axis for the property with a number; a knee leaves room.
+   Note the cost asymmetry that makes this worth doing at all: under `all`, `correct_fn` runs
+   only on the chosen rows (`run_steering.py:1081`), unlike §59.5 where m<T was *more*
+   expensive.
+3. **Only if there is a knee:** score the repair axis **by the property** rather than by the
+   prior's loss — every rule tried so far (fifteen selectors, both beam density modes, §59,
+   §63) ranks by manifold loss, which is measured orthogonal to the property (§42.3).
+   `prop_headroom` = `σ·(w_max − w[x_k])` from `substitution_weights`
+   (`glp_plm/eval/steering_properties.py:117`, exact to 1e-16 on gravy, charge available,
+   `instability` refused) — zero extra forwards. `prop_delta` = GPS-S's per-substitution term
+   applied to site choice. Both against `random` at matched m, both ends of the axis (§28).
