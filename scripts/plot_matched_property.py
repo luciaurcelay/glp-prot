@@ -116,12 +116,25 @@ ARM_STYLE = {BASE: ("baseline (random + naive)", ":", "D"),
 SHORT = {BASE: "baseline", GPS_BASE: "correction", GPS_0: "GPS-0"}
 
 
+#: WHICH PROPERTY THE LOADERS READ, as (run-dir property token, contrast/csv token, axis
+#: label). The run dir is `steering_diffmean_<token>_hre_<rule>_<contrast>_<cell><tag>`
+#: and the rows are `expB_diffmean_<contrast>.csv`; for hydrophobicity the two tokens
+#: DIFFER (`hydro` names the steering run, `gravy` the contrast) which is why this is a
+#: pair and not one string. Default is gravy, so every figure that was published off this
+#: module is byte-identical; `plot_so3_matched_efficacy_2x3.py` rebinds it per column the
+#: same way the SO3 script rebinds CELLS and HOSTS_ALL.
+#:
+#: The property axis itself needs no switch: `per_init_prop` reads `delta_prop`, the
+#: column run_steering writes for whichever property was steered.
+PROP = ["hydro", "gravy", "dGRAVY"]
+
+
 def arm_frame(root: str, frag: str, tag: str, arm: str):
     """The per-init frame at ALPHA for one arm of one cell, or None if unusable."""
-    run = f"{root}/steering_diffmean_hydro_hre_{ARM_RULE[arm]}_gravy_{frag}{tag}"
+    run = f"{root}/steering_diffmean_{PROP[0]}_hre_{ARM_RULE[arm]}_{PROP[1]}_{frag}{tag}"
     if not os.path.isdir(run):
         return None
-    d = load_prop(run, "gravy", arm != BASE)
+    d = load_prop(run, PROP[1], arm != BASE)
     if d is None or ALPHA not in set(d["alpha"].astype(float)):
         return None
     pi = per_init_at(d, ALPHA)
