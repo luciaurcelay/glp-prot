@@ -66,6 +66,39 @@ the repo contains a procedure with ablations and a map of what fails.
 
 ---
 
+## 3b The paper's three parts, as fixed 2026-12-03
+
+1. **Interpretability** — probing, possibly autointerp (`docs/autointerp_plan.md`).
+2. **On-manifold steering — GPS.** Spine below.
+3. **Biologically-conditioned flows.** Preregistered as `docs/steering_history.md` §66
+   (annotation grafting; the use case, the A/B/C′/C/D arms, the kill conditions and the
+   §58.2 harness gate). Nothing measured.
+
+### Part 2's spine
+
+- **2.1 The operator, swept.** The correction applied across everything on disk: three
+  properties × two hosts × prior budgets × the seven-alpha grid. The claim goes on the
+  **efficacy axis**, which is where it is robust and significant.
+- **2.2 Matched efficacy as the reading rule for all of 2.1 — not a section of its own.**
+  The correction is *itself* an efficacy source (§13 finding 1: +1.15 ΔGRAVY at α=0), so a
+  matched-α comparison confounds operator with dose, and §51 showed that pooling over α
+  cancels the sign. §57 is the cell.
+- **2.3 The algorithm, in Huang's own regime, and on OPTIMIZATION rather than generation.**
+  Three reasons: (a) our R8×T4 grid **is** their thermostability setting; (b) optimization
+  has a defined start and an external oracle, so the pLDDT collapse — an artefact of our r30
+  with-replacement schedule (§65.2) — leaves the comparison; (c) ASPO is the variant *with a
+  site rule*, which is exactly the axis our prior competes on (density vs relatedness).
+  **Caveat to settle first:** their oracle is a trained CNN and ours is compositional
+  (IVYWREL for thermo, orthogonalized SWI for solubility). Their code is public
+  (github.com/Long-Kai/Steering-PLMs) — pull **their** predictors, or the comparison is ours
+  and not theirs. Huang's two methods and their hyper-parameters are written up in §65.1.
+- **2.4 The counterweights, in the body and not an appendix.** No transfer to 650M (§56);
+  the selection half is round-count-specific and reverses at r1 (§29); fifteen null rules on
+  the selection axis (§42.1); pLDDT and pseudo-perplexity are gamed by degenerate output
+  (§13 findings 3–4). A reviewer finds these unaided.
+
+---
+
 ## 4. The open question that decides the framing: GPS-0 at matched efficacy, 650M
 
 **Can a method be presented when it fails on the larger host? No — not as a method.** A

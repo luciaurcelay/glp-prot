@@ -6083,3 +6083,155 @@ resumed:
    (`glp_plm/eval/steering_properties.py:117`, exact to 1e-16 on gravy, charge available,
    `instability` refused) — zero extra forwards. `prop_delta` = GPS-S's per-substitution term
    applied to site choice. Both against `random` at matched m, both ends of the axis (§28).
+
+## §66 PREREGISTRATION — part 3, biologically-conditioned flows: annotation grafting (2026-12-03, written before any cell runs)
+
+The paper is three parts: (1) interpretability — probing, possibly autointerp; (2)
+on-manifold steering — GPS, spine in `docs/icml_extension_plan.md` §3b; (3) this. Part 3
+asks what the **conditioning path** of the cross-flow (§58) buys over a steering vector.
+Nothing here is measured.
+
+### 66.1 Why the target cannot be a property like hydrophobicity
+
+GRAVY is (a) a global scalar and (b) compositional: it has a difference-of-means direction
+and a closed-form oracle. A vector does that job, so conditioning on it can at best tie —
+which is what §58's own hydropathy framing was, and it is a weak test by construction.
+Conditioning can only win where the target is one of three things a scalar `α·v` cannot
+express: **positional**, a **conjunction**, or **without closed form but with an external
+oracle**. The chosen use case is the only one on the table that is all three.
+
+### 66.2 The use case: annotation grafting
+
+Given a protein that does not carry annotation *c*, produce one that carries it **in the
+requested span** and nowhere else, leaving the rest of the protein intact. Two candidates,
+both chosen because §58's own slice shows they are the vocabulary's best-populated columns:
+
+| concept | residues in the 2.4M slice | external oracle |
+|---|---|---|
+| `Transmembrane_Helical` (col 1) | 147,332 | DeepTMHMM / TMbed |
+| `Signal peptide` (col 18) | 78,192 | SignalP |
+
+Three reasons this is the right target, in order of weight:
+
+1. **A vector cannot say "here and not there".** `α·v` is one global direction with one
+   scalar. The cross-flow's interface is per-token (up to 16 of 880), so placing a concept
+   is its native API rather than a trick played on it.
+2. **The oracle is external and independent** of both the prior and our probes. That is the
+   circularity Huang et al.'s Reviewer Vbjw raised against *their* evaluation
+   (ESM-2-generated, ESM-2-scored), and it would land on us if concepts were scored with our
+   own probes. §65 records that exchange.
+3. **It is a real engineering task** (secretion tag, membrane anchor) with a strong trivial
+   baseline — graft a canonical signal peptide. That baseline is an asset: it is the ceiling.
+
+**Three axes, none optional.** (i) did it appear — external-oracle recall; (ii) **is it where
+asked** — IoU of the predicted span against the requested one, the only axis conditioning
+can win that a vector cannot contest; (iii) did the rest survive — sequence identity outside
+the span, pLDDT, and the degeneracy gate reported gated **and** ungated (§13 finding 6).
+
+### 66.2b Two facts from the code that change the design (checked 2026-12-03)
+
+**1. The cross-flow is PER-RESIDUE.** `eval_crossfm.py:49` sets `VOCAB, CTX = 880, 16` and
+`image` is `(N, D=320)` — one row per residue, each carrying its own up-to-16 concept tokens
+(`tokens_from_csr` indexes the label matrix by residue). Both consequences matter:
+
+- **For us:** positionality is **native**, not a trick played on the model. Conditioning a
+  span is literally setting those rows' tokens. There is no sequence axis to fight.
+- **Against us, and this goes in writing before any cell runs:** there is **no cross-residue
+  coupling in the flow**. It cannot enforce helix length, periodicity or flanking charge (the
+  positive-inside rule). It can only make each row look marginally like a TM-annotated
+  residue; any coherence must come from ESM's LM head reading context at decode time. The
+  honest hypothesis is "a bag of TM-looking residues in a window", and whether DeepTMHMM
+  accepts that **is** the measurement.
+
+This promotes a variant to primary: **conditional SDEdit** — noise the original activation to
+`t_start` and denoise **with token c**. It keeps the protein's context and is the exact
+analogue of our own operator (GPS's correction with a concept token instead of none). Pure
+conditional generation becomes the ablation that says how much context was worth.
+
+**2. `Transmembrane` and `Signal peptide` are NOT in the frozen 110.**
+`docs/frozen_concepts.json`'s `topology_localization` is `Transit peptide` ×3 only, though
+both are in the label universe (`glp_plm/data/aa_concepts.py:56,67` — SIGNAL binary, TRANSMEM
+categorical, 386,381 entries). So arm B needs a **new probe**, outside the pre-registered set,
+and must be declared as such. Small open question worth ten minutes: why they are absent.
+
+### 66.2c Concept choice, the confound, and what is already built
+
+**Transmembrane is primary; Signal peptide is the secondary validation.** Signal peptide has
+two defects spotted after §66.2 was written: it is N-terminal **by definition**, so the
+positional axis degenerates to one legal site and IoU measures nothing; and grafting it in
+nature means **prepending**, which the in-place Gibbs loop cannot do (no length change) —
+in place it overwrites residues 1–25 and destroys the native N-terminus. TM has neither: it
+sits in the interior, DeepTMHMM labels **per residue** (TM / inside / outside / signal) so IoU
+is direct, and it supplies the negative control (no TM elsewhere). Signal peptide stays as the
+easy validation — SignalP is the most reliable oracle and the task the most standard — with its
+degenerate position axis acknowledged.
+
+**The confound is the experiment.** A TM helix is ≈20 hydrophobic residues, so the strong
+baseline is neither the SAE nor the meta-neuron: it is **the GRAVY vector applied to the span
+only** (arm D below). Preregistered prediction: every arm raises local GRAVY; **only the
+conditioned flow yields something the oracle calls a helix**, with the right length and flanks.
+**Primary metric: oracle pass rate at matched local ΔGRAVY** — matched efficacy, the same
+discipline as part 2. If D passes too, part 3 dies on this use case, and that is a clean
+verdict rather than a null.
+
+**"Leave the rest intact" is already implemented**: it is §63.1's `probe` semantics — override
+the span's rows, revert everything else to its original activation. Masking only the span in
+the decoder means off-span residues are never resampled, so off-span identity holds by
+construction and **§13 finding 5 does not apply**: the protein is not being rewritten, so the
+loop's fixed point never enters.
+
+**Start set.** Swiss-Prot entries with no TRANSMEM annotation, **verified DeepTMHMM-negative**
+(absence of an annotation is not absence of the feature), length 100–250, ESMFold pLDDT ≥ 70 so
+the "did the rest survive" axis has headroom, and **excluded from the cross-flow's training
+pool** — CLAUDE.md's never-train-on-eval rule, checked against `bsc070459`'s pool, not ours.
+n=40, one span per protein.
+
+**Span choice must not be made by the method.** W=21 (median TM length), uniform random
+interior position with ≥20 residues of margin at both ends, one seed, **identical across arms**.
+Loop-vs-helix context: deferred, second-order.
+
+### 66.3 The triangle: meta-neuron vs conditioned flow
+
+Same concept *c*, same starts, same decoder, same oracle, **matched efficacy** (§57's rule,
+not matched α):
+
+| arm | what is moved |
+|---|---|
+| A | an InterPLM SAE feature for *c* — the published baseline |
+| B | the **winning meta-neuron** for *c* (column *j* of `down_proj`; new probe, §66.2b) |
+| C′ | **conditional SDEdit** on token *c* — primary (§66.2b) |
+| C | pure conditional generation — the context ablation |
+| D | `α·v_gravy` **on the span only** — the baseline that can kill it |
+
+**Kill conditions, fixed now.** (1) D matches C′ on oracle pass rate at matched local ΔGRAVY →
+no conditioning advantage on this task; report and stop. (2) No arm passes the oracle at all
+(pass rate ≈0 everywhere) → the task is out of reach at 8M/layer 4, and it must be re-asked at
+650M before anything is concluded about conditioning. (3) §66.4's harness gate fails → nothing
+is measured.
+
+**One definition must be fixed before the first run, because it changes the result: what
+"move toward a meta-neuron" means.** Three candidates:
+
+- (i) **column *j* of `down_proj`** — how the block writes meta-neuron *j* back into the
+  residual. Linear, cheap, and the **exact analogue of SAE-feature steering**, so A and B
+  differ only in the dictionary. **This is the primary.**
+- (ii) `∂m_j/∂h` at *h* — local ascent, *t*-dependent. Defer; it makes B a different kind of
+  object from A.
+- (iii) difference-of-means over activations with high vs low `m_j` — keeps B commensurable
+  with every other contrast in this repo. **Run as the control.**
+
+This is also what ties the three parts together: part 1 builds the instrument (the winning
+probe per concept), part 3 uses it as the target, part 2 corrects the edit.
+
+### 66.4 Gate — nothing in part 3 is quotable until this passes
+
+§58.2 stands: pool true-token loss **6.880** against the training log's **1.0333**, so the
+harness and the checkpoint disagree about the same model and the detect/gen numbers are not
+facts about the checkpoint. Two short items, both already named there: the **one-hot float
+simplex door** (`text_simplex_embedder`, §58's correction) and the ***t* convention** of
+`detect`/`gen` against `stage_loss`, which is the only stage that applies
+`TIME_SHIFT_ALPHA`. Until both are resolved, part 3 has no numbers.
+
+Also carry forward, so the checkpoint is not over-read: ESM-2-8M, layer 4, 100M activations,
+**1 epoch**, and **69% of training rows were all-mask** — which means *unannotated*, not
+*unconditional*, and must be said that way whenever all-mask is used as a base.
