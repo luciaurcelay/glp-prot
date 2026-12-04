@@ -48,6 +48,14 @@ NSEQ=20
 ALPHAS="0,0.25,0.5,1,2,3,5"
 CELLS_ALL="10:1% 10:2.5% 10:5% 10:10%"
 
+# Stated per host rather than left to the launcher's default, which is the 8M store
+# for BOTH: that default is what killed the 650M charge cells on 2026-12-03 (they loaded
+# uniref50_100m/.../activations_layer18.npy, a file the 8M store cannot have). The launcher
+# now also checks the store against its config's layer.
+DATA=/gpfs/scratch/bsc70/bsc070332/glp-prot-data
+EVAL8="$DATA/uniref50_100m/swissprot/processed"
+EVAL650="$DATA/esm650m_pilot_l18/swissprot/processed"
+
 CFG8=configs/esm8m_1b_stream_d24_steer.yaml
 OUT8=runs/esm8m_1b_stream_d24_steer
 CKPT8="$RUNS/esm8m_1b_stream_d24"
@@ -115,14 +123,35 @@ run_stage() {
 # set, which is what made the recorded mask_fraction inert in every pre-§59 cell. Also
 # checks the PROPERTY, because GLP_PROPERTY not reaching run_steering.py would write a
 # gravy cell under a charge name.
+# The property key in summary.json is `steered_property`, NOT `property` (there is no
+# `property` key at all). The 2026-12-03 run of this chain aborted before its eight 650M
+# stages on a gate that grepped the wrong name: the 8M cells were correct charge and
+# instability cells all along. Read the keys with python so a missing key is an error
+# rather than a silent grep miss.
 assert_cell() {   # assert_cell <run-dir> <expected-fraction> <expected-property>
-  local dir="$1" want="$2" prop="$3"
+  local dir="$1" want="$2" prop="$3" verdict
   local ss="$dir/metrics/summary.json"
   [ -s "$ss" ] || { log "GATE FAILED: no summary.json at $ss"; return 1; }
-  grep -q "\"mask_fraction\": $want" "$ss" || { log "GATE FAILED: $dir does not record mask_fraction $want"; return 1; }
-  grep -q '"n_mutations": null' "$ss" || { log "GATE FAILED: $dir has a non-null n_mutations -- a count budget overrode the fraction"; return 1; }
-  grep -q "\"mask_selection\": \"random\"" "$ss" || { log "GATE FAILED: $dir is not a random cell"; return 1; }
-  grep -q "\"property\": \"$prop\"" "$ss" || { log "GATE FAILED: $dir is not a $prop cell -- GLP_PROPERTY did not reach run_steering.py"; return 1; }
+  verdict="$(python - "$ss" "$want" "$prop" <<'PY'
+import json, sys
+ss, want, prop = sys.argv[1], float(sys.argv[2]), sys.argv[3]
+s = json.load(open(ss))
+missing = [k for k in ("mask_fraction", "n_mutations", "mask_selection",
+                       "steered_property") if k not in s]
+if missing:
+    print("summary.json has no " + ", ".join(missing)); raise SystemExit
+if s["mask_fraction"] != want:
+    print(f"records mask_fraction {s['mask_fraction']}, not {want}"); raise SystemExit
+if s["n_mutations"] is not None:
+    print(f"has n_mutations={s['n_mutations']} -- a count budget overrode the fraction"); raise SystemExit
+if s["mask_selection"] != "random":
+    print(f"is a {s['mask_selection']} cell, not random"); raise SystemExit
+if s["steered_property"] != prop:
+    print(f"is a {s['steered_property']} cell, not {prop} -- GLP_PROPERTY did not reach run_steering.py"); raise SystemExit
+print("OK")
+PY
+)" || { log "GATE FAILED: could not read $ss"; return 1; }
+  [ "$verdict" = "OK" ] || { log "GATE FAILED: $dir $verdict"; return 1; }
   log "gate ok: $(basename "$dir") is a fractional random $prop cell (mask_fraction $want)"
 }
 
@@ -150,7 +179,12 @@ for SPEC in "$OUT8/steering_diffmean_hydro_hre_random_gravy_r10_f10_n${NSEQ}${TA
   [ -s "$RUNS/${SPEC#runs/}/fold_confidence.csv" ] || [ -s "${SPEC}/fold_confidence.csv" ] \
     || log "WARNING: the gravy counterpart $SPEC looks unfolded"
 done
-log "preflight ok: configs, both 1B checkpoints, four contrasts, launchers"
+for SPEC in "$EVAL8:4" "$EVAL650:18"; do
+  D="${SPEC%:*}"; L="${SPEC##*:}"
+  compgen -G "$D/shard_*/activations_layer$L.npy" >/dev/null \
+    || { log "PREFLIGHT FAILED: $D holds no shard_*/activations_layer$L.npy"; exit 1; }
+done
+log "preflight ok: configs, both 1B checkpoints, four contrasts, launchers, both eval stores"
 
 DIRS8=(); DIRS650=()
 
@@ -168,31 +202,12 @@ for P in charge instability; do
   export GLP_PROPERTY="$P" GLP_CONTRAST="${CONTRAST8[$P]}"
   export GLP_CELLS="$CELLS_ALL" GLP_ALPHAS="$ALPHAS" GLP_NSEQ="$NSEQ"
   export GLP_NAME_TAG="$TAG8" GLP_SELECTION=random
+  export GLP_EVAL_DIR_STEER="$EVAL8"
   run_stage "gen/8m1b/$P" --export=ALL --time=02:00:00 scripts/cluster/submit_huang_regime.sh
   for F in 1 2.5 5 10; do DIRS8+=("$(cell_dir "$OUT8" "$P" "$F" "$TAG8")"); done
 done
 assert_cell "$(cell_dir "$OUT8" charge 5 "$TAG8")" "0.05" "charge" \
   || { log "ABORTING before the 650M stages: the 8M cells are not what they claim to be"; exit 1; }
-
-# ------------------------------------- stages 3-10: 650M/1B, ONE budget per allocation
-# ~105 min for 560 rows by the gravy timing (240 rows at r10 was ~45 min), and the cost is
-# ten forward passes per sequence per round regardless of T, so the 1% cell is no cheaper
-# than the 10% one. One cell per job at the 2h cap, with run_stage's resume retry.
-unset GLP_CELLS GLP_SELECTION
-export GLP_RULES="random"
-export GLP_ALPHAS="$ALPHAS" GLP_NSEQ="$NSEQ"
-export GLP_STEER_CONFIG="$CFG650" GLP_TRAINED_RUN="$CKPT650"
-export GLP_OUT_DIR="$OUT650" GLP_NAME_TAG="$TAG650"
-for P in charge instability; do
-  export GLP_PROPERTY="$P" GLP_CONTRAST="${CONTRAST650[$P]}"
-  for CELL in $CELLS_ALL; do
-    F="${CELL##*:}"; F="${F%\%}"
-    log "################ stage: 650M/1B, property $P, cell $CELL, rule random"
-    GLP_CELLS="$CELL" run_stage "gen/650m/$P/$CELL" --export=ALL --time=02:00:00 \
-      scripts/cluster/submit_gps0_650m.sh
-    DIRS650+=("$(cell_dir "$OUT650" "$P" "$F" "$TAG650")")
-  done
-done
 
 # ---------------------------------------------------------------------------- folding
 # 560 rows is ~50 min by the gravy fold timings (240 rows was ~21 min), so TWO cells per
@@ -208,7 +223,42 @@ fold_in_pairs() {   # fold_in_pairs <label> <dirs...>
     shift; [ "$#" -gt 0 ] && shift
   done
 }
+# The 8M row is folded HERE, not at the end: it is the cheap half, it completes a row of
+# the 2x3 on its own, and a fold-stage fault then surfaces after ~4 allocations instead of
+# after the eight 650M generations. (The 2026-12-03 run left eight generated 8M cells with
+# zero folded rows, because the chain aborted before ever reaching its folding section.)
 fold_in_pairs 8m "${DIRS8[@]}"
+
+# ------------------------------------- stages 3-10: 650M/1B, ONE budget per allocation
+# ~105 min for 560 rows by the gravy timing (240 rows at r10 was ~45 min), and the cost is
+# ten forward passes per sequence per round regardless of T, so the 1% cell is no cheaper
+# than the 10% one. One cell per job at the 2h cap, with run_stage's resume retry.
+unset GLP_CELLS GLP_SELECTION
+export GLP_RULES="random"
+export GLP_ALPHAS="$ALPHAS" GLP_NSEQ="$NSEQ"
+export GLP_STEER_CONFIG="$CFG650" GLP_TRAINED_RUN="$CKPT650"
+export GLP_OUT_DIR="$OUT650" GLP_NAME_TAG="$TAG650"
+export GLP_EVAL_DIR_STEER="$EVAL650"
+for P in charge instability; do
+  export GLP_PROPERTY="$P" GLP_CONTRAST="${CONTRAST650[$P]}"
+  for CELL in $CELLS_ALL; do
+    F="${CELL##*:}"; F="${F%\%}"
+    log "################ stage: 650M/1B, property $P, cell $CELL, rule random"
+    GLP_CELLS="$CELL" run_stage "gen/650m/$P/$CELL" --export=ALL --time=02:00:00 \
+      scripts/cluster/submit_gps0_650m.sh
+    D650="$(cell_dir "$OUT650" "$P" "$F" "$TAG650")"
+    DIRS650+=("$D650")
+    # Gate the FIRST 650M cell too. The 8M gate cannot catch a 650M-only fault: the
+    # 2026-12-03 failure was the 650M eval store, which the 8M stage never touches, and it
+    # cost an allocation per cell to discover eight times over.
+    if [ -z "${GATED650:-}" ]; then
+      GATED650=1
+      assert_cell "$D650" "0.01" "$P" \
+        || { log "ABORTING: the first 650M cell is not what it claims to be"; exit 1; }
+    fi
+  done
+done
+
 fold_in_pairs 650m "${DIRS650[@]}"
 
 # -------------------------------------------------------------------------- inventory

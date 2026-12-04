@@ -96,6 +96,19 @@ fi
 [ -s "$TRAINED/checkpoints/glp_final.pt" ] || {
   echo "no GLP checkpoint at $TRAINED/checkpoints/glp_final.pt" >&2; exit 2; }
 EVAL_DIR="${GLP_EVAL_DIR_STEER:-$GLP_DATA_ROOT/uniref50_100m/swissprot/processed}"
+# That default is the 8M store (layer 4 only). Under GLP_STEER_CONFIG pointed at another
+# host it is the WRONG store, and run_steering.py only discovers it once it reaches the
+# diagnostic: on 2026-12-03 the 650M dose cells were launched through a worklist whose
+# leading GLP_EVAL_DIR_STEER=... was dropped, ran up the model, and died on
+# uniref50_100m/.../shard_4/activations_layer18.npy -- a file that cannot exist, because
+# that store holds layer 4. Check the config's OWN layer against the store here instead.
+EVAL_LAYER="$(python -c "import yaml; print(yaml.safe_load(open('$CONFIG'))['data']['layer'])")"
+if ! compgen -G "$EVAL_DIR/shard_*/activations_layer${EVAL_LAYER}.npy" >/dev/null; then
+  echo "eval dir $EVAL_DIR holds no shard_*/activations_layer${EVAL_LAYER}.npy, but" >&2
+  echo "$CONFIG asks for layer $EVAL_LAYER. Set GLP_EVAL_DIR_STEER to this host's store" >&2
+  echo "(the 650M one is \$GLP_DATA_ROOT/esm650m_pilot_l18/swissprot/processed)." >&2
+  exit 2
+fi
 
 # Where run_steering.py will actually put the cells, read off the config instead of
 # hardcoded: with GLP_STEER_CONFIG pointed at another model (e.g. the 650M steer clone)
