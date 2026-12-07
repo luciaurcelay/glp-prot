@@ -74,7 +74,42 @@ source scripts/cluster/env_mn5.sh
 
 CONFIG="${GLP_STEER_CONFIG:-configs/configs_lucia/esm8m_500m_4096_d24.yaml}"
 TRAINED="${GLP_TRAINED_RUN:-$GLP_RUNS_ROOT/uniref50_500m_4096_d24}"
+
+# THE THREE GUARDS BELOW ARE PORTED VERBATIM IN INTENT FROM submit_huang_regime.sh, and
+# this launcher ran without them for its whole life because it only ever ran at its own
+# default pair (8M host / 500M prior). The 2026-12-07 without-replacement A/B is the first
+# time it is pointed at another host, which is exactly the situation each guard exists for.
+#
+# 1. CONFIG AND CHECKPOINT DEFAULT INDEPENDENTLY, so overriding only the config silently
+#    keeps the 500M prior -- SS64: three cells landed in runs/esm8m_1b_stream_d24_steer
+#    byte-identical to the 500M ones, and nothing downstream could tell.
+if [ -n "${GLP_STEER_CONFIG:-}" ] && [ -z "${GLP_TRAINED_RUN:-}" ]; then
+  echo "GLP_STEER_CONFIG was set ($CONFIG) but GLP_TRAINED_RUN was not, so the GLP" >&2
+  echo "checkpoint would default to $TRAINED -- a prior that may belong to another" >&2
+  echo "config. Pass both or neither." >&2
+  exit 2
+fi
+if [ -n "${GLP_TRAINED_RUN:-}" ] && [ -z "${GLP_STEER_CONFIG:-}" ]; then
+  echo "GLP_TRAINED_RUN was set ($TRAINED) but GLP_STEER_CONFIG was not, so the model" >&2
+  echo "config would default to $CONFIG. Pass both or neither." >&2
+  exit 2
+fi
+[ -s "$TRAINED/checkpoints/glp_final.pt" ] || {
+  echo "no GLP checkpoint at $TRAINED/checkpoints/glp_final.pt" >&2; exit 2; }
+
 EVAL_DIR="${GLP_EVAL_DIR_STEER:-$GLP_DATA_ROOT/uniref50_100m/swissprot/processed}"
+# 2. That default is the 8M store (layer 4 only). Under another host it is the WRONG store
+#    and run_steering.py only finds out after paying for the model load.
+EVAL_LAYER="$(python -c "import yaml; print(yaml.safe_load(open('$CONFIG'))['data']['layer'])")"
+if ! compgen -G "$EVAL_DIR/shard_*/activations_layer${EVAL_LAYER}.npy" >/dev/null; then
+  echo "eval dir $EVAL_DIR holds no shard_*/activations_layer${EVAL_LAYER}.npy, but" >&2
+  echo "$CONFIG asks for layer $EVAL_LAYER. Set GLP_EVAL_DIR_STEER to this host's store" >&2
+  echo "(the 650M one is \$GLP_DATA_ROOT/esm650m_pilot_l18/swissprot/processed)." >&2
+  exit 2
+fi
+# 3. Where run_steering.py actually writes, read off the config rather than hardcoded: the
+#    fold hints at the end of this script named 500M paths unconditionally.
+OUT_DIR="$(python -c "import yaml; print(yaml.safe_load(open('$CONFIG'))['output_dir'])")"
 
 PROPERTY="${GLP_PROPERTY:-gravy}"
 case "$PROPERTY" in
@@ -85,6 +120,14 @@ case "$PROPERTY" in
 esac
 CONTRAST="${GLP_CONTRAST:-$DEFAULT_CONTRAST}"
 
+# The run-dir infix is NOT the property key for gravy -- its cells are named `hydro`. Used
+# only to print the fold hints at the end; getting it wrong is how the 2026-10-22 selection
+# grid lost its folds (the fold list checked a gravy-shaped path and found nothing).
+case "$PROPERTY" in
+  gravy) LEAF_PROP="hydro" ;;
+  *)     LEAF_PROP="$PROPERTY" ;;
+esac
+
 # GLP_SELECTION picks the masking rule. Default `random` keeps every name and every setting
 # byte-identical to the cells already on disk; set it to `relatedness` (Huang et al. Eq. 4)
 # or `confidence` to mirror this whole grid with a different rule. Mirroring it THROUGH THIS
@@ -92,6 +135,13 @@ CONTRAST="${GLP_CONTRAST:-$DEFAULT_CONTRAST}"
 # paired with a random cell differing in exactly one thing, and a second script restating
 # the alphas, starts, contrast, t_start and temperature is how that stops being true.
 SELECTION="${GLP_SELECTION:-random}"
+
+# The host/prior has to reach the run name. RunLogger redirects metrics and figures to
+# $GLP_RUNS_ROOT/<basename(out_dir)>/ keyed on the LEAF ALONE, so two hosts running the
+# same (rounds, fraction, schedule) cell would collide there even though their run dirs
+# differ -- the documented clobbering failure. Empty by default, so every cell already on
+# disk keeps its name.
+NAME_TAG="${GLP_NAME_TAG:-}"
 
 ALPHAS="${GLP_ALPHAS:-0,1,5}"
 NSEQ="${GLP_NSEQ:-20}"
@@ -146,11 +196,11 @@ for CELL in $CELLS; do
   # things: the smoke could not verify the very tag it was run to verify, and a smoke
   # with the flag overwrote the smoke without it, in the same directory.
   if [ "${SMOKE:-0}" = "1" ]; then TAG="smoke${SCHED_TAG}"; else TAG="r${ROUNDS}_${MTAG}_n${NSEQ}${SCHED_TAG}"; fi
-  NAME="mwin_${SELECTION}_${PROPERTY}_${TAG}"
+  NAME="mwin_${SELECTION}_${PROPERTY}_${TAG}${NAME_TAG}"
   # Remember the directory this cell actually writes to, so the fold hints below are
   # printed from it rather than rebuilt from the parts -- rebuilding is what made the
   # smoke run print a path that did not exist.
-  RUN_DIRS="${RUN_DIRS:-} runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_${NAME}"
+  RUN_DIRS="${RUN_DIRS:-} ${OUT_DIR}/steering_diffmean_${LEAF_PROP}_${NAME}"
   echo
   echo "=== mask window: $PROPERTY, k=$ROUNDS rounds x $FRACTION of L -> steering_$NAME"
   python scripts/run_steering.py \
