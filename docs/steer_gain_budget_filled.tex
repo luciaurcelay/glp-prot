@@ -1,0 +1,247 @@
+% Sections 'How far can a property be moved?' and 'How is foldability compromised?',
+% with the \todo{}s filled from measured cells. Provenance for every number is in the
+% % comment above or beside it. A \todo{} that SURVIVES carries the reason it cannot be
+% filled yet; three of them are blocked on the dose chain relaunched 2026-12-07.
+%
+% THREE CLAIMS IN THE DRAFT WERE CHANGED RATHER THAN FILLED, because the measurement
+% contradicts them. They are marked \changed{} and listed at the end of this file.
+
+\subsection{How far can a property be moved?}
+\label{sec:steer-gain}
+
+We first measure how far each property can be moved at a fixed edit budget.
+% docstring plot_so3_steering_effect.py: the three *_rel_*_n40 runs, 40 starts/direction,
+% t_start 0.7, 30 rounds, T=1.0, degenerate rows gated. B: 1-(1-0.10)^30 = 95.8%.
+% alpha grid from docs/tables/efficacy.tex: six relative values = raw 0.25/0.5/1/2/3/5.
+Every cell of the sweep rewrites $B{=}96\%$ of the protein, reached with
+$T{=}10\%$ of $L$ residues per round over $R{=}30$ rounds at sampling
+temperature $1.0$, and steers $40$ starting proteins per direction under
+both arms at each of $6$ values of $\alpha$ spanning $0.032$--$0.642$ in
+relative units (a fraction of mean$\|h\|$; raw $0.25$--$5$), plus an
+$\alpha{=}0$ anchor.
+Figure~\ref{fig:steer-effect-arms} shows the three properties at both hosts.
+
+% tab:steer-efficacy. naive reaches p<0.05 only at 0.3854 (gravy, instability) and
+% 0.2569 (charge). Corrected reaches it at 0.03212 (gravy, instability) / 0.06423 (charge).
+Without the correction, the two steering directions stay together over most of
+the grid and pull apart only at the largest perturbation, where the edit is
+strong enough to force the output head but the sequence is also least likely to
+survive decoding: the naive arm first separates at $\alpha{=}0.385$ on
+hydrophobicity and instability, and at $\alpha{=}0.257$ on charge. With the
+correction, they separate from $\alpha{=}0.032$ onwards --- the smallest
+perturbation on the grid, and $\alpha{=}0.064$ for charge --- and the gap grows
+with $\alpha$ across the rest of the grid. The pattern is the
+same for the three properties, which share no mechanism between them: a
+hydrophobicity scale, a charge scale and a dipeptide-weighted stability index.
+% Operating alpha = 0.2569 relative (raw 2), the matched perturbation of tab:steer-efficacy.
+% corrected SD column; naive converted to the same units by the per-property corrected
+% SD-per-unit ratio (gravy 2.189, charge 16.67, instability 0.0635 SD per property unit).
+In practical terms, at $\alpha{=}0.257$ the corrected arm reaches a divergence of
+$+3.46$ / $+3.60$ / $+1.59$ pool SD on hydrophobicity / charge / instability
+against the naive arm's $+0.17$ / $+0.92$ / $+0.34$ SD at the same perturbation.
+\changed{On hydrophobicity and instability the corrected arm at $\alpha{=}0.257$ already
+exceeds what the naive arm reaches at the top of the grid, $\alpha{=}0.642$
+($+1.581$ vs.\ $+1.400$ GRAVY; $+25.0$ vs.\ $+17.0$ index points) --- a $2.5\times$
+smaller perturbation. Charge is the exception: there the naive arm catches up by the
+end of the grid, and the arms' ratio at $\alpha{=}0.642$ is $2.4\times$ / $1.3\times$ /
+$3.8\times$ for the three properties. The original sentence claimed the ``if at all''
+case for all three; it holds for two.}
+
+% §56, §60: the efficacy half transfers, measured at raw alpha=5, one cell (r8xT4).
+% ||v|| = 3.704 at 8M, 27.296 at 650M (§60), so raw alpha is NOT matched in ||h|| units.
+% t_start 0.7 at both hosts (submit_huang_regime.sh:46, submit_gps0_650m.sh:25).
+The ordering reproduces at ESM-2-650M, where the correction's efficacy half is
+$+0.095$ and $+0.163$ in the two directions and the full method gains $+0.117$
+$[+0.045, +0.188]$ over the uncorrected default; every one of those contrasts
+excludes zero. $t_0$ was held fixed at $0.7$ across hosts, so the host comparison
+is not confounded by the diffusion start time --- but raw $\alpha$ is in units of
+$1/\|v\|$ and the contrast norm is $3.704$ at 8M against $27.296$ at 650M, so a
+shared raw grid is a ${\sim}27\%$ larger perturbation at 8M in $\|h\|$ units.
+\todo{the magnitude comparison needs the full $\alpha$ sweep at 650M on all three
+properties, which is the chain running since 2026-12-07; today the 650M efficacy
+numbers are single matched-$\alpha$ cells on hydrophobicity, so ``the ordering
+reproduces'' is all that can be claimed and the width scaling is open.}
+
+% docs/tables/alpha0_drift.tex
+The $\alpha{=}0$ column measures what the loop does with the edit switched off,
+and the two arms behave differently there. The naive arm moves each property
+toward the middle from either starting set ($+0.347$ / $-0.282$ GRAVY from the
+hydrophobic / hydrophilic starts, $+15.0$ / $-15.5$ index points from the
+stable / unstable ones), which is resampling reverting to typical composition.
+The corrected arm adds a fixed offset on top of that, which does not cancel
+between the sets: $+1.145$ and $+0.536$ GRAVY, i.e.\ $+1.77$ pool SD of fixed
+hydrophobic bias, carried by Leu ($+5.9$pp) and Val ($+5.4$pp) enrichment.
+Charge is the near-null case, where the correction loses basic and acidic
+residues in similar amounts and the offset is $-0.20$ SD.
+\changed{Instability is a third case rather than a second copy of hydrophobicity:
+its fixed bias is $-0.70$ SD, so the correction's own compositional signature
+moves that index \emph{down} while it moves GRAVY up. One bias, three different
+projections of it --- which is the point, and is why ``the corrected arm moves it
+the same way from both sets'' is true of hydrophobicity only.}
+This is why every number above is
+differenced against its own $\alpha{=}0$ run; the per-arm offsets and the
+composition behind them are in Appendix~\ref{app:steer-drift}.
+% §59.4: at 650M/1B, r10 x 10%, the alpha=0 drift is near-absent (Dgravy +0.006 naive,
+% +0.090 corrected) -- an order of magnitude below the 8M/500M +1.145 at 30 rounds.
+The drift is a property of the operating point and not of the correction: at
+$10$ rounds and $10\%$ of $L$ on ESM-2-650M it is near-absent ($+0.006$ GRAVY
+naive, $+0.090$ corrected).
+\todo{regenerate the full offset table at 1B and both hosts; the appendix numbers are
+from the 8M/500M run at $R{=}30$, and the one 650M/1B reading above says the
+magnitude does not carry over.}
+
+% Operating alpha: every GPS cell on this branch is read at raw alpha=5
+% (adhoc_property_axis_hre.per_init_prop hardcodes alpha == 5.0, §60).
+Section~\ref{sec:steer-gps} is therefore read at $\alpha{=}5$ raw, the top of
+each run's grid, for all three properties and both hosts; because $\|v\|$ differs
+by host that is not a matched perturbation across hosts, and the matched-efficacy
+reading rather than the matched-$\alpha$ one carries any cross-host claim.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/so3_steering_effect.png}
+\caption{Property gain against steering strength, naive vs.\ GLP correction, both
+directions, at fixed budget. Change vs.\ $\alpha{=}0$. ESM-2-8M, 500M activations,
+$R{=}30$, $T{=}10\%$ of $L$, $B{\approx}96\%$, $40$ starts per direction,
+$t_0{=}0.7$, degenerate rows gated.
+\todo{regenerate at 1B activations and both hosts at the operating $B$; at the
+$B{\approx}96\%$ drawn here foldability has already collapsed to the decoding
+loop's fixed point (Table~\ref{tab:steer-decoding}). Blocked on the 2026-12-07
+chain: the 8M/1B charge and instability cells are generated and folding, the
+650M ones are generating.}}
+\label{fig:steer-effect-arms}
+\end{figure*}
+
+\subsection{How is foldability compromised?}
+\label{sec:steer-budget}
+
+Steering a property means substituting amino acids, and every substitution moves
+the sequence as well as the score. The host's marginals keep each substitution
+locally plausible, but a fold depends on compatibility between positions far
+apart in the sequence, and resampling a position against a context that is
+itself being rewritten erodes it. Gain and naturalness therefore pull in
+opposite directions, so any method can buy more property change by rewriting
+more of the protein. We put both quantities on the same axis, the fraction of
+residues rewritten.
+
+% Two grids. rxt: R in {4,8,16} x T in {2,4,8}, nine cells, 8-128 edits, 500M prior,
+% both hosts for the matched-budget contrasts (§60.1). frac: 10 rounds x {1,2.5,5,10}%
+% of L = 13/34/67/134 edits, both 1B-prior hosts (plot_matched_property.CELLS).
+% Coverage = 1-(1-T/L)^R at the gravy held-out median L=134.
+We next vary how much of the protein gets rewritten, holding $\alpha$ at
+$5$ raw and sweeping the budget over $9$ settings that decompose the
+same coverage differently: a small fraction of residues over many rounds, a
+larger fraction over few, with $T$ spanning $2$--$8$ residues per round and
+$R$ spanning $4$--$16$ rounds, i.e.\ $8$--$128$ substitutions, or $B$ from
+$6\%$ to $62\%$ of residues rewritten at least once at the held-out median
+$L{=}134$. A second, proportional grid ($10$ rounds $\times$ $1$, $2.5$, $5$,
+$10\%$ of $L$; $13$ / $34$ / $67$ / $134$ edits) runs the same comparison at
+both 1B-prior hosts.
+Figure~\ref{fig:steer-tradeoff} plots the property effect and the fold
+confidence of every setting against its measured $B$, for both arms and both
+hosts.
+
+% §60.1: four matched-budget (R,T) contrasts, all null on BOTH axes at BOTH hosts
+% (pLDDT p >= 0.37 throughout; efficacy p >= 0.52).
+Settings that reach the same coverage by different decompositions fall on a
+single curve, so $T$ and $R$ act only through $B$: at each shared budget the
+$(R,T)$ contrast is null on both axes at both hosts (every $p \geq 0.37$ on
+pLDDT, $\geq 0.52$ on efficacy).
+\changed{The two quantities do not behave as the draft said. The effect grows
+throughout, but foldability declines \emph{monotonically} from the cheapest cell
+onwards --- $73.2 \rightarrow 54.6$ pLDDT over $8 \rightarrow 128$ edits at 8M and
+$72.2 \rightarrow 61.0$ at 650M --- with no interval in which it stays within the
+starting proteins' own range. There is no plateau-then-cliff; the nearest thing
+to one is in the round count, where the loop's damage is essentially complete by
+round $10$ (clean pTM $0.444$ at $R{=}1$, $0.265$ at $R{=}10$, $0.267$ at
+$R{=}30$, and pLDDT $70.8$ at $R{=}1$). So the claim that an arm reaching a given
+property change with fewer edits ``stays inside the steep region instead of
+passing through it'' has to be made about the measured slope, not about a flat
+region that does not exist.}
+
+% docs/tables/decoding_loop.tex
+Neither the steering strength nor the correction moves fold confidence beyond
+the level the loop imposes on its own. With the edit switched off, the
+held-out starting sets span natural pTM $0.369$--$0.650$ and the naive pass
+lands every one of them in $0.227$--$0.315$: fitting the six sets gives
+$\mathrm{post} = 0.172 + 0.199\,\mathrm{start}$ ($r{=}+0.80$), a fixed point at
+pTM $0.215$ rather than a constant penalty
+(Table~\ref{tab:steer-decode6}, Appendix~\ref{app:steer-protocol}); both arms
+land in that band together.
+\todo{re-express the fixed point in pLDDT as well as pTM: the clean rows are
+$66.6$ naive / $58.5$ corrected, against Zhang et al.'s $0.578$ unguided-decoded
+figure at 650M.}
+
+% §52.1/§52.3. The draft's extrapolation sentence is DELETED: §52.2 voided it.
+Two alternative decoders, run with the same steering vector and corrector, trace
+the same curve parameterised by edit count. Remasking only the
+lowest-probability positions each round collapses into homopolymers. Stochastic
+beam search \cite{beamsearch2026plm} does not collapse and keeps foldability
+close to natural --- at $E{=}5$ edits it folds $+9.31$ pLDDT ($p{=}4.6{\times}10^{-5}$)
+and $+0.224$ pTM ($p{=}2.4{\times}10^{-7}$) above masked-Gibbs on the same starts
+--- but steers weakly, and it is the number of substitutions rather
+than $\alpha$ that governs its effect: a $20\times$ increase in $\alpha$ buys
+$+0.08$ and saturates from $\alpha{=}3$, while $E{=}5 \rightarrow 50$ buys
+$+0.23$, against masked-Gibbs's $+2.27$ at $R{=}30$. Masked-Gibbs sits
+${\sim}9\times$ above the beam's entire measured envelope, so the beam is
+confined to the near-origin corner of the trade-off rather than being a cheaper
+point along it (Table~\ref{tab:steer-frontier}, Appendix~\ref{app:steer-decoders}).
+\changed{The draft's claim that extrapolating the beam's curve to masked-Gibbs's
+budget reproduces where masked-Gibbs sits is \emph{deleted}: all $24$ cells of that
+test came back extrapolated by $2.3$--$19.0$ beam spans and returned physically
+impossible predictions (pLDDT $88.2$ and $113.0$, pTM $-0.6$). The test is not
+estimable from these data and the sentence must not be requoted.}
+At $\alpha{=}0$ the same starting proteins fold markedly better through beam
+search than through masked-Gibbs.
+\todo{give the $\alpha{=}0$ beam-vs-Gibbs pLDDT gap; the paired numbers above are
+at $\alpha{=}1$, and the $\alpha{=}0$ row is on disk in \texttt{runs/gpsd\_decoder}
+but was never pulled out.}
+
+Because the two arms do not reach the same property change at the same setting,
+we also run the comparison in reverse: for each target movement in SDs, the
+smallest fraction of the protein an arm can rewrite and still reach it
+(Table~\ref{tab:matched-eff}).
+% §57: the frontier estimator is SILENT. Only the 0.25 target is reachable (216/1000
+% resamples) and it returns -0.15 [-4.41, +15.08]. The defensible version is the
+% matched-property tie (plot_matched_property): +13.90 pLDDT at 8M/1B (anchored at the
+% 1% cell), +7.99 at 650M, 99% CI [-1.16, +13.55] -- nothing excludes zero at 99%.
+% §69.2: the four targets are in GRAVY units, so the table is VACUOUS for charge.
+Read horizontally instead of at matched budget, the corrected arm folds
+$+13.90$ pLDDT better at 8M/1B and $+7.99$ at 650M at the property the
+uncorrected arm reaches with more edits; at the $99\%$ intervals this figure is
+judged on, neither excludes zero ($650$M: $[-1.16, +13.55]$), and the
+single-seed between-run SD of this contrast is $2.31$ pLDDT.
+\todo{the ratio-of-$B$ form of this table is NOT estimable as implemented: only the
+smallest of the four targets is reachable at all ($216/1000$ resamples, returning
+$-0.15$ $[-4.41, +15.08]$), and the four targets are expressed in GRAVY units, so
+every row reads ``out of reach'' for charge, whose per-residue scale moves
+${\sim}0.1$ across the whole grid. Make the targets property-relative before this
+table is quoted; the horizontal tie above is the defensible reading today.}
+
+% Operating B: 134 edits = 10 rounds x 10% of L, B~65%. The 13-edit cell is excluded by
+% §59.4 -- at 1% the correction has not switched on (all-or-nothing in dose: 23% of the
+% dose buys 0% of the effect, m=3 - m=T = -0.363, p=1.6e-08).
+Section~\ref{sec:steer-gps} is read at $R{=}10$ rounds $\times$ $10\%$ of $L$
+($134$ substitutions, $B{\approx}65\%$), the same for all three properties and
+both hosts. The cheapest cells are not available as an operating point even
+though they fold best: the correction's property effect is joint over the masked
+positions rather than dose-linear, so at $13$ edits it has not switched on
+($23\%$ of the dose buys $0\%$ of the effect; $-0.363$, $p{=}1.6{\times}10^{-8}$).
+Rounds beyond $10$ are the other half of the same reading --- they cost no further
+foldability while efficacy keeps growing, so $R{=}10$ is the cheapest round count
+at the loop's fixed point rather than a compromise between the two axes.
+
+% ---------------------------------------------------------------------------
+% \changed{} MARKS, for the co-authors --- three places where the draft asserted
+% something the cells do not support:
+%  1. "the corrected arm reaches at small alpha a separation the naive arm only reaches
+%     at the end of the grid, if at all": true for gravy and instability, FALSE for
+%     charge, where naive catches up by alpha=0.642 (tab:steer-efficacy).
+%  2. "The corrected arm moves it the same way from both sets": true for gravy
+%     (+1.77 SD fixed bias), but the bias is -0.70 SD on instability and -0.20 on
+%     charge, i.e. one bias with three different projections (docs/tables/alpha0_drift.tex).
+%  3. "foldability stays within the starting proteins' own interval up to ~X% coverage
+%     and declines beyond it": NOT measured. The curve is monotone from the cheapest
+%     cell (73.2 -> 54.6 pLDDT at 8M, 72.2 -> 61.0 at 650M, §60.1). The step-like
+%     behaviour is in R, not in B (§29: damage complete by round 10).
+%  Plus one DELETION: the beam-frontier extrapolation sentence (§52.2 voided it).

@@ -40,6 +40,7 @@ import _bootstrap  # noqa: F401,E402
 
 from glp_plm.experiments import style  # noqa: E402
 from plot_c1_property import ALPHA, SEED_SD, cell_levels  # noqa: E402
+from glp_plm.eval.steering_properties import PROPERTIES  # noqa: E402
 from plot_alpha7_families import BASE, GPS_BASE  # noqa: E402
 
 #: (panel title, run root, name tag, colour). Both carry the 1B prior -- see the module
@@ -52,16 +53,19 @@ CELLS = [("1%", "r10_f1_n20", 13), ("2.5%", "r10_f2.5_n20", 34),
          ("5%", "r10_f5_n20", 67), ("10%", "r10_f10_n20", 134)]
 
 
-def load(n_boot: int, seed: int) -> list[tuple]:
+def load(n_boot: int, seed: int, prop: str = "gravy") -> list[tuple]:
+    #: The leaf infix is NOT the property key for gravy (its runs are named `hydro`),
+    #: so the name comes from the registry rather than from the key.
+    leaf = PROPERTIES[prop].leaf
     out = []
     for title, root, tag, col in HOSTS:
         rows = []
         for clabel, frag, edits in CELLS:
-            run = f"{root}/steering_diffmean_hydro_hre_random_gravy_{frag}{tag}"
+            run = f"{root}/steering_diffmean_{leaf}_hre_random_{prop}_{frag}{tag}"
             if not os.path.isdir(run):
                 print(f"{title}: {clabel} not on disk ({run})")
                 continue
-            lv, n, gap = cell_levels(run, n_boot, seed)
+            lv, n, gap = cell_levels(run, n_boot, seed, prop=prop)
             if not lv:
                 print(f"{title}: {clabel} has no usable rows")
                 continue
@@ -74,7 +78,8 @@ def load(n_boot: int, seed: int) -> list[tuple]:
     return out
 
 
-def panel(ax, title: str, col: str, rows: list[tuple], show_y: bool) -> None:
+def panel(ax, title: str, col: str, rows: list[tuple], show_y: bool,
+          unit: str = "GRAVY") -> None:
     ax.set_facecolor(style.SURFACE)
     ax.set_axisbelow(True)
     ax.grid(color=style.GRID, lw=0.5, axis="y")
@@ -126,18 +131,19 @@ def panel(ax, title: str, col: str, rows: list[tuple], show_y: bool) -> None:
     ax.set_xlim(-0.35, len(rows) + 0.42)
     ax.set_title(title, fontsize=10.5, color=style.INK, loc="left", pad=8)
     if show_y:
-        ax.set_ylabel("steering-attributable change in GRAVY", fontsize=9.5,
+        ax.set_ylabel(f"steering-attributable change in {unit}", fontsize=9.5,
                       color=style.INK)
     else:
         ax.tick_params(labelleft=False)
 
 
-def figure(grid, n_boot: int):
+def figure(grid, n_boot: int, prop: str = "gravy"):
     fig, axes = plt.subplots(1, len(grid), figsize=(9.6, 4.5), sharey=True)
     axes = np.atleast_1d(axes)
     fig.patch.set_facecolor(style.SURFACE)
     for i, ((title, col, rows), ax) in enumerate(zip(grid, axes)):
-        panel(ax, title, col, rows, show_y=(i == 0))
+        panel(ax, title, col, rows, show_y=(i == 0),
+              unit=PROPERTIES[prop].unit)
     # Legend drawn from neutral proxies, not from a panel's artists: colour is the host
     # here, so an orange key beside both panels would read as "this row is the 8M one".
     from matplotlib.lines import Line2D
@@ -146,7 +152,8 @@ def figure(grid, n_boot: int):
                       label="no correction (Huang-style default)"),
                Line2D([], [], color=style.INK, ls="-", lw=1.8, marker="o", ms=5.5,
                       mfc=style.INK, mec=style.INK, label="+ GLP correction")]
-    fig.suptitle("Property change from steering, with and without the GLP correction",
+    fig.suptitle(f"{PROPERTIES[prop].label}: change from steering, with and without "
+                 "the GLP correction",
                  fontsize=11.5, color=style.INK, x=0.008, ha="left", y=0.985)
     fig.text(0.008, 0.922,
              "Both hosts carry the 1B-activation prior; steering strength alpha = 5 (raw); "
@@ -170,13 +177,17 @@ def main() -> None:
     ap.add_argument("--n-boot", type=int, default=4000)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--outdir", default="docs/figures")
+    ap.add_argument("--property", default="gravy", choices=sorted(PROPERTIES))
     args = ap.parse_args()
-    grid = load(args.n_boot, args.seed)
+    grid = load(args.n_boot, args.seed, args.property)
     if not grid:
         raise SystemExit("no dose cells on disk")
-    out = Path(args.outdir) / "so3_property_gain.png"
+    #: gravy keeps the published filename; the other two get their own, so a
+    #: regenerated gravy panel never silently replaces a charge one.
+    suffix = "" if args.property == "gravy" else f"_{args.property}"
+    out = Path(args.outdir) / f"so3_property_gain{suffix}.png"
     out.parent.mkdir(parents=True, exist_ok=True)
-    fig = figure(grid, args.n_boot)
+    fig = figure(grid, args.n_boot, args.property)
     fig.savefig(out, dpi=220, facecolor=style.SURFACE)
     print(f"wrote {out}")
 

@@ -98,18 +98,32 @@ def _frame(ax):
         ax.spines[sp].set_color(style.GRID)
 
 
-def _arms(run: str):
+def _arms(run: str, prop: str = "gravy"):
+    """Both arms of one cell. `prop` is the CSV suffix, i.e. the STEERED property.
+
+    Defaulted to gravy so C1's own published figure is byte-identical; the parameter
+    exists because the dose grid now runs charge and instability too, and `per_init_at`
+    reads `delta_prop` rather than `delta_gravy`, so nothing below this line is
+    property-specific.
+    """
     arms = {}
     for arm, corrected in (("naive", False), ("corrected", True)):
-        d = load_prop(run, "gravy", corrected)
+        d = load_prop(run, prop, corrected)
         if d is not None:
             arms[f"random|{arm}"] = d
     return arms
 
 
-def cell_levels(run: str, n_boot: int, seed: int, alpha: float = ALPHA):
-    """{arm: (mean, lo, hi)}, n shared inits, and the paired corrected-minus-naive gap."""
-    arms = _arms(run)
+def cell_levels(run: str, n_boot: int, seed: int, alpha: float = ALPHA,
+                prop: str = "gravy"):
+    """{arm: (mean, lo, hi)}, n shared inits, and the paired corrected-minus-naive gap.
+
+    The levels are the PROPERTY axis (column 0 of the bootstrap); the `plddt` column is
+    carried along so a caller can read the trade-off off the same resamples. An unfolded
+    cell therefore still yields property levels -- `bootstrap` averages with `nanmean` --
+    which is what lets the dose grid be read before its folding stage finishes.
+    """
+    arms = _arms(run, prop)
     cells = {k: per_init_at(d, alpha) for k, d in arms.items()
              if alpha in set(d["alpha"].astype(float))}
     cells = {k: v for k, v in cells.items() if len(v)}
