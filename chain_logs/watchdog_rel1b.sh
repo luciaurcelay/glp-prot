@@ -39,8 +39,13 @@ alive() {   # either driver counts as alive; stage B execs over stage A's proces
 }
 queued() { squeue -u "$USER" -h -o %i 2>/dev/null | grep -q .; }
 
-all_done() {   # the norep chain's own completion marker, in whichever log it wrote
-  grep -lq "ALL DONE" chain_logs/rel1b_*.log 2>/dev/null
+all_done() {   # THIS chain's own completion marker, in whichever log it wrote
+  # Anchor on "] ALL DONE": the bare string "ALL DONE" also appears in this chain's own
+  # WAIT line ("norep chain reported ALL DONE"), which it logs at START-up. That false
+  # positive is why the 2026-12-08 watchdog exited at 23:11 instead of restarting a chain
+  # that had aborted on its gate three minutes earlier. Restart logs are named rel1b_*
+  # too, so a completion in one of them is seen.
+  grep -lq "] ALL DONE" chain_logs/rel1b_*.log 2>/dev/null
 }
 
 log "watchdog up (poll ${POLL}s, grace ${GRACE}s, max ${MAX_RESTARTS} restarts)"
@@ -67,7 +72,7 @@ while :; do
     exit 1
   fi
   restarts=$((restarts+1))
-  NEW="chain_logs/resume_restart${restarts}_$(date +%Y%m%d_%H%M%S).log"
+  NEW="chain_logs/rel1b_restart${restarts}_$(date +%Y%m%d_%H%M%S).log"
   log "RESTART $restarts -> $NEW"
   nohup setsid bash "$DRIVER" > "$NEW" 2>&1 &
   idle=0

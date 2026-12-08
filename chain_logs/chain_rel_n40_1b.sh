@@ -69,7 +69,13 @@ CKPT650="$RUNS/esm650m_1b_stream_d24"
 CRG="$RUNS/steering_crg"
 C650="$RUNS/esm650m_100m_4096_d24_steer"
 declare -A CONTRAST8=(
-  [gravy]="$CRG/steering_diffmean_hydro_bidir_n40/gravy_contrast.json"
+  # NOT the hydro_bidir_n40 copy: that one predates `mean_act_norm`, so run_steering.py
+  # REFUSES it under --alpha-mode relative (job 49897136/97, 2026-12-08, died in 10s).
+  # This copy is a strict superset of it -- byte-identical `vector` (||v||=3.7036),
+  # identical `heldout`/`heldout_high` (same 40+40 sequences, same ORDER, verified
+  # field-by-field) plus mean_act_norm=28.8292 and the pool/length diagnostics. So the
+  # published-row pairing this chain exists to provide is preserved exactly.
+  [gravy]="$CRG/steering_diffmean_hydro/gravy_contrast.json"
   [charge]="$CRG/steering_diffmean_charge/charge_contrast.json"
   [instability]="$CRG/steering_diffmean_instability/instability_contrast.json"
 )
