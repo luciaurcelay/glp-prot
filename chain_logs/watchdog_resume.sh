@@ -1,5 +1,7 @@
 #!/bin/bash
-# Watchdog for chain_resume_20261208.sh, 2026-12-08.
+# Watchdog for whichever chain driver $DRIVER names, 2026-12-08. It watched
+# chain_resume_20261208.sh through its run (both chains ALL DONE by 06:31) and now watches
+# chain_norep_3prop_1b.sh.
 #
 # WHY. Twice now the work has not been lost to a failed job but to the DRIVER dying with
 # the login session: chain_dose_3prop.sh was killed ~20:44 on 2026-12-07 one fold stage
@@ -7,12 +9,13 @@
 # hours of acc_debug went unused because nothing noticed. nohup+setsid is what we have and
 # it was not enough, so this checks.
 #
-# WHAT IT RESTARTS. chain_resume_20261208.sh, which is safe to re-enter: its stage A
-# recomputes the pending fold list from disk (an already-folded cell is skipped, and
-# fold_steering_outputs.py resumes a half-folded one), and its stage B re-enters the norep
-# chain, whose cells are either absent or its own partial output. Re-entering stage B can
-# therefore repeat a generation -- wasteful, not wrong -- which is the right trade while
-# nobody is watching.
+# WHAT RE-ENTERING COSTS, which is the thing to check before pointing this at a chain.
+# It restarts $DRIVER from the top. For chain_norep_3prop_1b.sh that is safe but not free:
+# the cells it has already written get REGENERATED and overwritten, so a death in the last
+# fold stage repays all eight 650M generations. Wasteful, not wrong -- and the right trade
+# while nobody is watching, since the alternative is the queue sitting empty for hours
+# (2026-12-07: five). A chain whose re-entry would be WRONG rather than slow does not
+# belong here; make it resume from disk first, as chain_resume_20261208.sh did.
 #
 # WHAT IT WILL NOT DO. It never cancels a job (and scancel is off limits unattended), it
 # gives up after MAX_RESTARTS so a chain that aborts on its own preflight cannot spin, and
@@ -24,7 +27,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-DRIVER=chain_logs/chain_resume_20261208.sh
+DRIVER=chain_logs/chain_norep_3prop_1b.sh
 NOREP=chain_logs/chain_norep_gravy_1b.sh
 MAX_RESTARTS=3
 GRACE=900          # 15 min of confirmed idleness before a restart
@@ -33,14 +36,14 @@ POLL=300
 log() { echo "[$(date +%F' '%T)] $*"; }
 
 alive() {   # either driver counts as alive; stage B execs over stage A's process
-  pgrep -f "chain_resume_20261208.sh" >/dev/null 2>&1 && return 0
+  pgrep -f "chain_norep_3prop_1b.sh" >/dev/null 2>&1 && return 0
   pgrep -f "chain_norep_gravy_1b.sh"  >/dev/null 2>&1 && return 0
   return 1
 }
 queued() { squeue -u "$USER" -h -o %i 2>/dev/null | grep -q .; }
 
 all_done() {   # the norep chain's own completion marker, in whichever log it wrote
-  grep -lq "ALL DONE" chain_logs/norep1b_resume_*.log 2>/dev/null
+  grep -lq "ALL DONE" chain_logs/norep3prop_*.log 2>/dev/null
 }
 
 log "watchdog up (poll ${POLL}s, grace ${GRACE}s, max ${MAX_RESTARTS} restarts)"
