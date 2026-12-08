@@ -114,7 +114,13 @@ run_stage() {
 }
 
 cell_dir() {   # cell_dir <out-dir> <m-tag> <tag>
-  echo "$1/steering_diffmean_hydro_mwin_random_gravy_r10_$2_n${NSEQ}${3}_norep"
+  # ORDER MATTERS AND IT IS THE LAUNCHER'S, NOT THE CONVENTION'S. submit_mask_windows.sh
+  # builds TAG="r${ROUNDS}_${MTAG}_n${NSEQ}${SCHED_TAG}" and only then appends NAME_TAG
+  # (lines 195-199), so the schedule tag sits BEFORE the host tag: `_n20_norep_8m1b_prior1b`.
+  # Written the other way round (2026-12-07, never ran) every gate here would have failed
+  # on a missing summary.json after the generation had already succeeded. Confirmed against
+  # the §38.1 cells on disk, which are `..._r10_m05_n20_norep` with no host tag.
+  echo "$1/steering_diffmean_hydro_mwin_random_gravy_r10_$2_n${NSEQ}_norep$3"
 }
 
 # Same gate as the dose chain, plus the schedule flag — which is the whole point of these
