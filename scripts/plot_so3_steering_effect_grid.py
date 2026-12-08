@@ -69,18 +69,34 @@ COLS = [("gravy", "hydro", "Hydrophobicity", "GRAVY"),
         ("instability", "instability", "Instability", "Guruprasad index")]
 
 #: row key -> (row label, run root, name suffix after the `rel_<prop>_n40` stem).
-#: The 500M row is the published one: its leaf has no suffix at all.
+#:
+#: TWO FAMILIES LIVE HERE AND THEY MUST NOT BE MIXED IN ONE FIGURE.
+#:  - `8m`/`8m_norep`/`650m`/`650m_norep` are the r10 schedule grid
+#:    (chain_rel_r10_1b_sched.sh): all at the 1B prior, rows = host x masking schedule.
+#:    This is the DEFAULT, and it is the only set where a with-vs-without-replacement
+#:    contrast is legitimate -- at 10 rounds x 10% of L the norep loop makes exactly one
+#:    full pass, so the two schedules rewrite the same number of positions and rounds do
+#:    not move with the schedule (see run_steering.py:697 and the chain's header).
+#:  - `500m`/`1b` are the r30 prior-budget pair, with replacement only. `500m` is the
+#:    published figure's own runs. Their norep partners are deliberately absent: an r30
+#:    norep run is an r10 run wearing an r30 name, so the row would not mean what its
+#:    label says. Do not add them.
+#: Mixing a row from each family puts rounds AND the axis under study in the same figure.
 ROWS = {
-    "500m": ("8M · prior 500M · with repl.",
+    "8m": ("8M · with repl.",
+           f"{RUNS_ROOT}/esm8m_1b_stream_d24_steer", "_r10_8m1b"),
+    "8m_norep": ("8M · no repl.",
+                 f"{RUNS_ROOT}/esm8m_1b_stream_d24_steer", "_r10_norep_8m1b"),
+    "650m": ("650M · with repl.",
+             f"{RUNS_ROOT}/esm650m_1b_stream_d24_steer", "_r10_650m1b"),
+    "650m_norep": ("650M · no repl.",
+                   f"{RUNS_ROOT}/esm650m_1b_stream_d24_steer", "_r10_norep_650m1b"),
+    "500m": ("8M · prior 500M · r30 · with repl.",
              f"{RUNS_ROOT}/steering_crg", ""),
-    "1b": ("8M · prior 1B · with repl.",
+    "1b": ("8M · prior 1B · r30 · with repl.",
            f"{RUNS_ROOT}/esm8m_1b_stream_d24_steer", "_8m1b_prior1b"),
-    "500m_norep": ("8M · prior 500M · no repl.",
-                   f"{RUNS_ROOT}/steering_crg", "_norep"),
-    "1b_norep": ("8M · prior 1B · no repl.",
-                 f"{RUNS_ROOT}/esm8m_1b_stream_d24_steer", "_norep_8m1b_prior1b"),
 }
-ROW_ORDER = ["500m", "1b", "500m_norep", "1b_norep"]
+ROW_ORDER = ["8m", "8m_norep", "650m", "650m_norep"]
 
 
 def run_dir(row_key: str, prop: str, leaf: str) -> Path:
