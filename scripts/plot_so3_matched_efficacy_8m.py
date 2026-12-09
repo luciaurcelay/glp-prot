@@ -13,9 +13,8 @@ What it changes is framing, not numbers:
     at 52 pLDDT, below anything worth reporting as a protein, and including it
     compresses the region the claim lives in into the top corner. --cells controls
     this and the dropped cells are named on stderr, never silently removed;
-  - every point carries its uncertainty as a shaded ellipse (the two marginal 95%
-    bootstrap intervals), because the bare panel invited reading a 1-2 pLDDT gap as
-    real;
+  - each arm carries a shaded band: its 95% bootstrap interval on foldability along
+    the curve, because the bare panel invited reading a 1-2 pLDDT gap as real;
   - the tie is printed, not drawn: an arrow and caption inside the panel duplicated
     the paragraph beside it and crowded the cells.
 
@@ -40,7 +39,6 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
-from matplotlib.patches import Ellipse  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _bootstrap  # noqa: F401,E402
@@ -95,25 +93,14 @@ def main() -> None:
     for arm, _lab, col, ls, mk in ARMS:
         pts = [(r[2][arm]["prop"], r[2][arm]["fold"], r[0]) for r in rows if arm in r[2]]
         pts.sort(key=lambda p: p[0])
-        # Uncertainty, drawn because without it the panel is bare point estimates and
-        # invites a reader to take a 1-2 pLDDT gap as real. These are cell_point's own
-        # intervals: ONE shared bootstrap over that cell's init proteins, resampled
-        # coherently across arms, so the two arms of a budget move together under a draw.
-        #
-        # Each ellipse is the two MARGINAL 95% intervals, one per axis -- not a joint 95%
-        # region, which would be larger and tilted by the correlation between property
-        # and foldability within a draw. Read it as "the error bars on each axis", which
-        # is what it is; it is drawn as a region only because crossed bars at eight
-        # points made the panel unreadable.
-        for r in rows:
-            if arm not in r[2]:
-                continue
-            c = r[2][arm]
-            xlo, xhi = c["prop_ci"]
-            ylo, yhi = c["fold_ci"]
-            ax.add_patch(Ellipse((c["prop"], c["fold"]), width=xhi - xlo,
-                                 height=yhi - ylo, facecolor=col, alpha=0.16,
-                                 edgecolor=col, lw=0.8, zorder=2))
+        # A band, not per-point markers of error: the foldability interval shaded along
+        # the curve. It shows the y interval only -- the property axis has its own, which
+        # a band cannot carry. These are cell_point's intervals, from ONE shared bootstrap
+        # over that cell's init proteins, so the two arms move together under a draw.
+        band = sorted((r[2][arm]["prop"], *r[2][arm]["fold_ci"]) for r in rows
+                      if arm in r[2])
+        ax.fill_between([b[0] for b in band], [b[1] for b in band],
+                        [b[2] for b in band], color=col, alpha=0.15, lw=0, zorder=1)
         ax.plot([p[0] for p in pts], [p[1] for p in pts], color=col, lw=1.9, ls=ls,
                 zorder=3)
         ax.scatter([p[0] for p in pts], [p[1] for p in pts], s=62, marker=mk,
