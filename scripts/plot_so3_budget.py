@@ -86,12 +86,12 @@ def _trend(ax, xs, ys, col) -> None:
     ax.plot(x, sm, color=col, lw=1.6, alpha=0.5, zorder=2)
 
 
-def _series(cells, arm, alpha, what):
+def _series(cells, arm, alpha, what, metric="plddt"):
     """(coverage %, value) for one arm; `what` is 'gain' or 'fold'."""
     out = []
     for c in cells:
         v = (c["eff"].get((alpha, arm)) if what == "gain"
-             else c["fold_arm"].get((arm, alpha), {}).get("plddt"))
+             else c["fold_arm"].get((arm, alpha), {}).get(metric))
         if v is not None:
             out.append((100 * c["cover"], float(v), c["k"], c["frac"]))
     return sorted(out)
@@ -120,10 +120,11 @@ def panel_gain(ax, cells: list[dict], alpha: float,
                  loc="left", pad=7)
 
 
-def panel_fold(ax, cells: list[dict], nat_plddt: Optional[float]) -> None:
+def panel_fold(ax, cells: list[dict], alpha: float, nat_plddt: Optional[float],
+               metric: str = "plddt") -> None:
     for arm, _name in ARMS:
         col = style.steering_arm_color(arm)
-        pts = _series(cells, arm, 0.0, "fold")
+        pts = _series(cells, arm, alpha, "fold", metric)
         if not pts:
             continue
         xs, ys = [p[0] for p in pts], [p[1] for p in pts]
@@ -132,13 +133,15 @@ def panel_fold(ax, cells: list[dict], nat_plddt: Optional[float]) -> None:
                    zorder=4)
     if nat_plddt is not None:
         ax.axhline(nat_plddt, color=style.BASELINE, lw=1.2, ls=(0, (5, 4)), zorder=1)
-        ax.annotate(f"natural starting proteins ({nat_plddt:.1f})", (1, nat_plddt),
+        ax.annotate(f"natural starting proteins ({nat_plddt:.3g})", (1, nat_plddt),
                     xytext=(0, 5), textcoords="offset points", color=style.MUTED,
                     fontsize=8.5)
-    ax.set_ylabel("foldability at $\\alpha{=}0$ (clean pLDDT)", color=style.INK,
-                  fontsize=10)
-    ax.set_title("What it costs, with no steering in it", color=style.INK,
-                 fontsize=11, loc="left", pad=7)
+    ax.set_ylabel(f"foldability (clean {'pLDDT' if metric == 'plddt' else 'pTM'})",
+                  color=style.INK, fontsize=10)
+    lab = ("with no steering in it" if alpha == 0.0
+           else f"at $\\alpha{{=}}{alpha:g}$")
+    ax.set_title(f"What it costs, {lab}", color=style.INK, fontsize=11,
+                 loc="left", pad=7)
 
 
 def main() -> None:
@@ -149,6 +152,17 @@ def main() -> None:
     ap.add_argument("--property", default="gravy")
     ap.add_argument("--alpha", type=float, default=5.0,
                     help="alpha the trade-off panel is read at")
+    ap.add_argument("--fold-alpha", type=float, default=None,
+                    help="alpha the foldability panel is read at (default: --alpha). "
+                         "0 puts no steering in the cost, at the price of the two arms "
+                         "nearly coinciding; the steered alphas separate them but pLDDT "
+                         "is gamed by degenerate sequences at high coverage.")
+    ap.add_argument("--metric", choices=("plddt", "ptm"), default="ptm",
+                    help="foldability metric. pLDDT turns back UP past ~80%% coverage "
+                         "while pTM stays flat (49.7->67.1 against 0.260->0.280, "
+                         "degeneracy flat at 2.5%%): that rise is local confidence "
+                         "bought by Leu/Val enrichment, not a better fold.")
+    ap.add_argument("--layout", choices=("vertical", "horizontal"), default="vertical")
     ap.add_argument("--natural", help="folded natural-starts dir (the pLDDT reference)")
     ap.add_argument("--out", default="docs/figures/so3_budget_5.2.png")
     ap.add_argument("--label", default="10x0.1,30x0.1,10x0.2,1x0.1,5x0.2",
@@ -165,7 +179,7 @@ def main() -> None:
         raise SystemExit(f"no folded cells under {root}")
 
     nat = summarise(Path(args.natural), prop_col) if args.natural else None
-    nat_plddt = nat.get("plddt") if nat else None
+    nat_plddt = nat.get(args.metric) if nat else None
 
     label_cells = set()
     for tok in filter(None, (t.strip() for t in args.label.split(","))):
@@ -173,14 +187,21 @@ def main() -> None:
         label_cells.add((int(k), float(f)))
 
     style.apply_style()
-    fig, axes = plt.subplots(1, 2, figsize=(12.6, 4.6), facecolor=style.SURFACE,
-                             sharex=True)
+    if args.layout == "vertical":
+        fig, axes = plt.subplots(2, 1, figsize=(6.6, 8.0), facecolor=style.SURFACE,
+                                 sharex=True)
+    else:
+        fig, axes = plt.subplots(1, 2, figsize=(12.6, 4.6), facecolor=style.SURFACE,
+                                 sharex=True)
     for ax in axes:
         _frame(ax)
+    # Stacked panels share one x axis, so only the bottom one is labelled.
+    for ax in (axes[-1:] if args.layout == "vertical" else axes):
         ax.set_xlabel("coverage: distinct residues rewritten (%)", color=style.INK,
                       fontsize=10)
     panel_gain(axes[0], cells, args.alpha, label_cells)
-    panel_fold(axes[1], cells, nat_plddt)
+    panel_fold(axes[1], cells, args.fold_alpha if args.fold_alpha is not None
+               else args.alpha, nat_plddt, args.metric)
 
     proxies = [Line2D([], [], color=style.steering_arm_color(a), lw=2.2, marker="o",
                       ms=5, label=n) for a, n in ARMS]
