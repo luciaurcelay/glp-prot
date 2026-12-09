@@ -1,10 +1,21 @@
 #!/usr/bin/env python
-"""`rounds_mask_grid` panel A for the 8M/1B/no-replacement cells: divergence vs mask %.
+"""`rounds_mask_grid` for the 8M/1B/no-replacement cells: what it buys and what it costs.
 
-Panel A of rounds_mask_grid.png puts steering-attributable up-down DIVERGENCE on y and
-ROUNDS on x, at a fixed 10% mask. That x axis cannot be drawn here: at the 1B prior,
-without replacement, only r10 was run. What varies is the mask fraction, so that is the
-x axis -- the same quantity, over the budget axis this family actually has.
+rounds_mask_grid.png is three panels: divergence vs ROUNDS, foldability vs rounds, and
+foldability re-plotted against COVERAGE, which is what actually varies. Two of those
+three do not exist here and one of them cannot:
+
+  - the rounds axis is gone. At the 1B prior, without replacement, only r10 was run.
+    The budget that varies is the mask fraction.
+  - and WITHOUT REPLACEMENT AT A FIXED ROUND COUNT, COVERAGE IS 10 x THE MASK FRACTION
+    EXACTLY. Each round takes fresh sites, so the two axes are the same axis up to a
+    constant, and a "vs rounds" panel beside a "vs coverage" panel would be one plot
+    drawn twice with relabelled ticks. That degeneracy is a property of the schedule:
+    with replacement coverage is 1-(1-f)^R and the two do come apart.
+
+So: one x axis, the MEASURED coverage, and the two rows rounds_mask_grid keeps apart --
+what the budget buys (steering-attributable divergence) and what it costs (clean
+pLDDT) -- over the three properties.
 
 DIVERGENCE, not per-direction gain, because that is what SS5.1 reports: within one arm,
 mean(delta up) - mean(delta down), each direction first differenced against THAT ARM's
@@ -107,9 +118,25 @@ def divergence(run_dir: Path, dcol: str, n_boot: int, seed: int):
         m = a[:, iu].mean() - a[:, idn].mean()
         dr = dm[:, iu] - dm[:, idn]
         out[arm] = (m, tuple(np.percentile(dr, [2.5, 97.5])))
+    # Foldability at the same cell and the same top alpha: mean clean pLDDT per arm,
+    # over BOTH directions, on its own resample. It is a different row count from the
+    # divergence -- a row needs only its own pLDDT, not its alpha=0 partner -- so it
+    # cannot ride the array above.
+    fold = {}
+    for a_ in (zero, top):
+        for arm in (False, True):
+            v = np.array([float(r["_plddt"]) for r in rows
+                          if float(r["alpha"]) == a_ and truthy(r["corrected"]) is arm
+                          and r["_plddt"]])
+            if len(v) < 8:
+                return None
+            fi = rng.integers(0, len(v), (n_boot, len(v)))
+            fold[(a_ == top, arm)] = (v.mean(),
+                                      tuple(np.percentile(v[fi].mean(axis=1),
+                                                          [2.5, 97.5])))
     cov = [float(r["sites_coverage"]) for r in rows if r.get("sites_coverage")]
     c = sum(cov) / len(cov) if cov else float("nan")
-    return out, (c * 100 if c <= 1.01 else c), len(a)
+    return out, fold, (c * 100 if c <= 1.01 else c), len(a)
 
 
 def main() -> None:
@@ -125,29 +152,11 @@ def main() -> None:
     root = Path(args.root or (Path(os.environ.get("GLP_RUNS_ROOT", "runs"))
                               / "esm8m_1b_stream_d24_steer"))
     style.apply_style()
-    fig, axes = plt.subplots(1, len(PROPS), figsize=(4.4 * len(PROPS), 3.9),
+    fig, axes = plt.subplots(2, len(PROPS), figsize=(4.4 * len(PROPS), 7.0),
                              facecolor=style.SURFACE)
     nc, cc = style.steering_arm_color(False), style.steering_arm_color(True)
 
-    for ax, (plabel, tok, dcol, unit) in zip(np.atleast_1d(axes), PROPS):
-        series = {False: [], True: []}
-        print(f"\n== {plabel} ==")
-        for pct, m in MASKS:
-            d = root / LEAF.format(tok=tok, contrast=CONTRAST[tok], m=m,
-                                   suffix=args.suffix)
-            got = divergence(d, dcol, args.n_boot, args.seed)
-            if got is None:
-                print(f"  {pct:>5}%: not on disk", file=sys.stderr)
-                continue
-            vals, cov, n = got
-            for arm in (False, True):
-                series[arm].append((pct, *vals[arm]))
-            print(f"  {pct:>5}% (cov {cov:4.1f}%, n={n}): "
-                  f"naive {vals[False][0]:+7.3f} "
-                  f"[{vals[False][1][0]:+7.3f}, {vals[False][1][1]:+7.3f}] | "
-                  f"corr {vals[True][0]:+7.3f} "
-                  f"[{vals[True][1][0]:+7.3f}, {vals[True][1][1]:+7.3f}]")
-
+    def dress(ax):
         ax.set_facecolor(style.SURFACE)
         ax.grid(True, color=style.GRID, lw=0.7, alpha=0.85)
         ax.set_axisbelow(True)
@@ -156,32 +165,86 @@ def main() -> None:
         for sp in ("left", "bottom"):
             ax.spines[sp].set_color(style.GRID)
         ax.tick_params(colors=style.MUTED, labelsize=9)
-        ax.axhline(0, color=style.BASELINE, lw=1.0, zorder=1)
-        for arm, col, ls, mk in ((False, nc, (0, (4, 3)), "D"), (True, cc, "-", "o")):
-            s = sorted(series[arm])
-            if not s:
+
+    for col, (plabel, tok, dcol, unit) in enumerate(PROPS):
+        div = {False: [], True: []}
+        fol = {(False, False): [], (False, True): [],
+               (True, False): [], (True, True): []}
+        print(f"\n== {plabel} ==")
+        for pct, m in MASKS:
+            d = root / LEAF.format(tok=tok, contrast=CONTRAST[tok], m=m,
+                                   suffix=args.suffix)
+            got = divergence(d, dcol, args.n_boot, args.seed)
+            if got is None:
+                print(f"  {pct:>5}%: not on disk", file=sys.stderr)
                 continue
-            x = [v[0] for v in s]
-            ax.fill_between(x, [v[2][0] for v in s], [v[2][1] for v in s],
-                            color=col, alpha=0.14, lw=0, zorder=2)
-            ax.plot(x, [v[1] for v in s], color=col, lw=1.9, ls=ls, marker=mk, ms=5.5,
+            vals, fold, cov, n = got
+            for arm in (False, True):
+                div[arm].append((pct, *vals[arm]))
+            for k, v in fold.items():
+                fol[k].append((cov, *v))
+            print(f"  {pct:>5}% (cov {cov:4.1f}%, n={n}): divergence naive "
+                  f"{vals[False][0]:+7.3f} [{vals[False][1][0]:+7.3f}, "
+                  f"{vals[False][1][1]:+7.3f}] | corr {vals[True][0]:+7.3f} "
+                  f"[{vals[True][1][0]:+7.3f}, {vals[True][1][1]:+7.3f}]  ||  "
+                  f"pLDDT a0 {fold[(False, False)][0]:5.1f}/"
+                  f"{fold[(False, True)][0]:5.1f}  "
+                  f"atop {fold[(True, False)][0]:5.1f}/{fold[(True, True)][0]:5.1f}")
+
+        # --- row 1: what the budget BUYS, over the launched mask fraction ---
+        ax = axes[0][col]
+        dress(ax)
+        ax.axhline(0, color=style.BASELINE, lw=1.0, zorder=1)
+        for arm, c_, ls, mk in ((False, nc, (0, (4, 3)), "D"), (True, cc, "-", "o")):
+            v = sorted(div[arm])
+            if not v:
+                continue
+            x = [p[0] for p in v]
+            ax.fill_between(x, [p[2][0] for p in v], [p[2][1] for p in v],
+                            color=c_, alpha=0.14, lw=0, zorder=2)
+            ax.plot(x, [p[1] for p in v], color=c_, lw=1.9, ls=ls, marker=mk, ms=5.5,
                     mec=style.SURFACE, mew=1.0, zorder=4)
         ax.set_xscale("log")
         ax.set_xticks([p for p, _ in MASKS])
         ax.set_xticklabels([f"{p:g}%" for p, _ in MASKS])
         ax.minorticks_off()
         ax.set_title(plabel, color=style.INK, fontsize=10.5, pad=6)
-        ax.set_xlabel("mask per round (10 rounds, no replacement)", color=style.INK,
+        ax.set_xlabel("mask per round (10 rounds)", color=style.INK, fontsize=9.5)
+        ax.set_ylabel(f"divergence, up $-$ down ({unit})", color=style.INK,
                       fontsize=9.5)
-        ax.set_ylabel(f"divergence, up $-$ down ({unit})", color=style.INK, fontsize=9.5)
+
+        # --- row 2: what it COSTS, over coverage ---
+        ax = axes[1][col]
+        dress(ax)
+        for (steer, arm), c_, ls, mk, a_ in (
+                ((False, False), nc, (0, (1, 2)), "s", 0.55),
+                ((False, True), cc, (0, (1, 2)), "s", 0.55),
+                ((True, False), nc, (0, (4, 3)), "D", 1.0),
+                ((True, True), cc, "-", "o", 1.0)):
+            v = sorted(fol[(steer, arm)])
+            if not v:
+                continue
+            x = [p[0] for p in v]
+            if steer:
+                ax.fill_between(x, [p[2][0] for p in v], [p[2][1] for p in v],
+                                color=c_, alpha=0.13, lw=0, zorder=2)
+            ax.plot(x, [p[1] for p in v], color=c_, lw=1.7, ls=ls, marker=mk, ms=5.0,
+                    alpha=a_, mec=style.SURFACE, mew=1.0, zorder=4)
+        ax.set_xlabel("coverage: distinct residues rewritten (%)", color=style.INK,
+                      fontsize=9.5)
+        ax.set_ylabel("clean pLDDT", color=style.INK, fontsize=9.5)
 
     fig.legend(handles=[Line2D([], [], color=nc, ls=(0, (4, 3)), lw=1.9, marker="D",
                                ms=5.5, label="naive"),
                         Line2D([], [], color=cc, lw=1.9, marker="o", ms=5.5,
-                               label="with the GLP correction")],
-               loc="lower center", bbox_to_anchor=(0.5, -0.01), ncol=2, frameon=False,
-               fontsize=9, labelcolor=style.INK)
-    fig.tight_layout(rect=(0, 0.09, 1, 1))
+                               label="with the GLP correction"),
+                        Line2D([], [], color=style.MUTED, ls=(0, (1, 2)), lw=1.7,
+                               marker="s", ms=5.0,
+                               label=r"faint, dotted: the same arm at $\alpha{=}0$ "
+                                     "-- the decoding loop's own cost, no steering")],
+               loc="lower center", bbox_to_anchor=(0.5, -0.005), ncol=3, frameon=False,
+               fontsize=8.5, columnspacing=1.6, labelcolor=style.INK)
+    fig.tight_layout(rect=(0, 0.055, 1, 1))
     out = Path(args.out or f"docs/figures/mask_grid_8m1b_norep{args.suffix}.png")
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, dpi=220, facecolor=style.SURFACE)
