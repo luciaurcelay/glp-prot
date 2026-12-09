@@ -82,49 +82,36 @@ def _frame(ax) -> None:
 
 
 def panel_plane(ax, cells, nat_fold, mlab: str, labels: set) -> None:
+    """Property on x, foldability on y: an arrow pointing up-and-right is a budget
+    where the correction's extra property cost no foldability."""
     for c in cells:
-        ax.annotate("", xy=(c["fc"], c["gc"]), xytext=(c["fn"], c["gn"]),
+        ax.annotate("", xy=(c["gc"], c["fc"]), xytext=(c["gn"], c["fn"]),
                     arrowprops=dict(arrowstyle="-|>", color=style.MUTED, lw=1.0,
-                                    alpha=0.55, shrinkA=3, shrinkB=3))
-    ax.scatter([c["fn"] for c in cells], [c["gn"] for c in cells], s=34, color=NAIVE,
+                                    alpha=0.5, shrinkA=3, shrinkB=3))
+    sz = [26 + 150 * c["cover"] for c in cells]
+    ax.scatter([c["gn"] for c in cells], [c["fn"] for c in cells], s=sz, color=NAIVE,
                edgecolor=style.SURFACE, linewidth=1.0, zorder=4)
-    ax.scatter([c["fc"] for c in cells], [c["gc"] for c in cells], s=34, color=CORR,
+    ax.scatter([c["gc"] for c in cells], [c["fc"] for c in cells], s=sz, color=CORR,
                edgecolor=style.SURFACE, linewidth=1.0, zorder=4)
-    if nat_fold is not None:
-        ax.axvline(nat_fold, color=style.BASELINE, lw=1.2, ls=(0, (5, 4)), zorder=1)
-        ax.annotate(f"natural starts ({nat_fold:.3g})", (nat_fold, ax.get_ylim()[0]),
-                    xytext=(-6, 8), textcoords="offset points", ha="right",
-                    color=style.MUTED, fontsize=8)
+    # Labels go left of a point in the right half, so they do not run into the
+    # neighbouring cell the way the densest ones did.
+    gmax = max(c["gc"] for c in cells)
     for c in cells:
         if (c["k"], c["frac"]) in labels:
-            ax.annotate(f"{c['k']}$\\times${100 * c['frac']:g}%", (c["fc"], c["gc"]),
-                        xytext=(11, 6), textcoords="offset points",
-                        color=style.SECONDARY, fontsize=8)
-    ax.set_xlabel(f"foldability (clean {mlab})", color=style.INK, fontsize=9.5)
-    ax.set_ylabel("property gained ($\\Delta$GRAVY)", color=style.INK, fontsize=9.5)
-
-
-def panel_delta(ax, cells, mlab: str, split: float, labels: set) -> None:
-    dx = np.array([c["fc"] - c["fn"] for c in cells])
-    dy = np.array([c["gc"] - c["gn"] for c in cells])
-    cov = np.array([c["cover"] for c in cells])
-    hi = cov >= split
-    ax.axhline(0, color=style.BASELINE, lw=1.1, zorder=1)
-    ax.axvline(0, color=style.BASELINE, lw=1.1, zorder=1)
-    ax.scatter(dx[~hi], dy[~hi], s=30 + 150 * cov[~hi], color=style.MUTED,
-               edgecolor=style.SURFACE, linewidth=1.0, zorder=4, alpha=0.85)
-    ax.scatter(dx[hi], dy[hi], s=30 + 150 * cov[hi], color=CORR,
-               edgecolor=style.SURFACE, linewidth=1.0, zorder=4)
-    lab = sorted((c for c in cells if (c["k"], c["frac"]) in labels),
-                 key=lambda c: -c["cover"])
-    for i, c in enumerate(lab):
-        x, y = c["fc"] - c["fn"], c["gc"] - c["gn"]
-        ax.annotate(f"{c['k']}$\\times${100 * c['frac']:g}%", (x, y),
-                    xytext=(8, (-13, 3, 11)[i % 3]), textcoords="offset points",
-                    color=style.SECONDARY, fontsize=8)
-    ax.set_xlabel(f"$\\Delta$ foldability ({mlab}, corrected $-$ naive)",
-                  color=style.INK, fontsize=9.5)
-    ax.set_ylabel("$\\Delta$ property gained", color=style.INK, fontsize=9.5)
+            right = c["gc"] > 0.55 * gmax
+            ax.annotate(f"{c['k']}$\\times${100 * c['frac']:g}%", (c["gc"], c["fc"]),
+                        xytext=(-11, 8) if right else (11, 6),
+                        ha="right" if right else "left",
+                        textcoords="offset points", color=style.SECONDARY,
+                        fontsize=8.5)
+    if nat_fold is not None:
+        ax.axhline(nat_fold, color=style.BASELINE, lw=1.2, ls=(0, (5, 4)), zorder=1)
+        ax.annotate(f"natural starting proteins ({nat_fold:.3g})",
+                    (ax.get_xlim()[1], nat_fold), xytext=(-4, 6), ha="right",
+                    textcoords="offset points", color=style.MUTED, fontsize=8.5)
+    ax.set_xlabel("property gained ($\\Delta$GRAVY divergence)", color=style.INK,
+                  fontsize=10)
+    ax.set_ylabel(f"foldability (clean {mlab})", color=style.INK, fontsize=10)
 
 
 def main() -> None:
@@ -159,23 +146,19 @@ def main() -> None:
     for tok in filter(None, (t.strip() for t in args.label.split(","))):
         kk, ff = tok.split("x")
         labels.add((int(kk), float(ff)))
-    fig, axes = plt.subplots(2, 1, figsize=(5.6, 7.4), facecolor=style.SURFACE)
-    for ax in axes:
-        _frame(ax)
-    panel_plane(axes[0], cells, nat_fold, mlab, labels)
-    panel_delta(axes[1], cells, mlab, args.split, labels)
+    fig, ax = plt.subplots(1, 1, figsize=(5.8, 4.8), facecolor=style.SURFACE)
+    _frame(ax)
+    panel_plane(ax, cells, nat_fold, mlab, labels)
 
     proxies = [Line2D([], [], color=NAIVE, lw=0, marker="o", ms=6, label="naive"),
                Line2D([], [], color=CORR, lw=0, marker="o", ms=6,
                       label="with the GLP correction"),
-               Line2D([], [], color=style.MUTED, lw=0, marker="o", ms=6,
-                      label=f"below {100 * args.split:g}% coverage"),
                Line2D([], [], color=style.MUTED, lw=0, marker="o", ms=4,
                       label="marker size: coverage")]
     fig.legend(handles=proxies, loc="lower center", bbox_to_anchor=(0.5, -0.005),
-               ncol=2, frameon=False, fontsize=8, handlelength=1.4,
+               ncol=3, frameon=False, fontsize=8.5, handlelength=1.4,
                columnspacing=1.4, labelcolor=style.INK)
-    fig.tight_layout(rect=(0, 0.085, 1, 1), h_pad=1.6)
+    fig.tight_layout(rect=(0, 0.075, 1, 1))
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, dpi=220, facecolor=style.SURFACE)
