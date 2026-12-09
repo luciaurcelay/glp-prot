@@ -176,13 +176,18 @@ DONE_DIRS=()
 
 # ---------------------------------------------------------------- twelve blocks, 8M first
 for HOST in 8m 650m; do
+  # NOT `GROUPS`: that is one of bash's own variables (the caller's Unix group ids).
+  # Assigning to it is silently ignored -- no error, no exit status -- so the array kept
+  # the group ids, and on 2026-12-09 this block loop ran one partial iteration and jumped
+  # straight to the inventory, reporting ALL DONE in the same second with nothing
+  # submitted. `bash -n` passes and the nesting is correct; only a `set -x` trace shows it.
   if [ "$HOST" = 8m ]; then
     CFG="$CFG8"; CKPT="$CKPT8"; EVAL="$EVAL8"; OUT="$OUT8"; HTAG=_me8m1b
-    GROUPS=("$CELLS_ALL")
+    CELLGROUPS=("$CELLS_ALL")
   else
     CFG="$CFG650"; CKPT="$CKPT650"; EVAL="$EVAL650"; OUT="$OUT650"; HTAG=_me650m1b
     # 650M is ~6x slower per row-round; three cells an allocation keeps each inside the cap.
-    GROUPS=("4:2 4:4 4:8" "8:2 8:4 8:8" "16:2 16:4 16:8")
+    CELLGROUPS=("4:2 4:4 4:8" "8:2 8:4 8:8" "16:2 16:4 16:8")
   fi
   for SCHED in repl norep; do
     if [ "$SCHED" = norep ]; then STAG=_norep; EXTRA=(--mask-without-replacement)
@@ -193,7 +198,7 @@ for HOST in 8m 650m; do
       log "################ $HOST/1B $SCHED $P -- 9 cells, alphas $ALPHAS"
 
       # ---- generation, group by group, resubmitting while any cell of the group is short
-      for G in "${GROUPS[@]}"; do
+      for G in "${CELLGROUPS[@]}"; do
         for attempt in 1 2 3 4; do
           short=0
           for C in $G; do
