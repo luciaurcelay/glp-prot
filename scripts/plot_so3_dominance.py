@@ -121,8 +121,12 @@ def main() -> None:
     ap.add_argument("--property", default="gravy")
     ap.add_argument("--alpha", type=float, default=5.0)
     ap.add_argument("--metric", choices=("plddt", "ptm"), default="plddt")
-    ap.add_argument("--split", type=float, default=0.50,
-                    help="coverage above which cells are drawn as the dominating regime")
+    ap.add_argument("--max-coverage", type=float, default=None,
+                    help="drop cells above this coverage (0-1). Use 0.66 to stop where "
+                         "the corrected arm's composition crosses the naive arm's and "
+                         "starts moving FURTHER from natural: past that point pLDDT "
+                         "rises on amino-acid composition rather than on folding, so "
+                         "the axis no longer measures what it is labelled.")
     ap.add_argument("--natural", help="folded natural-starts dir")
     ap.add_argument("--label", default="1x0.1,3x0.1,10x0.025,10x0.1,30x0.1,10x0.2",
                     help="cells annotated with their rounds x mask, as RxFRAC")
@@ -137,6 +141,11 @@ def main() -> None:
     cells = collect(root, prop_col, args.alpha, args.metric)
     if not cells:
         raise SystemExit(f"no folded cells under {root}")
+    if args.max_coverage is not None:
+        kept = [c for c in cells if c["cover"] <= args.max_coverage]
+        print(f"  coverage cut at {100 * args.max_coverage:g}%: "
+              f"{len(cells) - len(kept)} cells dropped, {len(kept)} kept")
+        cells = kept
     nat = summarise(Path(args.natural), prop_col) if args.natural else None
     nat_fold = nat.get(args.metric) if nat else None
     mlab = "pLDDT" if args.metric == "plddt" else "pTM"
@@ -164,11 +173,12 @@ def main() -> None:
     fig.savefig(out, dpi=220, facecolor=style.SURFACE)
 
     dom = [c for c in cells if c["gc"] > c["gn"] and c["fc"] >= c["fn"]]
-    hi = [c for c in cells if c["cover"] >= args.split]
-    hidom = [c for c in hi if c["gc"] > c["gn"] and c["fc"] >= c["fn"]]
+    right = [c for c in cells if c["gc"] > c["gn"]]
+    df = [c["fc"] - c["fn"] for c in cells]
     print(f"wrote {out}  ({len(cells)} folded cells, alpha={args.alpha:g}, {mlab})")
-    print(f"  dominates overall: {len(dom)}/{len(cells)}")
-    print(f"  dominates at >= {100 * args.split:g}% coverage: {len(hidom)}/{len(hi)}")
+    print(f"  more property: {len(right)}/{len(cells)}")
+    print(f"  and no foldability given up: {len(dom)}/{len(cells)}")
+    print(f"  mean delta foldability: {sum(df) / len(df):+.2f}")
 
 
 if __name__ == "__main__":
