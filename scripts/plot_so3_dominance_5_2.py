@@ -1,7 +1,14 @@
 #!/usr/bin/env python
 """SS5.2's dominance plane for the 8M/1B/no-replacement cells.
 
-`plot_so3_dominance.py`'s plane on the 5.2 data, with the two things it lacked:
+`plot_so3_dominance.py`'s plane on the 5.2 data, with the two things it lacked.
+
+IT WRITES A DIFFERENT FILE. plot_so3_dominance.py's own default output is
+docs/figures/so3_dominance_5.2.png, and an earlier cut of this script defaulted to the
+same path and overwrote it -- the 29-cell figure, silently, with a 4-point one. This one
+is so3_dominance_budgets_8m1b_norep.png. The two are not substitutes: that figure is the
+rounds x mask rectangle at the 500M prior, this is the four no-replacement budgets at
+1B.
 
   - each arm is a CURVE over the edit budgets, not loose points, so the shape of the
     trade-off is visible rather than inferred by eye;
@@ -207,7 +214,7 @@ def main() -> None:
                loc="lower center", bbox_to_anchor=(0.5, -0.004), ncol=3, frameon=False,
                fontsize=8.5, columnspacing=1.4, labelcolor=style.INK)
     fig.tight_layout(rect=(0, 0.07, 1, 1))
-    out = Path(args.out or f"docs/figures/so3_dominance_5.2{args.suffix}.png")
+    out = Path(args.out or f"docs/figures/so3_dominance_budgets_8m1b_norep{args.suffix}.png")
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, dpi=220, facecolor=style.SURFACE)
     print(f"wrote {out}")
