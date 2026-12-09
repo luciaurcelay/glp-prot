@@ -157,7 +157,7 @@ def main() -> None:
                          "0 puts no steering in the cost, at the price of the two arms "
                          "nearly coinciding; the steered alphas separate them but pLDDT "
                          "is gamed by degenerate sequences at high coverage.")
-    ap.add_argument("--metric", choices=("plddt", "ptm"), default="ptm",
+    ap.add_argument("--metric", choices=("plddt", "ptm"), default="plddt",
                     help="foldability metric. pLDDT turns back UP past ~80%% coverage "
                          "while pTM stays flat (49.7->67.1 against 0.260->0.280, "
                          "degeneracy flat at 2.5%%): that rise is local confidence "
