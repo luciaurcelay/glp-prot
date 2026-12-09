@@ -60,11 +60,14 @@ SCHEDULES = {
                ("5%", "r10_f5_n20", 67), ("10%", "r10_f10_n20", 134)],
         rule="hre", tag="_8m1b_prior1b"),
     "norep": dict(
-        # Labels are the MEASURED mean of the runs' own sites_coverage column, not the
-        # nominal rounds x fraction: 9.3 / 25.3 / 49.5 / 99.0 against 10 / 25 / 50 / 100.
-        # (An earlier cut of this file carried 7.7/23.1/46.2/100, which was simply wrong.)
-        cells=[("9.3%", "r10_m01_n20", 13), ("25.3%", "r10_m025_n20", 35),
-               ("49.5%", "r10_m05_n20", 68), ("99.0%", "r10_m10_n20", 136)],
+        # Labels are the LAUNCHED parameter -- mask fraction PER ROUND, which is what
+        # --mask-fraction takes and what the run dirs are named for. Not the coverage:
+        # without replacement each round takes fresh sites, so over 10 rounds these
+        # rewrite a measured 9.3 / 25.3 / 49.5 / 99.0% of the protein (sites_coverage,
+        # mean length 137). The 10% cell therefore rewrites the whole sequence, which is
+        # worth saying in the caption and is where the composition artefact lives.
+        cells=[("1%", "r10_m01_n20", 13), ("2.5%", "r10_m025_n20", 35),
+               ("5%", "r10_m05_n20", 68), ("10%", "r10_m10_n20", 136)],
         rule="mwin", tag="_norep_8m1b_prior1b"),
 }
 ARMS = ((pmp.BASE, "naive", style.steering_arm_color(False), (0, (4, 3)), "D"),
@@ -82,22 +85,36 @@ def main() -> None:
                          "cell is always LOADED -- the tie needs the baseline point that "
                          "brackets the correction's property, which is the 10%% cell -- "
                          "so this crops the view and never the computation.")
+    ap.add_argument("--host", choices=("8m", "650m"), default="650m",
+                    help="which host row. Default 650m: the larger host, and with "
+                         "hydrophobicity the pre-stated main-body cell -- chosen by a "
+                         "rule (bigger host, the property the method is built to move) "
+                         "rather than by its number, which is what keeps one panel out "
+                         "of the 2x3 from being a pick.")
+    ap.add_argument("--property", default="gravy",
+                    choices=("gravy", "charge", "instability"))
     ap.add_argument("--schedule", choices=sorted(SCHEDULES), default="norep",
                     help="masking schedule. norep (default) is the one SS5.1 reports and "
                          "the one Huang et al. 4.1.1 specify; repl is the with-replacement "
                          "dose family. They are different runs, not two views of one.")
     ap.add_argument("--n-boot", type=int, default=4000)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--out", default="docs/figures/so3_matched_efficacy_8m_5.2.png")
+    ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
     sched = SCHEDULES[args.schedule]
     pmp.CELLS[:] = sched["cells"]
     pmp.RULE_TOKEN = sched["rule"]
-    pmp.HOSTS_ALL[:] = [(h[0], h[1], sched["tag"], h[3]) for h in pmp.HOSTS_ALL
-                        if "1B" in h[0] and "8M" in h[0]]
+    want = "8M" if args.host == "8m" else "650M"
+    tag = sched["tag"] if args.host == "8m" else sched["tag"].replace("8m1b_prior1b",
+                                                                     "650m1b")
+    pmp.HOSTS_ALL[:] = [(h[0], h[1], tag, h[3]) for h in pmp.HOSTS_ALL
+                        if "1B" in h[0] and want in h[0].replace("-2-", "-")]
+    pmp.PROP[:] = {"gravy": ["hydro", "gravy", "dGRAVY"],
+                   "charge": ["charge", "charge", "dcharge"],
+                   "instability": ["instability", "instability", "dinstability"]}[args.property]
     if not pmp.HOSTS_ALL:
-        raise SystemExit("no 8M/1B host in plot_matched_property.HOSTS_ALL")
+        raise SystemExit(f"no {want}/1B host in plot_matched_property.HOSTS_ALL")
 
     panels = load_plane(args.n_boot, args.seed)
     if not panels:
@@ -193,7 +210,8 @@ def main() -> None:
                ncol=2, frameon=False, fontsize=8.5, handlelength=2.0,
                columnspacing=1.6, labelcolor=style.INK)
     fig.tight_layout(rect=(0, 0.075, 1, 1))
-    out = Path(args.out)
+    out = Path(args.out or f"docs/figures/so3_matched_efficacy_{args.host}"
+                           f"_{args.property}_{args.schedule}_5.2.png")
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, dpi=220, facecolor=style.SURFACE)
     print(f"wrote {out}")
