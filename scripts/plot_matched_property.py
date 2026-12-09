@@ -102,6 +102,12 @@ ALPHA_LEVEL = 0.01
 #: `GPS_BASE` is NOT GPS-0. It is `random|corrected` -- the correction WITHOUT the density
 #: site selection. GPS-0 (46) is the conjunction `off_manifold|corrected`.
 ARM_RULE = {BASE: "random", GPS_BASE: "random", GPS_0: "off_manifold"}
+#: The run-dir token naming the masking FAMILY, between the property and the site rule.
+#: "hre" is the with-replacement dose family every figure published off this module uses,
+#: so the default keeps those byte-identical. The no-replacement family -- the schedule
+#: Huang et al. 4.1.1 actually specify, and the one SS5.1 reports -- is "mwin". Rebound
+#: like CELLS and PROP; see plot_so3_matched_efficacy_8m.py --schedule.
+RULE_TOKEN = "hre"
 #: The arms every panel must have, or there is no matched-property read at all.
 REQUIRED_ARMS = (BASE, GPS_BASE)
 #: Drawn and tied against the BASE curve, in this order. GPS_0 is optional per host: the
@@ -131,7 +137,8 @@ PROP = ["hydro", "gravy", "dGRAVY"]
 
 def arm_frame(root: str, frag: str, tag: str, arm: str):
     """The per-init frame at ALPHA for one arm of one cell, or None if unusable."""
-    run = f"{root}/steering_diffmean_{PROP[0]}_hre_{ARM_RULE[arm]}_{PROP[1]}_{frag}{tag}"
+    run = (f"{root}/steering_diffmean_{PROP[0]}_{RULE_TOKEN}_{ARM_RULE[arm]}"
+           f"_{PROP[1]}_{frag}{tag}")
     if not os.path.isdir(run):
         return None
     d = load_prop(run, PROP[1], arm != BASE)

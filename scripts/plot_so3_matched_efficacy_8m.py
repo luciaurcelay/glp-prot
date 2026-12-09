@@ -34,6 +34,7 @@ import argparse
 import sys
 from pathlib import Path
 
+import numpy as np
 import matplotlib
 
 matplotlib.use("Agg")
@@ -47,8 +48,22 @@ import plot_matched_property as pmp  # noqa: E402
 from glp_plm.experiments import style  # noqa: E402
 from plot_matched_property import crossing, load_plane  # noqa: E402
 
-ALL_CELLS = [("1%", "r10_f1_n20", 13), ("2.5%", "r10_f2.5_n20", 34),
-             ("5%", "r10_f5_n20", 67), ("10%", "r10_f10_n20", 134)]
+#: Per schedule: (label, run-dir fragment, residues rewritten). Edit counts are
+#: rounds x fraction x mean L and so are the same either way; what differs is coverage.
+#: WITH replacement a residue can be redrawn, so coverage is 1-(1-f)^10 and the label is
+#: the per-round fraction. WITHOUT replacement each round takes fresh sites, so coverage
+#: is the budget itself and the label IS the coverage -- which is why the two schedules
+#: cannot share an axis even where the edit counts coincide.
+SCHEDULES = {
+    "repl": dict(
+        cells=[("1%", "r10_f1_n20", 13), ("2.5%", "r10_f2.5_n20", 34),
+               ("5%", "r10_f5_n20", 67), ("10%", "r10_f10_n20", 134)],
+        rule="hre", tag="_8m1b_prior1b"),
+    "norep": dict(
+        cells=[("7.7%", "r10_m01_n20", 13), ("23.1%", "r10_m025_n20", 34),
+               ("46.2%", "r10_m05_n20", 67), ("100%", "r10_m10_n20", 134)],
+        rule="mwin", tag="_norep_8m1b_prior1b"),
+}
 ARMS = ((pmp.BASE, "naive", style.steering_arm_color(False), (0, (4, 3)), "D"),
         (pmp.GPS_BASE, "with the GLP correction", style.steering_arm_color(True),
          "-", "o"))
@@ -64,13 +79,20 @@ def main() -> None:
                          "cell is always LOADED -- the tie needs the baseline point that "
                          "brackets the correction's property, which is the 10%% cell -- "
                          "so this crops the view and never the computation.")
+    ap.add_argument("--schedule", choices=sorted(SCHEDULES), default="norep",
+                    help="masking schedule. norep (default) is the one SS5.1 reports and "
+                         "the one Huang et al. 4.1.1 specify; repl is the with-replacement "
+                         "dose family. They are different runs, not two views of one.")
     ap.add_argument("--n-boot", type=int, default=4000)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default="docs/figures/so3_matched_efficacy_8m_5.2.png")
     args = ap.parse_args()
 
-    pmp.CELLS[:] = ALL_CELLS
-    pmp.HOSTS_ALL[:] = [h for h in pmp.HOSTS_ALL if "1B" in h[0] and "8M" in h[0]]
+    sched = SCHEDULES[args.schedule]
+    pmp.CELLS[:] = sched["cells"]
+    pmp.RULE_TOKEN = sched["rule"]
+    pmp.HOSTS_ALL[:] = [(h[0], h[1], sched["tag"], h[3]) for h in pmp.HOSTS_ALL
+                        if "1B" in h[0] and "8M" in h[0]]
     if not pmp.HOSTS_ALL:
         raise SystemExit("no 8M/1B host in plot_matched_property.HOSTS_ALL")
 
@@ -93,14 +115,32 @@ def main() -> None:
     for arm, _lab, col, ls, mk in ARMS:
         pts = [(r[2][arm]["prop"], r[2][arm]["fold"], r[0]) for r in rows if arm in r[2]]
         pts.sort(key=lambda p: p[0])
-        # A band, not per-point markers of error: the foldability interval shaded along
-        # the curve. It shows the y interval only -- the property axis has its own, which
-        # a band cannot carry. These are cell_point's intervals, from ONE shared bootstrap
-        # over that cell's init proteins, so the two arms move together under a draw.
+        # A band, not per-point markers of error: the foldability interval shaded
+        # along the curve. It shows the y interval only -- the property axis has its own,
+        # which a band cannot carry. The values are cell_point's, from ONE shared
+        # bootstrap over that cell's init proteins, so the two arms move together under
+        # a draw.
+        #
+        # Interpolated along the curve's CUMULATIVE ARC LENGTH, not along x. Filling over
+        # x puts a vertical wall at the naive arm's start, where its first three budgets
+        # differ in property by 0.065 -> 0.090 -> 0.114 while foldability falls 15 pLDDT:
+        # as a function of x that is nearly a step. Arc length is monotone along the path
+        # whatever x does, so the ribbon follows the curve. Only the drawing changes --
+        # the band still passes through every measured interval.
         band = sorted((r[2][arm]["prop"], *r[2][arm]["fold_ci"]) for r in rows
                       if arm in r[2])
-        ax.fill_between([b[0] for b in band], [b[1] for b in band],
-                        [b[2] for b in band], color=col, alpha=0.15, lw=0, zorder=1)
+        if len(band) > 1:
+            bx = np.array([b[0] for b in band])
+            blo = np.array([b[1] for b in band])
+            bhi = np.array([b[2] for b in band])
+            mid = 0.5 * (blo + bhi)
+            # Arc length in a scale-free frame, so neither axis's units dominate it.
+            sx = (bx - bx.min()) / max(np.ptp(bx), 1e-9)
+            sy = (mid - mid.min()) / max(np.ptp(mid), 1e-9)
+            t = np.concatenate([[0.0], np.cumsum(np.hypot(np.diff(sx), np.diff(sy)))])
+            tt = np.linspace(t[0], t[-1], 400)
+            fx, flo, fhi = (np.interp(tt, t, v) for v in (bx, blo, bhi))
+            ax.fill_between(fx, flo, fhi, color=col, alpha=0.13, lw=0, zorder=1)
         ax.plot([p[0] for p in pts], [p[1] for p in pts], color=col, lw=1.9, ls=ls,
                 zorder=3)
         ax.scatter([p[0] for p in pts], [p[1] for p in pts], s=62, marker=mk,
