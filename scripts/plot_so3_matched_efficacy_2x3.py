@@ -64,6 +64,23 @@ CELLS = [("1%", "r10_f1_n20", 13), ("2.5%", "r10_f2.5_n20", 34),
          ("5%", "r10_f5_n20", 67), ("10%", "r10_f10_n20", 134)]
 ROWS = [HOST_8M_1B, HOSTS[1]]
 
+#: The two masking schedules, as (cells, run-dir family token, host-tag prefix).
+#:
+#: `repl` is what this figure was built on: masking draws from all L every round, so a
+#: residue can be rewritten more than once and coverage is 1-(1-f)^10 = 9.6/22.4/40.1/
+#: 65.1%. `norep` is the schedule Huang et al. 4.1.1 specify and the one SS5.1 reports:
+#: fresh sites each round, so the budget simply adds up and coverage is a measured
+#: 9.3/25.3/49.5/99.0%. The labels are the per-round mask fraction either way, which is
+#: what was launched -- so the SAME label means a different amount of protein rewritten
+#: in the two schedules, and the top cell especially: 65% against essentially all of it.
+#: They are different runs, not two views of one, and their columns must not be mixed.
+SCHEDULES = {
+    "repl": dict(cells=CELLS, rule="hre", tag_prefix=""),
+    "norep": dict(cells=[("1%", "r10_m01_n20", 13), ("2.5%", "r10_m025_n20", 35),
+                         ("5%", "r10_m05_n20", 68), ("10%", "r10_m10_n20", 136)],
+                  rule="mwin", tag_prefix="_norep"),
+}
+
 #: (column label, PROP triple for the loaders, x axis label with its unit).
 #:
 #: The PROP triple is (run-dir token, contrast/csv token, short label). For hydrophobicity
@@ -76,6 +93,8 @@ COLS = [("hydrophobicity", ["hydro", "gravy", "dGRAVY"],
          "property gain (attributable d net charge per residue)"),
         ("instability", ["instability", "instability", "dinstability"],
          "property gain (attributable d Guruprasad index)")]
+
+SCHED = SCHEDULES["norep"]
 
 ARMS = [(BASE, "baseline (random + naive)", (0, (1.6, 1.8)), "D", False),
         (GPS_BASE, "+ GLP correction", "-", "o", True)]
@@ -100,8 +119,9 @@ def load_cell(prop, n_boot: int, seed: int):
     loaders below see exactly one property at a time.
     """
     pmp.PROP[:] = prop
-    pmp.CELLS[:] = CELLS
-    pmp.HOSTS_ALL[:] = ROWS
+    pmp.CELLS[:] = SCHED["cells"]
+    pmp.RULE_TOKEN = SCHED["rule"]
+    pmp.HOSTS_ALL[:] = [(h[0], h[1], SCHED["tag_prefix"] + h[2], h[3]) for h in ROWS]
     panels = load_plane(n_boot, seed)
     deltas = load_deltas(n_boot, seed)
     # THE ANCHOR TRAVELS WITH THE NUMBER. Without it the panel re-picks a tie by its own
@@ -185,11 +205,20 @@ def empty(ax, note: str) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--schedule", choices=sorted(SCHEDULES), default="norep",
+                    help="masking schedule; see SCHEDULES. norep (default) matches SS5.1 "
+                         "and Huang et al. 4.1.1. The two write different files.")
     ap.add_argument("--n-boot", type=int, default=4000)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--outdir", default="docs/figures")
-    ap.add_argument("--out", default="so3_matched_efficacy_2x3.png")
+    ap.add_argument("--out", default=None,
+                    help="default: so3_matched_efficacy_2x3[_norep].png, so the two "
+                         "schedules never overwrite each other.")
     args = ap.parse_args()
+    # Before any load_cell call: that is what reads SCHED to pick the cells, the family
+    # token and the host tags. Setting it later would silently load the module default.
+    global SCHED
+    SCHED = SCHEDULES[args.schedule]
 
     loaded = {}
     for clabel, prop, _xl in COLS:
@@ -233,10 +262,12 @@ def main() -> None:
                ncol=1, frameon=False, fontsize=8.5, labelcolor=style.INK,
                handlelength=2.4)
     fig.tight_layout(rect=(0, 0.0, 1, 0.925))
+    name = args.out or (f"so3_matched_efficacy_2x3"
+                        f"{'_norep' if args.schedule == 'norep' else ''}.png")
     out = Path(args.outdir)
     out.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out / args.out, dpi=220, facecolor=style.SURFACE)
-    print(f"wrote {out / args.out}")
+    fig.savefig(out / name, dpi=220, facecolor=style.SURFACE)
+    print(f"wrote {out / name}")
 
 
 if __name__ == "__main__":

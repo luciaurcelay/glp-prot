@@ -34,7 +34,7 @@ WRITE_ROOTS="esm8m_1b_stream_d24_steer esm650m_1b_stream_d24_steer"
 [ -d "$PROJECTS_ROOT" ] || { echo "no projects root at $PROJECTS_ROOT"; exit 1; }
 mkdir -p "$SCRATCH_ROOT" || exit 1
 
-n_link=0 n_child=0 n_real=0
+n_link=0 n_child=0 n_real=0 n_skip=0
 for e in "$PROJECTS_ROOT"/*; do
   b="$(basename "$e")"
   case " $WRITE_ROOTS " in
@@ -42,13 +42,39 @@ for e in "$PROJECTS_ROOT"/*; do
       mkdir -p "$SCRATCH_ROOT/$b" && n_real=$((n_real + 1))
       for c in "$e"/*; do
         cb="$(basename "$c")"
-        [ -e "$SCRATCH_ROOT/$b/$cb" ] || { ln -s "$c" "$SCRATCH_ROOT/$b/$cb" && n_child=$((n_child + 1)); }
+        [ -e "$SCRATCH_ROOT/$b/$cb" ] && continue
+        # Skip an ABORTED run -- a steering_* cell on projects with no CSV rows. Linking
+        # it would send the rerun's writes straight back to the over-quota filesystem,
+        # which is exactly how job 49923213 died after the overlay was already in place.
+        # Leaving it unlinked lets the rerun create a real dir here instead.
+        #
+        # Restricted to steering_* AND to directories on purpose: a first cut tested every
+        # child, so `checkpoints`, `launches` and `launches.jsonl` -- which hold no expB
+        # CSV because they are not runs -- were replaced by empty dirs, turning the
+        # launches.jsonl FILE into a directory. They must stay linked to projects.
+        if [ -d "$c" ] && case "$cb" in steering_*) true ;; *) false ;; esac \
+           && [ -z "$(cat "$c"/expB_*.csv 2>/dev/null | head -2 | tail -n +2)" ]; then
+          n_skip=$((n_skip + 1)); continue
+        fi
+        ln -s "$c" "$SCRATCH_ROOT/$b/$cb" && n_child=$((n_child + 1))
       done ;;
     *)
-      [ -e "$SCRATCH_ROOT/$b" ] || { ln -s "$e" "$SCRATCH_ROOT/$b" && n_link=$((n_link + 1)); } ;;
+      [ -e "$SCRATCH_ROOT/$b" ] && continue
+      # Same aborted-run guard as inside the write roots, and needed here too: RunLogger
+      # redirects a run's metrics and figures to $GLP_RUNS_ROOT/<leaf>/ keyed on the leaf
+      # name alone, so every cell also owns a TOP-LEVEL dir. Linking an aborted one sent
+      # the figure write back to projects, which is how job 49923352 died -- one step
+      # further along than 49923213, since by then the CSV was landing on scratch.
+      if [ -d "$e" ] && case "$b" in steering_*) true ;; *) false ;; esac \
+         && [ -z "$(cat "$e"/expB_*.csv 2>/dev/null | head -2 | tail -n +2)" ] \
+         && [ -z "$(find "$e" -name '*.csv' -o -name '*.pt' 2>/dev/null | head -1)" ]; then
+        n_skip=$((n_skip + 1)); continue
+      fi
+      ln -s "$e" "$SCRATCH_ROOT/$b" && n_link=$((n_link + 1)) ;;
   esac
 done
 
 echo "overlay at $SCRATCH_ROOT"
 echo "  top-level symlinks added: $n_link   write roots: $n_real   cells linked: $n_child"
+echo "  aborted cells left unlinked (rerun writes here): $n_skip"
 echo "  overlay size: $(du -sh "$SCRATCH_ROOT" 2>/dev/null | cut -f1)"
