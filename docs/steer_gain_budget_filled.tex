@@ -9,106 +9,145 @@
 \subsection{How far can a property be moved?}
 \label{sec:steer-gain}
 
-We first measure how far each property can be moved at a fixed edit budget.
-% docstring plot_so3_steering_effect.py: the three *_rel_*_n40 runs, 40 starts/direction,
-% t_start 0.7, 30 rounds, T=1.0, degenerate rows gated. B: 1-(1-0.10)^30 = 95.8%.
-% alpha grid from docs/tables/efficacy.tex: six relative values = raw 0.25/0.5/1/2/3/5.
-Every cell of the sweep rewrites $B{=}96\%$ of the protein, reached with
-$T{=}10\%$ of $L$ residues per round over $R{=}30$ rounds at sampling
-temperature $1.0$, and steers $40$ starting proteins per direction under
-both arms at each of $6$ values of $\alpha$ spanning $0.032$--$0.642$ in
-relative units (a fraction of mean$\|h\|$; raw $0.25$--$5$), plus an
-$\alpha{=}0$ anchor.
-Figure~\ref{fig:steer-effect-arms} shows the three properties at both hosts.
+% chain_logs/chain_rel_r10_1b_sched.sh and chain_logs/relr10_20261209_005342.log.
+% Twelve runs x 1120 rows, all COMPLETE 2026-12-09 06:35. Prior verified three ways:
+% each job's --ckpt in runs/<host>_1b_stream_d24_steer/launches.jsonl (12/12 point at
+% {esm8m,esm650m}_1b_stream_d24/checkpoints/glp_final.pt); the chain's own preflight;
+% and the checkpoints' configs (n_train_activations 1e9; 244100 steps x 4096 = 9.998e8
+% activations actually consumed at both hosts). run_steering.py:2865 takes --ckpt
+% verbatim, so the env-var route that once silently kept a 500M prior cannot apply here.
+% R=10 is FORCED: without replacement the loop stops once every position has been
+% resampled, so at T=10% of L one pass IS 10 rounds and further rounds are inert
+% (run_steering.py:697).
+% Contrast quality, from each run's summary.json: the property gap of the contrast
+% vector is 2.46 / 2.37 / 2.52 pool SD for gravy / charge / instability and the length
+% gap |0.13| SD or less, i.e. the three contrasts are equally strong and none encodes length.
+We measure how far each property can be moved at a fixed edit budget, under the
+masking schedule Huang et al.\ prescribe: $T{=}10\%$ of $L$ residues per round
+drawn \emph{without replacement}, over $R{=}10$ rounds, so that each cell
+rewrites every position exactly once ($B{=}100\%$). $R$ is forced rather than
+chosen --- at $T{=}10\%$ the loop completes one pass in ten rounds and further
+rounds are inert --- which removes the round count as a free parameter. Each
+cell steers $40$ starting proteins per direction under both arms at $6$ values
+of $\alpha$ spanning $0.032$--$0.642$ in relative units (a fraction of
+mean$\|h\|$), plus an $\alpha{=}0$ anchor, at sampling temperature $1.0$ and
+$t_0{=}0.7$. Both hosts are steered against the same $1$B-activation prior on
+the same relative grid, so $\alpha$ is a matched perturbation across hosts by
+construction. Figure~\ref{fig:steer-effect-arms} shows the three properties at
+both hosts.
 
-% tab:steer-efficacy. naive reaches p<0.05 only at 0.3854 (gravy, instability) and
-% 0.2569 (charge). Corrected reaches it at 0.03212 (gravy, instability) / 0.06423 (charge).
+% Same twelve starts/contrasts/alphas with --mask-without-replacement off, which is
+% what every previously published Exp B number used: B = 1-(1-0.10)^10 = 65.1%.
+% Paired corrected-vs-naive at the top of the grid, 12 cells (2 hosts x 3 properties
+% x 2 directions): 10/12 exclude zero without replacement, 8/12 with. No cell changes
+% sign between schedules; the single sign disagreement (8M charge down, +0.008 vs
+% -0.007) is null under both, and charge-down is the null control of the drift analysis.
+\changed{Every Exp~B number we published before this one used a schedule that
+drew from all $L$ each round, so each position was rewritten about three times
+over $30$ rounds. We report the prescribed schedule and keep the deviating one
+as a robustness check. The two agree on direction in all twelve
+host\,$\times$\,property\,$\times$\,direction cells and differ only in power:
+$10/12$ paired contrasts exclude zero without replacement against $8/12$ with,
+and the sustained onset is at least one grid step earlier without replacement in
+eight of the ten cells where both resolve. The conclusion is therefore
+schedule-invariant, which is a stronger claim than either schedule alone
+supports. The magnitudes are \emph{not} comparable between the two: at $R{=}10$
+they rewrite $100\%$ and $65\%$ of the protein, so part of any gap is coverage
+rather than schedule.}
+
+% Sustained onset of the PAIRED contrast (first alpha at which it reaches p<0.05 and
+% stays), without replacement: gravy 0.257/0.128 up/down at 8M, 0.257/0.257 at 650M;
+% charge 0.128 up at 8M, 0.257/0.385 at 650M; instability 0.385 both directions at 8M.
 Without the correction, the two steering directions stay together over most of
-the grid and pull apart only at the largest perturbation, where the edit is
-strong enough to force the output head but the sequence is also least likely to
-survive decoding: the naive arm first separates at $\alpha{=}0.385$ on
-hydrophobicity and instability, and at $\alpha{=}0.257$ on charge. With the
-correction, they separate from $\alpha{=}0.032$ onwards --- the smallest
-perturbation on the grid, and $\alpha{=}0.064$ for charge --- and the gap grows
-with $\alpha$ across the rest of the grid. The pattern is the
-same for the three properties, which share no mechanism between them: a
-hydrophobicity scale, a charge scale and a dipeptide-weighted stability index.
-% Operating alpha = 0.2569 relative (raw 2), the matched perturbation of tab:steer-efficacy.
-% corrected SD column; naive converted to the same units by the per-property corrected
-% SD-per-unit ratio (gravy 2.189, charge 16.67, instability 0.0635 SD per property unit).
-In practical terms, at $\alpha{=}0.257$ the corrected arm reaches a divergence of
-$+3.46$ / $+3.60$ / $+1.59$ pool SD on hydrophobicity / charge / instability
-against the naive arm's $+0.17$ / $+0.92$ / $+0.34$ SD at the same perturbation.
-\changed{On hydrophobicity and instability the corrected arm at $\alpha{=}0.257$ already
-exceeds what the naive arm reaches at the top of the grid, $\alpha{=}0.642$
-($+1.581$ vs.\ $+1.400$ GRAVY; $+25.0$ vs.\ $+17.0$ index points) --- a $2.5\times$
-smaller perturbation. Charge is the exception: there the naive arm catches up by the
-end of the grid, and the arms' ratio at $\alpha{=}0.642$ is $2.4\times$ / $1.3\times$ /
-$3.8\times$ for the three properties. The original sentence claimed the ``if at all''
-case for all three; it holds for two.}
+the grid and pull apart only at the largest perturbations, where the edit is
+strong enough to force the output head but the sequence is least likely to
+survive decoding. With the correction they separate earlier and the gap widens
+with $\alpha$ across the rest of the grid: the paired contrast reaches
+significance and holds from $\alpha{=}0.128$--$0.257$ on hydrophobicity and
+charge at both hosts. Below $\alpha{\approx}0.13$ the two arms are doing nearly
+the same thing and their ordering is not resolved --- the per-generation spread
+of all three properties is about one pool SD, so a crossing there is noise and
+not a reversal.
 
-% §56, §60: the efficacy half transfers, measured at raw alpha=5, one cell (r8xT4).
-% ||v|| = 3.704 at 8M, 27.296 at 650M (§60), so raw alpha is NOT matched in ||h|| units.
-% t_start 0.7 at both hosts (submit_huang_regime.sh:46, submit_gps0_650m.sh:25).
-The ordering reproduces at ESM-2-650M, where the correction's efficacy half is
-$+0.095$ and $+0.163$ in the two directions and the full method gains $+0.117$
-$[+0.045, +0.188]$ over the uncorrected default; every one of those contrasts
-excludes zero. $t_0$ was held fixed at $0.7$ across hosts, so the host comparison
-is not confounded by the diffusion start time --- but raw $\alpha$ is in units of
-$1/\|v\|$ and the contrast norm is $3.704$ at 8M against $27.296$ at 650M, so a
-shared raw grid is a ${\sim}27\%$ larger perturbation at 8M in $\|h\|$ units.
-\todo{the magnitude comparison needs the full $\alpha$ sweep at 650M on all three
-properties, which is the chain running since 2026-12-07; today the 650M efficacy
-numbers are single matched-$\alpha$ cells on hydrophobicity, so ``the ordering
-reproduces'' is all that can be claimed and the width scaling is open.}
+% Paired (corrected - naive) of the attributable effect at alpha=0.642, pool SD,
+% signed so + = correction ahead; bootstrap 4000, sign-flip permutation 10000.
+% Without replacement -- 8M: gravy +1.32 up / +1.96 down, charge +2.59 / +0.11,
+% instability +1.38 / +0.66. 650M: gravy +2.54 / +0.98, charge +1.90 / +1.50,
+% instability +0.25 / +0.65.
+At the top of the grid the correction leads the naive arm by $+1.32$ and $+1.96$
+pool SD on hydrophobicity at 8M and by $+2.54$ and $+0.98$ at 650M, in the up and
+down directions. The same ordering holds on charge ($+2.59$ / $+1.90$ up) and on
+instability at 8M ($+1.38$ up). In practical terms the correction reaches a given
+divergence at a smaller perturbation: on hydrophobicity the corrected arm at
+$\alpha{=}0.257$ already exceeds what the naive arm reaches at $\alpha{=}0.642$,
+a $2.5\times$ smaller edit at 8M and $5\times$ at 650M. Per-property divergences
+at every $\alpha$ are in Appendix~\ref{app:steer-estimand}.
 
-% docs/tables/alpha0_drift.tex
-The $\alpha{=}0$ column measures what the loop does with the edit switched off,
-and the two arms behave differently there. The naive arm moves each property
-toward the middle from either starting set ($+0.347$ / $-0.282$ GRAVY from the
-hydrophobic / hydrophilic starts, $+15.0$ / $-15.5$ index points from the
-stable / unstable ones), which is resampling reverting to typical composition.
-The corrected arm adds a fixed offset on top of that, which does not cancel
-between the sets: $+1.145$ and $+0.536$ GRAVY, i.e.\ $+1.77$ pool SD of fixed
-hydrophobic bias, carried by Leu ($+5.9$pp) and Val ($+5.4$pp) enrichment.
-Charge is the near-null case, where the correction loses basic and acidic
-residues in similar amounts and the offset is $-0.20$ SD.
-\changed{Instability is a third case rather than a second copy of hydrophobicity:
-its fixed bias is $-0.70$ SD, so the correction's own compositional signature
-moves that index \emph{down} while it moves GRAVY up. One bias, three different
-projections of it --- which is the point, and is why ``the corrected arm moves it
-the same way from both sets'' is true of hydrophobicity only.}
-This is why every number above is
-differenced against its own $\alpha{=}0$ run; the per-arm offsets and the
-composition behind them are in Appendix~\ref{app:steer-drift}.
-% §59.4: at 650M/1B, r10 x 10%, the alpha=0 drift is near-absent (Dgravy +0.006 naive,
-% +0.090 corrected) -- an order of magnitude below the 8M/500M +1.145 at 30 rounds.
-The drift is a property of the operating point and not of the correction: at
-$10$ rounds and $10\%$ of $L$ on ESM-2-650M it is near-absent ($+0.006$ GRAVY
-naive, $+0.090$ corrected).
-\todo{regenerate the full offset table at 1B and both hosts; the appendix numbers are
-from the 8M/500M run at $R{=}30$, and the one 650M/1B reading above says the
-magnitude does not carry over.}
+% 12 paired contrasts at the top of the grid. Without replacement the two that do not
+% exclude zero are 8M charge DOWN (-0.007 charge/residue, p=0.74) and 650M instability
+% UP (+3.94 index points, p=0.34). With replacement, four fail: those two plus 8M
+% instability down (p=0.41) and 650M instability down (p=0.36).
+% Power on the open cell: paired SD 18.9 index points against a +4.1 mean, so n=163
+% starts/direction would be needed for 80% power against today's n=38.
+\changed{The ordering reproduces at ESM-2-650M, but it is not true that every
+corrected-versus-naive contrast excludes zero --- the earlier draft said so from
+single matched-$\alpha$ cells on hydrophobicity, and the full sweep does not
+support it. Two of the twelve cells are unresolved under the prescribed
+schedule. One is charge steered \emph{down} at 8M, which is the null control of
+the drift analysis below and is expected. The other is instability steered
+\emph{up} at 650M, which is a genuine open cell rather than a null: the point
+estimate is $+3.94$ index points in the right direction, but the paired spread
+is $18.9$, so $n{=}163$ starts per direction would be needed for $80\%$ power
+against the $38$ we have. Instability is the property the method should reach
+least well --- it is a sum over \emph{dipeptides}, and steering acts on
+composition, with the order-specific share bounded at $6\%$ $[-2\%, 13\%]$ ---
+and it is weakest at the larger host. We report it as underpowered, not as
+absent.}
+
+% alpha=0 drift, this grid, pool SD with 95% bootstrap CI, no steering at all:
+% naive   8M  gravy -0.05 [-0.25,+0.18]  charge +0.21 [-0.01,+0.43]  instab -0.09 [-0.39,+0.21]
+% naive 650M  gravy +0.07 [-0.09,+0.24]  charge +0.07 [-0.11,+0.27]  instab -0.04 [-0.30,+0.22]
+% corr    8M  gravy +1.37 [+1.19,+1.55]  charge +0.04 [-0.24,+0.32]  instab -0.64 [-0.92,-0.37]
+% corr  650M  gravy +0.37 [+0.20,+0.56]  charge -0.03 [-0.26,+0.20]  instab -0.29 [-0.58,+0.01]
+% (with replacement the corrected gravy offset is +0.95 at 8M and +0.25 at 650M.)
+The $\alpha{=}0$ column measures what the loop does with the edit switched off.
+\changed{At this operating point the naive arm does not move any property at
+either host --- all six intervals cover zero --- so the reversion to typical
+composition reported at $R{=}30$ is a property of the longer chain and not of
+resampling as such.} The corrected arm does move, and its signature is the one
+predicted by a single fixed compositional bias seen through three different
+scales: $+1.37$ pool SD on hydrophobicity at 8M and $+0.37$ at 650M, $-0.64$ and
+$-0.29$ on instability, and nothing on charge at either host
+($+0.04$ and $-0.03$, both intervals covering zero), because the correction
+sheds basic and acidic residues in near-equal measure. The offset is roughly
+$3.7\times$ smaller at 650M than at 8M on hydrophobicity, so it shrinks with host
+scale as well as with budget. This is why every number above is differenced
+against its own $\alpha{=}0$ run; the per-arm offsets and the composition behind
+them are in Appendix~\ref{app:steer-drift}.
+\todo{the appendix offset TABLE is still the 8M/500M run at $R{=}30$; the
+numbers above supersede it and it should be regenerated from this grid.}
 
 % Operating alpha: every GPS cell on this branch is read at raw alpha=5
 % (adhoc_property_axis_hre.per_init_prop hardcodes alpha == 5.0, §60).
-Section~\ref{sec:steer-gps} is therefore read at $\alpha{=}5$ raw, the top of
-each run's grid, for all three properties and both hosts; because $\|v\|$ differs
-by host that is not a matched perturbation across hosts, and the matched-efficacy
-reading rather than the matched-$\alpha$ one carries any cross-host claim.
+Section~\ref{sec:steer-gps} is read at the top of each run's grid for all three
+properties and both hosts. Those cells predate this sweep and are at raw
+$\alpha$, where $\|v\|$ differs by host ($3.704$ at 8M against $27.296$ at
+650M), so they are not matched across hosts; any cross-host claim there rests on
+the matched-efficacy reading rather than on matched $\alpha$.
+\todo{re-read the GPS operating point on this relative grid, where the hosts ARE
+matched, instead of carrying the raw-$\alpha$ cells forward.}
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.95\textwidth]{figures/so3_steering_effect.png}
+\includegraphics[width=0.95\textwidth]{figures/so3_steering_effect_5.1_8m_norep.png}\\[2pt]
+\includegraphics[width=0.95\textwidth]{figures/so3_steering_effect_5.1_650m_norep.png}
 \caption{Property gain against steering strength, naive vs.\ GLP correction, both
-directions, at fixed budget. Change vs.\ $\alpha{=}0$. ESM-2-8M, 500M activations,
-$R{=}30$, $T{=}10\%$ of $L$, $B{\approx}96\%$, $40$ starts per direction,
-$t_0{=}0.7$, degenerate rows gated.
-\todo{regenerate at 1B activations and both hosts at the operating $B$; at the
-$B{\approx}96\%$ drawn here foldability has already collapsed to the decoding
-loop's fixed point (Table~\ref{tab:steer-decoding}). Blocked on the 2026-12-07
-chain: the 8M/1B charge and instability cells are generated and folding, the
-650M ones are generating.}}
+directions. Change vs.\ $\alpha{=}0$. Top row ESM-2-8M, bottom row ESM-2-650M, both
+against the $1$B-activation prior, $R{=}10$, $T{=}10\%$ of $L$ without replacement
+($B{=}100\%$), $40$ starts per direction, $t_0{=}0.7$, $\alpha$ in units of
+mean$\|h\|$, degenerate rows gated. Error bars are bootstrap $95\%$ intervals over
+starting proteins. The with-replacement schedule ($B{=}65\%$) is in
+Appendix~\ref{app:steer-estimand}.}
 \label{fig:steer-effect-arms}
 \end{figure*}
 
@@ -245,3 +284,20 @@ at the loop's fixed point rather than a compromise between the two axes.
 %     cell (73.2 -> 54.6 pLDDT at 8M, 72.2 -> 61.0 at 650M, §60.1). The step-like
 %     behaviour is in R, not in B (§29: damage complete by round 10).
 %  Plus one DELETION: the beam-frontier extrapolation sentence (§52.2 voided it).
+%
+% 2026-12-09, sec:steer-gain rewritten on the r10 schedule grid at the 1B prior
+% (chain_rel_r10_1b_sched.sh, 12 runs x 1120 rows, complete). THREE MORE \changed{}:
+%  4. The schedule. Every earlier Exp B number drew from all L each round; Huang et al.
+%     4.1.1 prescribe without replacement. Now reported as the primary, with the old
+%     schedule as a robustness check -- they agree on direction in 12/12 cells and
+%     differ only in power (10/12 vs 8/12 contrasts excluding zero).
+%  5. "every one of those contrasts excludes zero" at 650M: FALSE on the full sweep.
+%     650M instability UP is unresolved (+3.94 index points, p=0.34, paired SD 18.9 --
+%     underpowered, n=163/direction needed for 80%), and 8M charge DOWN is the
+%     expected null control. The old claim came from single matched-alpha cells.
+%  6. The alpha=0 naive drift: at R=10 the naive arm moves NOTHING at either host
+%     (6/6 intervals cover zero). The reversion-to-typical-composition result is a
+%     property of R=30, not of resampling.
+% Two \todo{}s RESOLVED by this grid: the full alpha sweep at 650M on all three
+% properties, and the raw-alpha host mismatch (relative alpha at both hosts now).
+% Two survive: the appendix offset table, and re-reading GPS on the relative grid.
