@@ -1,27 +1,28 @@
 #!/usr/bin/env python
-"""SS5.2's dominance plane for the 8M/1B/no-replacement cells, in difference space.
+"""SS5.2's dominance plane for the 8M/1B/no-replacement cells.
 
-ONE PANEL. x is how much more property the correction buys at a budget, y is what that
-costs in foldability, both as the PAIRED corrected-minus-naive difference: the two arms
-of a cell share its starting proteins, its budget and its alpha, so the only thing that
-differs is whether `glp_correct` ran. The origin is "the correction changed nothing".
+`plot_so3_dominance.py`'s plane on the 5.2 data, with the two things it lacked:
 
-WHY THE DIFFERENCE AND NOT THE PLANE. Drawing each arm's own point and joining them with
-an arrow -- what `plot_so3_dominance.py` panel A does -- shows each arm's own spread, and
-most of that spread is between-protein variance that CANCELS in the paired difference.
-Two overlapping clouds there can be a cleanly resolved difference here. The quadrants are
-also only meaningful once the origin means something, and in difference space it does.
+  - each arm is a CURVE over the edit budgets, not loose points, so the shape of the
+    trade-off is visible rather than inferred by eye;
+  - each curve carries a shaded REGION, its 95% bootstrap interval on foldability, so a
+    1-2 pLDDT gap is not read as real;
+  - and the arrows stay. One per budget, from that budget's naive arm to its corrected
+    arm. The arms share the cell's starting proteins, budget and alpha, so the only
+    difference between the ends of an arrow is whether `glp_correct` ran. An arrow
+    pointing up-and-right is a budget where the extra property cost no foldability.
 
-THE REGIONS. Right of the vertical line: the correction buys property. Above the
-horizontal line: it also buys foldability. Upper right is therefore dominance, the
-two-axis bar this project has used since SS41. Lower right is the ordinary trade-off --
-more property, less foldability. Left of the line the correction is not even buying
-property, and nothing else about that budget matters.
+Bands are interpolated along the curve's CUMULATIVE ARC LENGTH, not over x, because
+consecutive budgets can differ in property by almost nothing while foldability falls
+several pLDDT -- over x that is a step, and the band becomes a wall.
 
-The bars are 95% paired bootstrap intervals over the starting proteins (4000 resamples,
-shared across the two axes of a cell so a draw moves both together). They do NOT cover
-generation-seed variance, which SS62 measured at up to 2.9 pLDDT for one cell; a
-replicate is the only thing that bounds that.
+Marker size is how much of the protein the budget rewrites, which is the quantity the
+labels name and the one that makes the 10% cell what it is.
+
+PRINTED, NOT DRAWN: the paired corrected-minus-naive intervals over the matched starts.
+Pairing cancels the between-protein variance, so those resolve things these per-arm
+bands do not -- overlap here is not evidence of no difference. Neither covers
+generation-seed variance (SS62: up to 2.9 pLDDT in one cell); only a replicate does.
 
 Usage:
   GLP_RUNS_ROOT=/path/to/runs python3 scripts/plot_so3_dominance_5_2.py
@@ -29,6 +30,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -52,35 +54,70 @@ LEAF = ("steering_diffmean_hydro_mwin_random_gravy_r10_{m}_n20_norep"
         "_8m1b_prior1b{suffix}")
 
 
-def paired(run_dir: Path, n_boot: int, seed: int):
-    """(dProp, dPLDDT) means and their paired CIs for one cell, or None.
+def cell(run_dir: Path, n_boot: int, seed: int):
+    """Per-arm (property, pLDDT) means with the arms' foldability CIs, plus the paired
+    difference, for one budget. None if the cell is not on disk or barely folded.
 
-    Paired on (starting protein, direction) and on the TOP alpha: the arms are matched
-    there by construction. One resample index per draw, used for both axes, so the
-    interval is of the pair and not of two independent quantities.
+    One resample of the (start, direction) pairs per draw, applied to BOTH arms, so the
+    two bands move together under a draw and the paired difference is taken on the same
+    index. `down` property gains are flipped to positive, or a cell's two directions
+    cancel and every point lands near zero.
     """
     rows = load_cell(run_dir)
     if not rows:
         return None
-    top = max(float(r["alpha"]) for r in rows)
+    alphas = sorted({float(r["alpha"]) for r in rows})
+    top, zero = alphas[-1], alphas[0]
+    # STEERING-ATTRIBUTABLE, not the raw gap. The correction moves the property on its
+    # own at alpha=0 (+1.15 dGRAVY in the canonical run), so a corrected-minus-naive
+    # difference taken on raw deltas credits the steering with the operator's drift.
+    # Each arm is differenced against ITS OWN alpha=0 row for the same start and
+    # direction, which is what `attributable` does and what the project reports.
+    base: dict = {}
+    for r in rows:
+        if float(r["alpha"]) == zero:
+            base[(r["init_sequence_id"], r["direction"],
+                  truthy(r["corrected"]))] = float(r["delta_gravy"])
     per: dict = {}
     for r in rows:
         if float(r["alpha"]) != top or not r["_plddt"]:
             continue
-        key = (r["init_sequence_id"], r["direction"])
-        # Steering-attributable sign: `down` gains read as negative property, so flip
-        # them, or a cell's two directions cancel and every point lands near zero.
+        arm = truthy(r["corrected"])
+        b = base.get((r["init_sequence_id"], r["direction"], arm))
+        if b is None:
+            continue
         sign = 1.0 if r["direction"] == "up" else -1.0
-        per.setdefault(key, {})[truthy(r["corrected"])] = (
-            sign * float(r["delta_gravy"]), float(r["_plddt"]))
+        per.setdefault((r["init_sequence_id"], r["direction"]), {})[arm] = (
+            sign * (float(r["delta_gravy"]) - b), float(r["_plddt"]))
     both = [v for v in per.values() if True in v and False in v]
     if len(both) < 8:
         return None
-    d = np.array([[v[True][0] - v[False][0], v[True][1] - v[False][1]] for v in both])
+    a = np.array([[v[False][0], v[False][1], v[True][0], v[True][1]] for v in both])
     rng = np.random.default_rng(seed)
-    draws = np.array([d[rng.integers(0, len(d), len(d))].mean(axis=0)
-                      for _ in range(n_boot)])
-    return d.mean(axis=0), np.percentile(draws, [2.5, 97.5], axis=0), len(d)
+    idx = rng.integers(0, len(a), (n_boot, len(a)))
+    draws = a[idx].mean(axis=1)
+    m = a.mean(axis=0)
+    return dict(naive=(m[0], m[1]), corr=(m[2], m[3]),
+                naive_ci=np.percentile(draws[:, 1], [2.5, 97.5]),
+                corr_ci=np.percentile(draws[:, 3], [2.5, 97.5]),
+                dprop=m[2] - m[0], dfold=m[3] - m[1],
+                dprop_ci=np.percentile(draws[:, 2] - draws[:, 0], [2.5, 97.5]),
+                dfold_ci=np.percentile(draws[:, 3] - draws[:, 1], [2.5, 97.5]),
+                n=len(a))
+
+
+def band(ax, pts, los, his, col) -> None:
+    """Shade an arm's foldability interval along its own path."""
+    if len(pts) < 2:
+        return
+    bx = np.array([p[0] for p in pts])
+    mid = np.array([p[1] for p in pts])
+    sx = (bx - bx.min()) / max(np.ptp(bx), 1e-9)
+    sy = (mid - mid.min()) / max(np.ptp(mid), 1e-9)
+    t = np.concatenate([[0.0], np.cumsum(np.hypot(np.diff(sx), np.diff(sy)))])
+    tt = np.linspace(t[0], t[-1], 400)
+    fx, flo, fhi = (np.interp(tt, t, v) for v in (bx, np.array(los), np.array(his)))
+    ax.fill_between(fx, flo, fhi, color=col, alpha=0.13, lw=0, zorder=1)
 
 
 def main() -> None:
@@ -88,82 +125,88 @@ def main() -> None:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", default=None,
                     help="steer root; default $GLP_RUNS_ROOT/esm8m_1b_stream_d24_steer")
-    ap.add_argument("--suffix", default="",
-                    help="run-dir suffix, e.g. _s1 for the seed replicate")
+    ap.add_argument("--suffix", default="", help="run-dir suffix, e.g. _s1 for the "
+                                                 "seed replicate")
     ap.add_argument("--n-boot", type=int, default=4000)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
-    import os
     root = Path(args.root or (Path(os.environ.get("GLP_RUNS_ROOT", "runs"))
                               / "esm8m_1b_stream_d24_steer"))
     pts = []
     for label, m, cov in CELLS:
-        got = paired(root / LEAF.format(m=m, suffix=args.suffix), args.n_boot, args.seed)
-        if got is None:
+        c = cell(root / LEAF.format(m=m, suffix=args.suffix), args.n_boot, args.seed)
+        if c is None:
             print(f"{label}: no usable rows -- skipped", file=sys.stderr)
             continue
-        (dx, dy), ci, n = got
-        pts.append((label, cov, dx, dy, ci, n))
-        print(f"{label:>5} (cov {cov:4.1f}%, n={n}): dProp {dx:+.3f} "
-              f"[{ci[0][0]:+.3f}, {ci[1][0]:+.3f}]   dpLDDT {dy:+6.2f} "
-              f"[{ci[0][1]:+6.2f}, {ci[1][1]:+6.2f}]")
+        pts.append((label, cov, c))
+        print(f"{label:>5} (cov {cov:4.1f}%, n={c['n']}): "
+              f"naive {c['naive'][0]:+.3f}/{c['naive'][1]:.1f}  "
+              f"corr {c['corr'][0]:+.3f}/{c['corr'][1]:.1f}  | paired "
+              f"dProp {c['dprop']:+.3f} [{c['dprop_ci'][0]:+.3f}, {c['dprop_ci'][1]:+.3f}]"
+              f"  dpLDDT {c['dfold']:+6.2f} "
+              f"[{c['dfold_ci'][0]:+6.2f}, {c['dfold_ci'][1]:+6.2f}]")
     if not pts:
         raise SystemExit("no cells on disk")
 
     style.apply_style()
-    fig, ax = plt.subplots(figsize=(6.2, 5.0), facecolor=style.SURFACE)
+    fig, ax = plt.subplots(figsize=(6.4, 5.0), facecolor=style.SURFACE)
     ax.set_facecolor(style.SURFACE)
-
-    xs = [p[2] for p in pts] + [c for p in pts for c in (p[4][0][0], p[4][1][0])]
-    ys = [p[3] for p in pts] + [c for p in pts for c in (p[4][0][1], p[4][1][1])]
-    xpad, ypad = 0.12 * (max(xs) - min(xs) or 1), 0.12 * (max(ys) - min(ys) or 1)
-    x0, x1 = min(xs) - xpad, max(xs) + xpad
-    y0, y1 = min(ys) - ypad, max(ys) + ypad
-    ax.set_xlim(x0, x1)
-    ax.set_ylim(y0, y1)
-
-    # The regions. Only the two that have names are shaded; the left half is unshaded
-    # because a budget where the correction buys no property needs no further verdict.
-    ax.axhspan(0, y1, xmin=(0 - x0) / (x1 - x0), facecolor=style.steering_arm_color(True),
-               alpha=0.10, lw=0, zorder=0)
-    ax.axhspan(y0, 0, xmin=(0 - x0) / (x1 - x0), facecolor=style.BASELINE,
-               alpha=0.18, lw=0, zorder=0)
-    ax.axhline(0, color=style.SECONDARY, lw=1.0, zorder=1)
-    ax.axvline(0, color=style.SECONDARY, lw=1.0, zorder=1)
-    ax.annotate("dominates\nmore property, more foldability", (x1, y1),
-                xytext=(-8, -8), textcoords="offset points", ha="right", va="top",
-                fontsize=8.5, color=style.steering_arm_color(True), linespacing=1.4)
-    ax.annotate("trade-off\nmore property, less foldability", (x1, y0),
-                xytext=(-8, 8), textcoords="offset points", ha="right", va="bottom",
-                fontsize=8.5, color=style.SECONDARY, linespacing=1.4)
-
-    col = style.steering_arm_color(True)
-    for label, cov, dx, dy, ci, _n in pts:
-        ax.plot([ci[0][0], ci[1][0]], [dy, dy], color=col, lw=1.3, alpha=0.65, zorder=3)
-        ax.plot([dx, dx], [ci[0][1], ci[1][1]], color=col, lw=1.3, alpha=0.65, zorder=3)
-        ax.scatter([dx], [dy], s=40 + 1.9 * cov, color=col, edgecolor=style.SURFACE,
-                   linewidth=1.3, zorder=5)
-        ax.annotate(f"{label}  ({cov:.0f}% rewritten)", (dx, dy), xytext=(10, 9),
-                    textcoords="offset points", fontsize=9, fontweight="bold", color=col)
-
     ax.grid(True, color=style.GRID, lw=0.7, alpha=0.8)
     ax.set_axisbelow(True)
-    for s in ("top", "right"):
-        ax.spines[s].set_visible(False)
-    for s in ("left", "bottom"):
-        ax.spines[s].set_color(style.GRID)
+    for sp in ("top", "right"):
+        ax.spines[sp].set_visible(False)
+    for sp in ("left", "bottom"):
+        ax.spines[sp].set_color(style.GRID)
     ax.tick_params(colors=style.MUTED, labelsize=9)
-    ax.set_xlabel("property the correction buys  ($\\Delta$GRAVY, corrected $-$ naive)",
+
+    nc, cc = style.steering_arm_color(False), style.steering_arm_color(True)
+    for key, cik, col, ls, mk in (("naive", "naive_ci", nc, (0, (4, 3)), "D"),
+                                  ("corr", "corr_ci", cc, "-", "o")):
+        arm = sorted(((p[2][key][0], p[2][key][1], p[2][cik], p[1]) for p in pts))
+        band(ax, [(a[0], a[1]) for a in arm], [a[2][0] for a in arm],
+             [a[2][1] for a in arm], col)
+        ax.plot([a[0] for a in arm], [a[1] for a in arm], color=col, lw=1.9, ls=ls,
+                zorder=3)
+        ax.scatter([a[0] for a in arm], [a[1] for a in arm],
+                   s=[40 + 1.4 * a[3] for a in arm], color=col, marker=mk,
+                   edgecolor=style.SURFACE, linewidth=1.2, zorder=5)
+
+    gspan = max(p[2]["corr"][0] for p in pts) - min(p[2]["naive"][0] for p in pts)
+    fspan = (max(p[2]["corr"][1] for p in pts)
+             - min(min(p[2]["corr"][1], p[2]["naive"][1]) for p in pts))
+    for _label, _cov, c in pts:
+        ax.annotate("", xy=c["corr"], xytext=c["naive"],
+                    arrowprops=dict(arrowstyle="-|>", color=style.MUTED, lw=1.1,
+                                    alpha=0.6, shrinkA=6, shrinkB=6), zorder=4)
+    # Label on the side AWAY from the arrow's tail, so it never lands on the naive
+    # marker it points from -- which is what the 5% label did when the side was chosen
+    # from the x position alone.
+    for label, cov, c in pts:
+        dx = c["corr"][0] - c["naive"][0]
+        dy = c["corr"][1] - c["naive"][1]
+        norm = max((dx / max(gspan, 1e-9)) ** 2 + (dy / max(fspan, 1e-9)) ** 2, 1e-12)
+        ux = (dx / max(gspan, 1e-9)) / norm ** 0.5
+        uy = (dy / max(fspan, 1e-9)) / norm ** 0.5
+        ax.annotate(f"{label}  ({cov:.0f}% rewritten)", c["corr"],
+                    xytext=(13 * ux, 13 * uy + 4), textcoords="offset points",
+                    ha="left" if ux >= 0 else "right",
+                    va="bottom" if uy >= 0 else "top",
+                    color=style.SECONDARY, fontsize=8.5)
+
+    ax.set_xlabel("property gained (steering-attributable $\\Delta$GRAVY)",
                   color=style.INK, fontsize=10)
-    ax.set_ylabel("what it costs in foldability  ($\\Delta$pLDDT)",
-                  color=style.INK, fontsize=10)
-    fig.legend(handles=[Line2D([], [], color=col, marker="o", ms=7, lw=1.3,
-                               label="one edit budget, paired; bars are 95% CI")],
-               loc="lower center", bbox_to_anchor=(0.5, -0.004), frameon=False,
-               fontsize=8.5, labelcolor=style.INK)
-    fig.tight_layout(rect=(0, 0.06, 1, 1))
+    ax.set_ylabel("foldability (mean pLDDT, clean rows)", color=style.INK, fontsize=10)
+    fig.legend(handles=[Line2D([], [], color=nc, marker="D", ms=6, lw=1.9,
+                               ls=(0, (4, 3)), label="naive"),
+                        Line2D([], [], color=cc, marker="o", ms=6.5, lw=1.9,
+                               label="with the GLP correction"),
+                        Line2D([], [], color=style.MUTED, lw=1.1,
+                               label="one budget, paired; size = fraction rewritten")],
+               loc="lower center", bbox_to_anchor=(0.5, -0.004), ncol=3, frameon=False,
+               fontsize=8.5, columnspacing=1.4, labelcolor=style.INK)
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
     out = Path(args.out or f"docs/figures/so3_dominance_5.2{args.suffix}.png")
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, dpi=220, facecolor=style.SURFACE)
