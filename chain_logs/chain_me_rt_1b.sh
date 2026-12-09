@@ -98,12 +98,21 @@ wait_for() {
 
 rows_of() { tail -n +2 "$1" 2>/dev/null | wc -l; }
 
+# Match a REAL invocation of a driver script, not any process that merely MENTIONS it.
+# `pgrep -f NAME` searches the whole command line, so the interactive shell that launched
+# this chain -- whose own command line ended in a `pgrep -af "...|chain_rel_r10_1b_sched.sh|
+# pilot_alpha_hi.sh|..."` status echo -- matched both of the scripts this chain waits for.
+# The chain then waited from 00:59 on 2026-12-09 for the process that had started it, with
+# an empty queue and both prerequisites long finished. Anchoring to `^bash <path>$` matches
+# the invocation and nothing that quotes it.
+running() { pgrep -f "^(/bin/)?bash [^ ]*/?$1\$" >/dev/null 2>&1; }
+
 # --------------------------------------------------------- wait for what is already queued
 log "waiting for the r10 schedule grid and the alpha pilot to finish"
 while :; do
   dq=0
-  pgrep -f "chain_rel_r10_1b_sched.sh" >/dev/null 2>&1 && dq=1
-  pgrep -f "pilot_alpha_hi.sh"         >/dev/null 2>&1 && dq=1
+  running "chain_rel_r10_1b_sched\\.sh" && dq=1
+  running "pilot_alpha_hi\\.sh"         && dq=1
   squeue -u "$USER" -h -o %i 2>/dev/null | grep -q . && dq=1
   [ "$dq" = 0 ] && { log "queue clear and no drivers; proceeding"; break; }
   sleep 300

@@ -32,11 +32,10 @@ POLL=300
 
 log() { echo "[$(date +%F' '%T)] $*"; }
 
-alive() {   # either driver counts as alive; stage B execs over stage A's process
-  pgrep -f "chain_me_rt_1b.sh" >/dev/null 2>&1 && return 0
-  pgrep -f "chain_me_rt_1b.sh" >/dev/null 2>&1 && return 0
-  return 1
-}
+# Anchored for the same reason the chain's own wait loop is -- see the comment there.
+# Here the failure runs the other way: an unanchored match would call a DEAD driver alive
+# as long as any shell quoted its name, and the watchdog would never restart it.
+alive() { pgrep -f "^(/bin/)?bash [^ ]*/?chain_me_rt_1b\\.sh$" >/dev/null 2>&1; }
 queued() { squeue -u "$USER" -h -o %i 2>/dev/null | grep -q .; }
 
 all_done() {   # THIS chain's own completion marker, in whichever log it wrote
