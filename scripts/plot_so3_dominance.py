@@ -81,7 +81,7 @@ def _frame(ax) -> None:
     ax.tick_params(colors=style.MUTED, labelsize=9)
 
 
-def panel_plane(ax, cells, nat_fold: Optional[float], mlab: str) -> None:
+def panel_plane(ax, cells, nat_fold, mlab: str, labels: set) -> None:
     for c in cells:
         ax.annotate("", xy=(c["fc"], c["gc"]), xytext=(c["fn"], c["gn"]),
                     arrowprops=dict(arrowstyle="-|>", color=style.MUTED, lw=1.0,
@@ -92,17 +92,19 @@ def panel_plane(ax, cells, nat_fold: Optional[float], mlab: str) -> None:
                edgecolor=style.SURFACE, linewidth=1.0, zorder=4)
     if nat_fold is not None:
         ax.axvline(nat_fold, color=style.BASELINE, lw=1.2, ls=(0, (5, 4)), zorder=1)
-        ax.annotate(f"natural starts ({nat_fold:.3g})", (nat_fold, ax.get_ylim()[1]),
-                    xytext=(-6, -12), textcoords="offset points", ha="right",
-                    color=style.MUTED, fontsize=8.5)
-    ax.set_xlabel(f"foldability (clean {mlab})", color=style.INK, fontsize=10)
-    ax.set_ylabel("property gained ($\\Delta$GRAVY divergence)", color=style.INK,
-                  fontsize=10)
-    ax.set_title("Each arrow is one budget, naive $\\rightarrow$ corrected",
-                 color=style.INK, fontsize=11, loc="left", pad=7)
+        ax.annotate(f"natural starts ({nat_fold:.3g})", (nat_fold, ax.get_ylim()[0]),
+                    xytext=(-6, 8), textcoords="offset points", ha="right",
+                    color=style.MUTED, fontsize=8)
+    for c in cells:
+        if (c["k"], c["frac"]) in labels:
+            ax.annotate(f"{c['k']}$\\times${100 * c['frac']:g}%", (c["fc"], c["gc"]),
+                        xytext=(11, 6), textcoords="offset points",
+                        color=style.SECONDARY, fontsize=8)
+    ax.set_xlabel(f"foldability (clean {mlab})", color=style.INK, fontsize=9.5)
+    ax.set_ylabel("property gained ($\\Delta$GRAVY)", color=style.INK, fontsize=9.5)
 
 
-def panel_delta(ax, cells, mlab: str, split: float) -> None:
+def panel_delta(ax, cells, mlab: str, split: float, labels: set) -> None:
     dx = np.array([c["fc"] - c["fn"] for c in cells])
     dy = np.array([c["gc"] - c["gn"] for c in cells])
     cov = np.array([c["cover"] for c in cells])
@@ -113,19 +115,16 @@ def panel_delta(ax, cells, mlab: str, split: float) -> None:
                edgecolor=style.SURFACE, linewidth=1.0, zorder=4, alpha=0.85)
     ax.scatter(dx[hi], dy[hi], s=30 + 150 * cov[hi], color=CORR,
                edgecolor=style.SURFACE, linewidth=1.0, zorder=4)
-    # Stagger the offsets: the densest cells land on top of each other otherwise.
-    lab = sorted((c for c, x, y in zip(cells, dx, dy) if c["cover"] >= 0.85),
+    lab = sorted((c for c in cells if (c["k"], c["frac"]) in labels),
                  key=lambda c: -c["cover"])
     for i, c in enumerate(lab):
         x, y = c["fc"] - c["fn"], c["gc"] - c["gn"]
         ax.annotate(f"{c['k']}$\\times${100 * c['frac']:g}%", (x, y),
-                    xytext=(9, (-14, 2, 12)[i % 3]), textcoords="offset points",
-                    color=style.SECONDARY, fontsize=8.5)
+                    xytext=(8, (-13, 3, 11)[i % 3]), textcoords="offset points",
+                    color=style.SECONDARY, fontsize=8)
     ax.set_xlabel(f"$\\Delta$ foldability ({mlab}, corrected $-$ naive)",
-                  color=style.INK, fontsize=10)
-    ax.set_ylabel("$\\Delta$ property gained", color=style.INK, fontsize=10)
-    ax.set_title("Right of the vertical line, foldability is not given up",
-                 color=style.INK, fontsize=11, loc="left", pad=7)
+                  color=style.INK, fontsize=9.5)
+    ax.set_ylabel("$\\Delta$ property gained", color=style.INK, fontsize=9.5)
 
 
 def main() -> None:
@@ -138,6 +137,8 @@ def main() -> None:
     ap.add_argument("--split", type=float, default=0.50,
                     help="coverage above which cells are drawn as the dominating regime")
     ap.add_argument("--natural", help="folded natural-starts dir")
+    ap.add_argument("--label", default="1x0.1,3x0.1,10x0.025,10x0.1,30x0.1,10x0.2",
+                    help="cells annotated with their rounds x mask, as RxFRAC")
     ap.add_argument("--out", default="docs/figures/so3_dominance_5.2.png")
     args = ap.parse_args()
 
@@ -154,11 +155,15 @@ def main() -> None:
     mlab = "pLDDT" if args.metric == "plddt" else "pTM"
 
     style.apply_style()
-    fig, axes = plt.subplots(1, 2, figsize=(12.6, 5.0), facecolor=style.SURFACE)
+    labels = set()
+    for tok in filter(None, (t.strip() for t in args.label.split(","))):
+        kk, ff = tok.split("x")
+        labels.add((int(kk), float(ff)))
+    fig, axes = plt.subplots(2, 1, figsize=(5.6, 7.4), facecolor=style.SURFACE)
     for ax in axes:
         _frame(ax)
-    panel_plane(axes[0], cells, nat_fold, mlab)
-    panel_delta(axes[1], cells, mlab, args.split)
+    panel_plane(axes[0], cells, nat_fold, mlab, labels)
+    panel_delta(axes[1], cells, mlab, args.split, labels)
 
     proxies = [Line2D([], [], color=NAIVE, lw=0, marker="o", ms=6, label="naive"),
                Line2D([], [], color=CORR, lw=0, marker="o", ms=6,
@@ -167,10 +172,10 @@ def main() -> None:
                       label=f"below {100 * args.split:g}% coverage"),
                Line2D([], [], color=style.MUTED, lw=0, marker="o", ms=4,
                       label="marker size: coverage")]
-    fig.legend(handles=proxies, loc="lower center", bbox_to_anchor=(0.5, -0.01),
-               ncol=len(proxies), frameon=False, fontsize=8.5, handlelength=1.6,
-               columnspacing=1.6, labelcolor=style.INK)
-    fig.tight_layout(rect=(0, 0.07, 1, 1))
+    fig.legend(handles=proxies, loc="lower center", bbox_to_anchor=(0.5, -0.005),
+               ncol=2, frameon=False, fontsize=8, handlelength=1.4,
+               columnspacing=1.4, labelcolor=style.INK)
+    fig.tight_layout(rect=(0, 0.085, 1, 1), h_pad=1.6)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, dpi=220, facecolor=style.SURFACE)
