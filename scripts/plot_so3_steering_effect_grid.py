@@ -145,6 +145,14 @@ def main() -> None:
                     help="comma-separated row keys: " + ",".join(ROW_ORDER))
     ap.add_argument("--outdir", default="docs/figures")
     ap.add_argument("--out", default="so3_steering_effect_grid.png")
+    # Defaults reproduce the original figure byte-for-byte; both knobs exist because a
+    # per-HOST cut wants the row label off the panel title (the title would then repeat
+    # the host in all three columns) and the legend out of the way of a 2-row figure.
+    ap.add_argument("--row-labels", choices=("title", "side", "none"), default="title",
+                    help="title: append ' — <row label>' to the first column's title "
+                         "(original). side: rotated label in the left margin, titles "
+                         "carry the property alone. none: no row label at all.")
+    ap.add_argument("--legend", choices=("top", "bottom"), default="top")
     args = ap.parse_args()
 
     rows = [r.strip() for r in args.rows.split(",") if r.strip()]
@@ -185,7 +193,7 @@ def main() -> None:
         for j, (prop, _leaf, title, unit) in enumerate(COLS):
             ax = axes[i][j]
             R, rounds, note, d = loaded[(rk, prop)]
-            head = f"{title}  —  {label}" if j == 0 else title
+            head = f"{title}  —  {label}" if (j == 0 and args.row_labels == "title") else title
             if R is None:
                 blank(ax, head, note)
                 print(f"{label} / {title}: EMPTY ({note}) {d}")
@@ -199,11 +207,39 @@ def main() -> None:
     proxies = [Line2D([], [], color=c, lw=2.2, label=l) for _c, l, c in ARMS] + \
               [Line2D([], [], color=style.MUTED, lw=1.6, ls=ls, marker=mk, ms=4,
                       label=f"steered {dd}") for dd, ls, mk in DIRECTIONS]
-    fig.legend(handles=proxies, loc="upper center", bbox_to_anchor=(0.5, 0.997),
-               ncol=len(proxies), frameon=False, fontsize=8.5, handlelength=2.2,
-               columnspacing=1.6, labelcolor=style.INK)
-    top = 1 - 0.095 / nr
-    fig.tight_layout(rect=(0, 0.0, 1, top))
+    if args.legend == "bottom":
+        fig.legend(handles=proxies, loc="lower center", bbox_to_anchor=(0.5, 0.003),
+                   ncol=len(proxies), frameon=False, fontsize=8.5, handlelength=2.2,
+                   columnspacing=1.6, labelcolor=style.INK)
+        rect = (0, 0.085 / nr, 1, 1)
+    else:
+        fig.legend(handles=proxies, loc="upper center", bbox_to_anchor=(0.5, 0.997),
+                   ncol=len(proxies), frameon=False, fontsize=8.5, handlelength=2.2,
+                   columnspacing=1.6, labelcolor=style.INK)
+        rect = (0, 0.0, 1, 1 - 0.095 / nr)
+    fig.tight_layout(rect=rect)
+
+    # Side labels go on AFTER tight_layout: they live in the left margin, and letting the
+    # layout engine reserve space for them instead shrinks the axes asymmetrically.
+    if args.row_labels == "side":
+        # A per-host cut has the host in every row label ("8M · with repl.", "8M · no
+        # repl."), which would print it twice down the margin and nowhere say it once.
+        # When the selected rows share a leading "<prefix> · ", it is hoisted to a
+        # suptitle and the margin carries only what distinguishes the rows. Without a
+        # shared prefix nothing is hoisted and the full labels stay in the margin, so a
+        # mixed selection never loses information.
+        labels = [ROWS[rk][0] for rk in rows]
+        heads = {l.split(" · ")[0] for l in labels if " · " in l}
+        if len(heads) == 1 and len(labels) > 1:
+            shared = heads.pop()
+            labels = [l.split(" · ", 1)[1] for l in labels]
+            fig.suptitle(shared, fontsize=12, color=style.INK, y=0.995)
+            fig.subplots_adjust(top=fig.subplotpars.top - 0.055 / nr)
+        for ax, lab in zip((axes[i][0] for i in range(nr)), labels):
+            ax.annotate(lab, xy=(0, 0.5), xycoords=("figure fraction", "axes fraction"),
+                        xytext=(12, 0), textcoords="offset points", rotation=90,
+                        ha="left", va="center", fontsize=11, color=style.INK)
+        fig.subplots_adjust(left=max(0.085, fig.subplotpars.left + 0.028))
     out = Path(args.outdir) / args.out
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, dpi=220, facecolor=style.SURFACE)
