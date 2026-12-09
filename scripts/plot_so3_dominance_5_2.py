@@ -54,11 +54,39 @@ import _bootstrap  # noqa: F401,E402
 from analyze_rounds_mask_grid import load_cell, truthy  # noqa: E402
 from glp_plm.experiments import style  # noqa: E402
 
-#: (label, mask token, coverage measured from the runs' own sites_coverage column).
-CELLS = [("1%", "m01", 9.3), ("2.5%", "m025", 25.3),
-         ("5%", "m05", 49.5), ("10%", "m10", 99.0)]
-LEAF = ("steering_diffmean_hydro_mwin_random_gravy_r10_{m}_n20_norep"
-        "_8m1b_prior1b{suffix}")
+#: The cell families this can draw. Coverage is NOT assumed: it is read from each run's
+#: own sites_coverage column, because the nominal R x f overshoots once a round runs out
+#: of unmasked positions, and because per-round rounding on short sequences costs a few
+#: points (the 1% cell measures 9.3, not 10).
+#:
+#: `8m1b_norep` is SS5.2's own four budgets at the 1B prior. `500m_norep` is the
+#: rounds x mask rectangle WITHOUT replacement, which exists only against the 500M
+#: prior -- it is the no-replacement twin of what so3_dominance_5.2.png draws, and the
+#: reason that figure cannot simply be re-pointed at 1B.
+FAMILIES = {
+    "8m1b_norep": dict(
+        root="esm8m_1b_stream_d24_steer",
+        cells=[(f"10x{f}%", f"r10_{m}") for f, m in
+               (("1", "m01"), ("2.5", "m025"), ("5", "m05"), ("10", "m10"))],
+        leaf="steering_diffmean_hydro_mwin_random_gravy_{frag}_n20_norep"
+             "_8m1b_prior1b{suffix}"),
+    "500m_norep": dict(
+        root="uniref50_500m_4096_d24_steering",
+        cells=[(f"{k}x{f}%", f"r{k}_{m}")
+               for k in (1, 2, 3, 5, 7, 10, 20, 30)
+               for f, m in (("2.5", "m025"), ("5", "m05"), ("10", "m10"),
+                            ("20", "m20"))],
+        leaf="steering_diffmean_hydro_mwin_random_gravy_{frag}_n20_norep{suffix}"),
+}
+
+
+def coverage_of(rows) -> float:
+    """Mean of the run's own sites_coverage, in percent."""
+    v = [float(r["sites_coverage"]) for r in rows if r.get("sites_coverage")]
+    if not v:
+        return float("nan")
+    m = sum(v) / len(v)
+    return m * 100 if m <= 1.01 else m
 
 
 def cell(run_dir: Path, n_boot: int, seed: int):
@@ -104,7 +132,7 @@ def cell(run_dir: Path, n_boot: int, seed: int):
     idx = rng.integers(0, len(a), (n_boot, len(a)))
     draws = a[idx].mean(axis=1)
     m = a.mean(axis=0)
-    return dict(naive=(m[0], m[1]), corr=(m[2], m[3]),
+    return dict(cover=coverage_of(rows), naive=(m[0], m[1]), corr=(m[2], m[3]),
                 naive_ci=np.percentile(draws[:, 1], [2.5, 97.5]),
                 corr_ci=np.percentile(draws[:, 3], [2.5, 97.5]),
                 dprop=m[2] - m[0], dfold=m[3] - m[1],
@@ -130,23 +158,42 @@ def band(ax, pts, los, his, col) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--root", default=None,
-                    help="steer root; default $GLP_RUNS_ROOT/esm8m_1b_stream_d24_steer")
+    ap.add_argument("--family", choices=sorted(FAMILIES), default="8m1b_norep")
+    ap.add_argument("--max-coverage", type=float, default=None,
+                    help="drop cells whose MEASURED coverage exceeds this percentage. "
+                         "The no-replacement rectangle saturates -- 10x10%%, 20x5%% and "
+                         "5x20%% all rewrite the whole protein -- and that is where the "
+                         "composition drift lives, so 99.5 keeps everything below "
+                         "saturation.")
+    ap.add_argument("--root", default=None, help="override the family's steer root")
     ap.add_argument("--suffix", default="", help="run-dir suffix, e.g. _s1 for the "
                                                  "seed replicate")
+    ap.add_argument("--bins", type=int, default=6,
+                    help="coverage bins for the per-arm trend curve and its region.")
+    ap.add_argument("--label", default="",
+                    help="comma-separated cell labels to annotate; empty labels all. "
+                         "With the 500M rectangle, labelling all 23 is unreadable.")
     ap.add_argument("--n-boot", type=int, default=4000)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
+    fam = FAMILIES[args.family]
     root = Path(args.root or (Path(os.environ.get("GLP_RUNS_ROOT", "runs"))
-                              / "esm8m_1b_stream_d24_steer"))
-    pts = []
-    for label, m, cov in CELLS:
-        c = cell(root / LEAF.format(m=m, suffix=args.suffix), args.n_boot, args.seed)
+                              / fam["root"]))
+    pts, dropped = [], []
+    for label, frag in fam["cells"]:
+        d = root / fam["leaf"].format(frag=frag, suffix=args.suffix)
+        if not d.is_dir():
+            continue
+        c = cell(d, args.n_boot, args.seed)
         if c is None:
             print(f"{label}: no usable rows -- skipped", file=sys.stderr)
             continue
+        if args.max_coverage is not None and c["cover"] > args.max_coverage:
+            dropped.append(f"{label} ({c['cover']:.0f}%)")
+            continue
+        cov = c["cover"]
         pts.append((label, cov, c))
         print(f"{label:>5} (cov {cov:4.1f}%, n={c['n']}): "
               f"naive {c['naive'][0]:+.3f}/{c['naive'][1]:.1f}  "
@@ -154,6 +201,9 @@ def main() -> None:
               f"dProp {c['dprop']:+.3f} [{c['dprop_ci'][0]:+.3f}, {c['dprop_ci'][1]:+.3f}]"
               f"  dpLDDT {c['dfold']:+6.2f} "
               f"[{c['dfold_ci'][0]:+6.2f}, {c['dfold_ci'][1]:+6.2f}]")
+    if dropped:
+        print(f"[max-coverage {args.max_coverage}] dropped: {', '.join(dropped)}",
+              file=sys.stderr)
     if not pts:
         raise SystemExit("no cells on disk")
 
@@ -169,16 +219,31 @@ def main() -> None:
     ax.tick_params(colors=style.MUTED, labelsize=9)
 
     nc, cc = style.steering_arm_color(False), style.steering_arm_color(True)
-    for key, cik, col, ls, mk in (("naive", "naive_ci", nc, (0, (4, 3)), "D"),
-                                  ("corr", "corr_ci", cc, "-", "o")):
-        arm = sorted(((p[2][key][0], p[2][key][1], p[2][cik], p[1]) for p in pts))
-        band(ax, [(a[0], a[1]) for a in arm], [a[2][0] for a in arm],
-             [a[2][1] for a in arm], col)
-        ax.plot([a[0] for a in arm], [a[1] for a in arm], color=col, lw=1.9, ls=ls,
-                zorder=3)
-        ax.scatter([a[0] for a in arm], [a[1] for a in arm],
-                   s=[40 + 1.4 * a[3] for a in arm], color=col, marker=mk,
-                   edgecolor=style.SURFACE, linewidth=1.2, zorder=5)
+    # With a RECTANGLE of cells rather than one budget sweep, a curve through the cells
+    # in coverage order zigzags: several (rounds x fraction) pairs share a coverage and
+    # land at different places. So the trend is taken over COVERAGE BINS -- coverage is
+    # the budget axis these cells actually share -- and the region is +-1 standard error
+    # of the bin mean, i.e. the spread of the cells that fall in it. With one cell in a
+    # bin there is no region, and none is drawn.
+    nbin = max(3, min(args.bins, len(pts)))
+    edges = np.quantile([p[1] for p in pts], np.linspace(0, 1, nbin + 1))
+    edges[-1] += 1e-9
+    for key, col, ls, mk in (("naive", nc, (0, (4, 3)), "D"), ("corr", cc, "-", "o")):
+        bx, by, blo, bhi = [], [], [], []
+        for lo, hi in zip(edges[:-1], edges[1:]):
+            inb = [p[2][key] for p in pts if lo <= p[1] < hi]
+            if not inb:
+                continue
+            xs = np.array([v[0] for v in inb]); ys = np.array([v[1] for v in inb])
+            se = ys.std(ddof=1) / len(ys) ** 0.5 if len(ys) > 1 else 0.0
+            bx.append(xs.mean()); by.append(ys.mean())
+            blo.append(ys.mean() - se); bhi.append(ys.mean() + se)
+        if len(bx) > 1:
+            band(ax, list(zip(bx, by)), blo, bhi, col)
+            ax.plot(bx, by, color=col, lw=2.0, ls=ls, zorder=3)
+        ax.scatter([p[2][key][0] for p in pts], [p[2][key][1] for p in pts],
+                   s=[26 + 1.0 * p[1] for p in pts], color=col, marker=mk,
+                   edgecolor=style.SURFACE, linewidth=1.0, alpha=0.9, zorder=5)
 
     gspan = max(p[2]["corr"][0] for p in pts) - min(p[2]["naive"][0] for p in pts)
     fspan = (max(p[2]["corr"][1] for p in pts)
@@ -190,7 +255,10 @@ def main() -> None:
     # Label on the side AWAY from the arrow's tail, so it never lands on the naive
     # marker it points from -- which is what the 5% label did when the side was chosen
     # from the x position alone.
+    show = {t.strip() for t in args.label.split(",") if t.strip()}
     for label, cov, c in pts:
+        if show and label not in show:
+            continue
         dx = c["corr"][0] - c["naive"][0]
         dy = c["corr"][1] - c["naive"][1]
         norm = max((dx / max(gspan, 1e-9)) ** 2 + (dy / max(fspan, 1e-9)) ** 2, 1e-12)
@@ -214,7 +282,7 @@ def main() -> None:
                loc="lower center", bbox_to_anchor=(0.5, -0.004), ncol=3, frameon=False,
                fontsize=8.5, columnspacing=1.4, labelcolor=style.INK)
     fig.tight_layout(rect=(0, 0.07, 1, 1))
-    out = Path(args.out or f"docs/figures/so3_dominance_budgets_8m1b_norep{args.suffix}.png")
+    out = Path(args.out or f"docs/figures/so3_dominance_{args.family}{args.suffix}.png")
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, dpi=220, facecolor=style.SURFACE)
     print(f"wrote {out}")
