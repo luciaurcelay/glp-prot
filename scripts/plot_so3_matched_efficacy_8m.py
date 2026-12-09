@@ -60,8 +60,11 @@ SCHEDULES = {
                ("5%", "r10_f5_n20", 67), ("10%", "r10_f10_n20", 134)],
         rule="hre", tag="_8m1b_prior1b"),
     "norep": dict(
-        cells=[("7.7%", "r10_m01_n20", 13), ("23.1%", "r10_m025_n20", 34),
-               ("46.2%", "r10_m05_n20", 67), ("100%", "r10_m10_n20", 134)],
+        # Labels are the MEASURED mean of the runs' own sites_coverage column, not the
+        # nominal rounds x fraction: 9.3 / 25.3 / 49.5 / 99.0 against 10 / 25 / 50 / 100.
+        # (An earlier cut of this file carried 7.7/23.1/46.2/100, which was simply wrong.)
+        cells=[("9.3%", "r10_m01_n20", 13), ("25.3%", "r10_m025_n20", 35),
+               ("49.5%", "r10_m05_n20", 68), ("99.0%", "r10_m10_n20", 136)],
         rule="mwin", tag="_norep_8m1b_prior1b"),
 }
 ARMS = ((pmp.BASE, "naive", style.steering_arm_color(False), (0, (4, 3)), "D"),
