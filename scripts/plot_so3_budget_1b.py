@@ -83,11 +83,15 @@ def main() -> None:
     ap.add_argument("--host", choices=tuple(HOSTS), default="8m")
     ap.add_argument("--property", choices=tuple(PROP_TAG), default="gravy")
     ap.add_argument("--metric", choices=("plddt", "ptm"), default="plddt")
+    ap.add_argument("--max-coverage", type=float, default=None,
+                    help="drop budgets above this coverage percent, e.g. 60")
     ap.add_argument("--out", default="docs/figures/so3_budget_1b_5.2.png")
     args = ap.parse_args()
 
     runs_root = Path(os.environ.get("GLP_RUNS_ROOT", "runs"))
     cells = load(runs_root, args.host, args.property)
+    if args.max_coverage is not None:
+        cells = [c for c in cells if c["cover"] <= args.max_coverage]
     if not cells:
         raise SystemExit("no folded cells found")
 
@@ -119,9 +123,7 @@ def main() -> None:
         if len(pt) != 2:
             continue
         for arm, col in ((False, NAIVE), (True, CORR)):
-            g5, f5, f0 = pt[arm]
-            ax.plot([0.0, g5], [f0, f5], color=col, lw=1.1, ls=(0, (2, 2)),
-                    alpha=0.55, zorder=2)
+            _g5, _f5, f0 = pt[arm]
             ax.scatter([0.0], [f0], s=40, facecolor=style.SURFACE, edgecolor=col,
                        linewidth=1.6, zorder=4)
         (gn, fn, _), (gc, fc, _) = pt[False], pt[True]
