@@ -230,7 +230,14 @@ def main() -> None:
         # mixed selection never loses information.
         labels = [ROWS[rk][0] for rk in rows]
         heads = {l.split(" · ")[0] for l in labels if " · " in l}
-        if len(heads) == 1 and len(labels) > 1:
+        if len(labels) == 1:
+            # ONE row: there is nothing for a margin label to distinguish, so the whole
+            # label is the figure's subject and goes up as the title. A rotated label
+            # beside a single row reads as an axis name, which it is not.
+            fig.suptitle(labels[0], fontsize=12, color=style.INK, y=0.995)
+            fig.subplots_adjust(top=fig.subplotpars.top - 0.055)
+            labels = []
+        elif len(heads) == 1:
             shared = heads.pop()
             labels = [l.split(" · ", 1)[1] for l in labels]
             fig.suptitle(shared, fontsize=12, color=style.INK, y=0.995)
