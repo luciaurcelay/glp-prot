@@ -2667,6 +2667,17 @@ def main():
                          "trajectory log (round_feature_activation.csv for A, round_property.csv "
                          "for B — the latter is how you check Exp B's round-count pilot: does "
                          "ΔGRAVY plateau by round 20-50?)")
+    ap.add_argument("--log-round-sequences", action="store_true",
+                    help="[B] write the sequence as it stands at the END OF EVERY ROUND to "
+                         "<out-dir>/round_sequences.csv, so the decoding trajectory can be "
+                         "folded round by round (the final-round row duplicates the run's own "
+                         "output). Its `sample_id` is COMPOSITE -- '<sample_id>r<round>' -- "
+                         "because fold_steering_outputs.py dedups on sample_id alone and would "
+                         "otherwise fold only the first round of each sequence; the real id is "
+                         "in `base_sample_id`. Fold it with "
+                         "`--input round_sequences.csv --out fold_rounds.csv`. "
+                         "Implies the per-round trajectory hook (no diffusion-loss calls, so it "
+                         "is far cheaper than --log-round-diagnostics).")
     ap.add_argument("--diag-n-repeats", type=int, default=1,
                     help="t/eps repeats for --log-round-diagnostics' diffusion-loss calls "
                          "(kept low by default — this runs every round, not once per sequence)")
@@ -3442,6 +3453,29 @@ def main():
             if rl_mode == "w":
                 roundlog_writer.writeheader()
 
+        # --log-round-sequences: the trajectory itself, one row per (sequence, round).
+        # Separate file from round_property.csv because it is a different unit of record
+        # (a sequence, not a scalar) and because the fold stage reads it directly, so its
+        # header has to match what that stage keys on.
+        roundseq_path = out_dir / "round_sequences.csv"
+        roundseq_fieldnames = ["sample_id", "base_sample_id", "init_sequence_id",
+                               "direction", "alpha", "corrected", "round", "property",
+                               "prop_current", "length", "sequence"]
+        roundseq_file = roundseq_writer = None
+        if args.log_round_sequences:
+            rs_mode = "a" if roundseq_path.exists() and not args.restart else "w"
+            if rs_mode == "a":
+                with open(roundseq_path, newline="") as fh:
+                    head = next(csv.reader(fh), [])
+                if head != roundseq_fieldnames:
+                    raise SystemExit(
+                        f"{roundseq_path} exists with a different header; pass --restart "
+                        f"or move it aside")
+            roundseq_file = open(roundseq_path, rs_mode, newline="")
+            roundseq_writer = csv.DictWriter(roundseq_file, fieldnames=roundseq_fieldnames)
+            if rs_mode == "w":
+                roundseq_writer.writeheader()
+
         # Step 3B's monitoring deliverable: the GLP's sequence-level diffusion loss round
         # by round, per sequence. Its own file, never the round log, so adding it cannot
         # change an existing run's schema. Written for the ADAPTIVE arm (where it is what
@@ -3636,14 +3670,28 @@ def main():
                                     return max_act
 
                             log_fn = None
-                            if not is_a and roundlog_writer is not None:
+                            if not is_a and (roundlog_writer is not None
+                                             or roundseq_writer is not None):
                                 def log_fn(round_idx, cur_seq, _sample_id=sample_id, _alpha=alpha,
-                                          _corrected=corrected):
-                                    roundlog_writer.writerow({
-                                        "sample_id": _sample_id, "alpha": _alpha, "corrected": _corrected,
-                                        "round": round_idx, "property": args.property,
-                                        "prop_current": prop.score(cur_seq)})
-                                    roundlog_file.flush()
+                                          _corrected=corrected, _direction=direction,
+                                          _init=init_sequence_id):
+                                    score = prop.score(cur_seq)
+                                    if roundlog_writer is not None:
+                                        roundlog_writer.writerow({
+                                            "sample_id": _sample_id, "alpha": _alpha,
+                                            "corrected": _corrected, "round": round_idx,
+                                            "property": args.property, "prop_current": score})
+                                        roundlog_file.flush()
+                                    if roundseq_writer is not None:
+                                        roundseq_writer.writerow({
+                                            "sample_id": f"{_sample_id}r{round_idx}",
+                                            "base_sample_id": _sample_id,
+                                            "init_sequence_id": _init, "direction": _direction,
+                                            "alpha": _alpha, "corrected": _corrected,
+                                            "round": round_idx, "property": args.property,
+                                            "prop_current": score, "length": len(cur_seq),
+                                            "sequence": cur_seq})
+                                        roundseq_file.flush()
 
                             # Exp B per-round selection (--select-by): return the round the
                             # prior likes best instead of the last one. Exp A's own
@@ -4044,6 +4092,8 @@ def main():
             print(f"[steering] wrote {diag_path}")
         if roundlog_file is not None:
             roundlog_file.close()
+        if roundseq_file is not None:
+            roundseq_file.close()
             print(f"[steering] wrote {roundlog_path}")
         if roundsel_file is not None:
             roundsel_file.close()
