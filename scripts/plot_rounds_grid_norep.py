@@ -69,7 +69,12 @@ FAMILIES = {
         lines=[(2, "t2"), (4, "t4"), (8, "t8")],
         leaf=("steering_diffmean_{tok}_hre_random_{prop}_r{r}_{m}_n20_me8m1b_norep"
               "{suffix}"),
-        unit=" sites per round",
+        # The campaign parameterises the mask in ABSOLUTE sites, the r10 family in % of
+        # L. The legend carries both so the two figures can be read in one language:
+        # the % is T / median L (136 over the start set), i.e. nominal, while each run's
+        # own coverage is measured per protein and printed on stderr.
+        unit=" sites per round ($\\approx${pct:g}% of median $L$)",
+        pct_of_L={2: 1.5, 4: 2.9, 8: 5.9},
         xnote="rounds (no replacement, so coverage $=$ rounds $\\times$ sites $/\\,L$)"),
 }
 
@@ -162,7 +167,9 @@ def main() -> None:
         axes[1][ci].set_xticklabels([str(r) for r in ROUNDS])
         axes[1][ci].minorticks_off()
 
-    h = [Line2D([], [], color=hue[p], lw=2.4, label=f"{p:g}{fam['unit']}")
+    h = [Line2D([], [], color=hue[p], lw=2.4,
+                label=f"{p:g}" + fam["unit"].format(pct=fam["pct_of_L"][p])
+                if "pct_of_L" in fam else f"{p:g}{fam['unit']}")
          for p, _ in MASKS]
     h += [Line2D([], [], color=style.MUTED, lw=1.8, ls=(0, (4, 3)), marker="o", ms=5,
                  mfc=style.SURFACE, mec=style.MUTED, label="naive (hollow, dashed)"),
