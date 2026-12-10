@@ -229,10 +229,12 @@ def main() -> None:
                            mfc=style.SECONDARY, mec=style.SECONDARY,
                            label=f"T = {c} per round")
                     for c in ("1%", "2.5%", "5%", "10%")]
-    fig.legend(handles=proxies, loc="upper center", bbox_to_anchor=(0.5, 0.995),
+    # Under the panels: the x labels are the last thing read, and the key belongs with
+    # them rather than above the titles.
+    fig.legend(handles=proxies, loc="lower center", bbox_to_anchor=(0.5, 0.004),
                ncol=len(proxies), frameon=False, fontsize=8.5, labelcolor=style.INK,
                handlelength=2.4, columnspacing=1.5)
-    fig.tight_layout(rect=(0, 0.0, 1, 0.912))
+    fig.tight_layout(rect=(0, 0.085, 1, 1.0))
     name = args.out or (f"so3_matched_efficacy_650m"
                         f"{'_norep' if args.schedule == 'norep' else ''}.png")
     out = Path(args.outdir)
