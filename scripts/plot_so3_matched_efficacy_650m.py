@@ -61,6 +61,34 @@ BUDGET_SHAPE = {"1%": "o", "2.5%": "s", "5%": "^", "10%": "D"}
 MIN_ARROW_PT = 11.0
 
 
+def ribbon(ax, p0, p1, rad: float = 0.13, n: int = 48) -> None:
+    """A tapered, orange-to-purple arc from `p0` to `p1`, both in data coordinates.
+
+    Quadratic Bezier with its control point offset perpendicular to the chord, built in
+    AXES FRACTION (the two axes carry different units, so a perpendicular in data space
+    is not perpendicular on paper) and drawn as a LineCollection whose per-segment colour
+    and width vary along the arc.
+    """
+    import numpy as np
+    from matplotlib.collections import LineCollection
+    from matplotlib.colors import LinearSegmentedColormap, to_rgb
+
+    inv = ax.transAxes.inverted()
+    (ax0, ay0), (ax1, ay1) = inv.transform(ax.transData.transform([p0, p1]))
+    dx, dy = ax1 - ax0, ay1 - ay0
+    cx, cy = (ax0 + ax1) / 2 - rad * dy, (ay0 + ay1) / 2 + rad * dx   # control point
+    t = np.linspace(0, 1, n)[:, None]
+    curve = (1 - t) ** 2 * np.array([ax0, ay0]) + 2 * (1 - t) * t * np.array([cx, cy]) \
+        + t ** 2 * np.array([ax1, ay1])
+    seg = np.stack([curve[:-1], curve[1:]], axis=1)
+    cmap = LinearSegmentedColormap.from_list(
+        "tie", [to_rgb(style.ORANGE_MID), to_rgb(style.PURPLE_DARK)])
+    mid = (np.arange(n - 1) + 0.5) / (n - 1)
+    ax.add_collection(LineCollection(
+        seg, colors=cmap(mid), linewidths=0.6 + 1.0 * np.sin(np.pi * mid) ** 0.7,
+        alpha=0.5, capstyle="round", transform=ax.transAxes, zorder=2))
+
+
 def panel(ax, rows, tie, title: str, xlabel: str, show_ylabel: bool, opt) -> None:
     m23._frame(ax)
     rows = sorted(rows, key=lambda r: r[1])
@@ -78,6 +106,16 @@ def panel(ax, rows, tie, title: str, xlabel: str, show_ylabel: bool, opt) -> Non
             ax.plot([pt[BASE]["prop"], pt[GPS_BASE]["prop"]],
                     [pt[BASE]["fold"], pt[GPS_BASE]["fold"]],
                     "-", lw=0.9, color=style.BASELINE, zorder=2)
+    if opt.ties:
+        # One ribbon per budget, joining the SAME cell in the two arms -- the pairing
+        # neither axis shows. Drawn in axes fraction so the bow is a constant visual
+        # curvature and not a function of the panel's own units, and coloured along its
+        # length from the naive hue into the corrected one, so the line says which way
+        # it is read without a third colour entering the figure.
+        ax.autoscale_view()        # transData is still 0-1 until autoscale runs
+        for _clabel, _e, pt, _n in both:
+            p0, p1 = ((pt[a]["prop"], pt[a]["fold"]) for a in (BASE, GPS_BASE))
+            ribbon(ax, p0, p1)
     for arm, _lab, ls, mk, fill, col in ARMS:
         pts = [(r[0], r[2][arm]["prop"], r[2][arm]["fold"]) for r in rows if arm in r[2]]
         if not pts:
@@ -151,6 +189,9 @@ def main() -> None:
     ap.add_argument("--region", choices=["fill", "ties", "none"], default="fill",
                     help="fill: the band the two paths enclose. ties: the 2x3's grey "
                          "budget-matched segments.")
+    ap.add_argument("--ties", action=argparse.BooleanOptionalAction, default=True,
+                    help="join the two arms' SAME budget cell with a tapered "
+                         "naive-to-corrected arc.")
     ap.add_argument("--annot", action=argparse.BooleanOptionalAction, default=False,
                     help="print the matched-property delta in the panel corner. Off by "
                          "default: it is in stdout and belongs in the caption.")
