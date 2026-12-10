@@ -1,0 +1,148 @@
+#!/usr/bin/env python
+"""The 650M row of `so3_matched_efficacy_2x3`, alone, in the SO3 efficacy figure's palette.
+
+Same measurement, same statistic, same loaders -- `plot_so3_matched_efficacy_2x3.load_cell`
+is imported, so nothing here computes a number and the two figures cannot drift. What
+changes is only what the picture encodes:
+
+  - ONE host (ESM-2-650M, prior 1B), so the row's colour no longer has to carry the host
+    identity and is free to carry the ARM instead -- orange = naive, purple = + GLP
+    correction, exactly as `so3_steering_effect.png` (the steering-strength figure) uses
+    them. Those two figures then read as one pair: the same two arms in the same two
+    hues, first against alpha, then against what the property costs in foldability.
+  - Paper cut: no suptitle and no conditions block. The caption carries them, and they
+    are NOT optional -- 10 rounds x {1, 2.5, 5, 10}% of L without replacement, alpha=5
+    raw, 20 starts per cell, degenerate sequences gated out, pLDDT x100.
+
+WHAT IS AND IS NOT COMPARABLE, unchanged from the 2x3: within a panel, the vertical gap
+between the two paths at one x -- that is the claim. The three columns have DIFFERENT x
+units (per-residue hydropathy, per-residue charge, Guruprasad index), so they are three
+measurements of one effect, never a sweep of one knob.
+
+Usage (CPU, no queue):
+  python scripts/plot_so3_matched_efficacy_650m.py
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _bootstrap  # noqa: F401,E402
+
+from glp_plm.experiments import style  # noqa: E402
+from plot_alpha7_families import BASE, GPS_BASE  # noqa: E402
+from plot_matched_property import crossing  # noqa: E402
+import plot_so3_matched_efficacy_2x3 as m23  # noqa: E402
+from plot_c1_property import HOSTS  # noqa: E402
+
+HOST = HOSTS[1]          # ("ESM-2-650M - prior 1B", run root, tag, colour)
+
+#: Colour = arm, and the pair is `so3_steering_effect`'s: ORANGE_MID naive, PURPLE_DARK
+#: corrected. (arm key, label, linestyle, marker, filled marker)
+ARMS = [(BASE, "baseline (random + naive)", (0, (1.6, 1.8)), "D", False, style.ORANGE_MID),
+        (GPS_BASE, "+ GLP correction", "-", "o", True, style.PURPLE_DARK)]
+
+
+def panel(ax, rows, tie, title: str, xlabel: str, show_ylabel: bool) -> None:
+    m23._frame(ax)
+    rows = sorted(rows, key=lambda r: r[1])
+    # Faint ties: they join the two arms AT ONE BUDGET, which neither axis shows.
+    for _clabel, _e, pt, _n in rows:
+        if all(a in pt for a in (BASE, GPS_BASE)):
+            ax.plot([pt[BASE]["prop"], pt[GPS_BASE]["prop"]],
+                    [pt[BASE]["fold"], pt[GPS_BASE]["fold"]],
+                    "-", lw=0.9, color=style.BASELINE, zorder=2)
+    for arm, _lab, ls, mk, fill, col in ARMS:
+        pts = [(r[2][arm]["prop"], r[2][arm]["fold"]) for r in rows if arm in r[2]]
+        if not pts:
+            continue
+        x, y = zip(*pts)
+        ax.plot(x, y, ls=ls, lw=1.8, color=col, zorder=3)
+        ax.plot(x, y, mk, ms=5.5, mec=col, mew=1.3,
+                mfc=col if fill else style.SURFACE, ls="none", zorder=4)
+        for (clabel, _e, pt, _n) in rows:
+            if arm not in pt:
+                continue
+            ax.annotate(clabel, xy=(pt[arm]["prop"], pt[arm]["fold"]),
+                        xytext=(0, 7) if fill else (-7, -1),
+                        textcoords="offset points", fontsize=7, color=col,
+                        ha="center" if fill else "right",
+                        va="bottom" if fill else "center", zorder=5)
+    # The measurement: horizontal, because "at equal property" is a statement about x.
+    # The anchor travels with the number -- `load_deltas` picked it, the panel never
+    # re-picks one, or the arrow drawn and the number printed can disagree.
+    anchor = tie[4] if tie else None
+    for px, py in [(r[2][GPS_BASE]["prop"], r[2][GPS_BASE]["fold"]) for r in rows
+                   if GPS_BASE in r[2] and r[0] == anchor]:
+        hit = crossing(rows, px)
+        if not hit:
+            continue
+        ax.annotate("", xy=(px, hit[0]), xytext=(px, py),
+                    arrowprops=dict(arrowstyle="<->", color=style.INK, lw=1.2,
+                                    shrinkA=1, shrinkB=1), zorder=5)
+        break
+    if tie:
+        d, lo, hi, ratio, anc = tie
+        ax.text(0.975, 0.97, f"{d:+.1f} pLDDT  [{lo:+.1f}, {hi:+.1f}]\n"
+                             f"{ratio:.1f}x fewer edits (anchor {anc})",
+                transform=ax.transAxes, fontsize=7.5, color=style.INK,
+                va="top", ha="right", zorder=6, linespacing=1.4)
+    ax.set_title(title, fontsize=10.5, color=style.INK, loc="left", pad=7)
+    ax.set_xlabel(xlabel, fontsize=7.5, color=style.MUTED)
+    if show_ylabel:
+        ax.set_ylabel("foldability (mean pLDDT)", fontsize=8.5, color=style.MUTED,
+                      labelpad=2)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--schedule", choices=sorted(m23.SCHEDULES), default="norep")
+    ap.add_argument("--n-boot", type=int, default=4000)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--outdir", default="docs/figures")
+    ap.add_argument("--out", default=None)
+    args = ap.parse_args()
+    m23.SCHED = m23.SCHEDULES[args.schedule]       # read by load_cell; set before it runs
+    m23.ROWS = [HOST]
+
+    fig, axes = plt.subplots(1, len(m23.COLS), figsize=(10.6, 3.1))
+    fig.patch.set_facecolor(style.SURFACE)
+    drawn = 0
+    for j, (clabel, prop, xlabel) in enumerate(m23.COLS):
+        print(f"\n================ {clabel}  (PROP={prop[0]}/{prop[1]})")
+        panels, ties = m23.load_cell(prop, args.n_boot, args.seed)
+        ax = axes[j]
+        if HOST[0] in panels:
+            _pcol, rows = panels[HOST[0]]
+            panel(ax, rows, ties.get(HOST[0]), clabel, xlabel, j == 0)
+            drawn += 1
+        else:
+            m23.empty(ax, f"no folded cells\n{clabel}")
+            ax.set_title(clabel, fontsize=10.5, color=style.INK, loc="left", pad=7)
+    print(f"\n{drawn}/{len(m23.COLS)} panels have folded cells")
+
+    from matplotlib.lines import Line2D
+    proxies = [Line2D([], [], color=col, ls=ls, lw=1.8, marker=mk, ms=5.5,
+                      mfc=col if fill else style.SURFACE, mec=col, mew=1.3, label=lab)
+               for _a, lab, ls, mk, fill, col in ARMS]
+    fig.legend(handles=proxies, loc="upper center", bbox_to_anchor=(0.5, 0.995),
+               ncol=len(proxies), frameon=False, fontsize=8.5, labelcolor=style.INK,
+               handlelength=2.4, columnspacing=2.0)
+    fig.tight_layout(rect=(0, 0.0, 1, 0.912))
+    name = args.out or (f"so3_matched_efficacy_650m"
+                        f"{'_norep' if args.schedule == 'norep' else ''}.png")
+    out = Path(args.outdir)
+    out.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out / name, dpi=220, facecolor=style.SURFACE)
+    print(f"wrote {out / name}")
+
+
+if __name__ == "__main__":
+    main()
