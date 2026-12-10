@@ -4,10 +4,13 @@
 Rows: what the budget buys (steering-attributable up-down divergence) and what it costs
 (clean pLDDT). x is ROUNDS. One line per mask fraction, both arms on every line.
 
-WHICH PRIOR, AND WHY NOT 1B. This rectangle exists only against the 500M prior. At the
-1B prior the no-replacement family is r10 alone -- four mask fractions, one round count
--- so the rounds axis cannot be drawn there at all, and nothing in this figure can be
-re-pointed at 1B by changing a directory. The RxT campaign exists to build it.
+TWO FAMILIES, `--family`. `mwin500m` (default) is the original rectangle: the 500M
+prior, gravy only, eight round counts x four mask FRACTIONS. `rxt1b` is the matched-
+efficacy campaign (chain_logs/chain_me_rt_1b.sh): the 1B prior, all three properties,
+R in {4,8,16} x T in {2,4,8} ABSOLUTE sites per round. The two differ in what a line
+means -- a fraction of L against a fixed site count -- so they are never drawn in one
+panel; at 10-20% of a median L=136 the two parameterisations overlap only around T=14+.
+The r10 mask-fraction family at 1B has one round count and cannot carry this axis at all.
 
 WHY ROUNDS AND COVERAGE ARE DIFFERENT AXES HERE AND NOT IN THE r10 FAMILY. Without
 replacement each round takes fresh sites, so coverage is min(1, R x f). At a FIXED round
@@ -47,9 +50,28 @@ import _bootstrap  # noqa: F401,E402
 from plot_mask_grid_8m1b_norep import divergence  # noqa: E402
 from glp_plm.experiments import style  # noqa: E402
 
-ROUNDS = [1, 2, 3, 5, 7, 10, 20, 30]
-MASKS = [(2.5, "m025"), (5.0, "m05"), (10.0, "m10"), (20.0, "m20")]
-LEAF = ("steering_diffmean_hydro_mwin_random_gravy_r{r}_{m}_n20_norep{suffix}")
+#: family -> (default run root, rounds, [(line label value, dir token)], leaf pattern,
+#: line-legend unit, x-axis note). `{r}`/`{m}`/`{suffix}` are filled per cell.
+PROP_TOK = {"gravy": "hydro", "charge": "charge", "instability": "instability"}
+PROP_UNIT = {"gravy": "$\\Delta$GRAVY", "charge": "$\\Delta$ charge per residue",
+             "instability": "$\\Delta$ Guruprasad index"}
+FAMILIES = {
+    "mwin500m": dict(
+        root="uniref50_500m_4096_d24_steering",
+        rounds=[1, 2, 3, 5, 7, 10, 20, 30],
+        lines=[(2.5, "m025"), (5.0, "m05"), (10.0, "m10"), (20.0, "m20")],
+        leaf="steering_diffmean_{tok}_mwin_random_{prop}_r{r}_{m}_n20_norep{suffix}",
+        unit="% per round",
+        xnote="rounds (no replacement, so coverage $=$ rounds $\\times$ mask)"),
+    "rxt1b": dict(
+        root="esm8m_1b_stream_d24_steer",
+        rounds=[4, 8, 16],
+        lines=[(2, "t2"), (4, "t4"), (8, "t8")],
+        leaf=("steering_diffmean_{tok}_hre_random_{prop}_r{r}_{m}_n20_me8m1b_norep"
+              "{suffix}"),
+        unit=" sites per round",
+        xnote="rounds (no replacement, so coverage $=$ rounds $\\times$ sites $/\\,L$)"),
+}
 
 
 def main() -> None:
@@ -59,25 +81,31 @@ def main() -> None:
     ap.add_argument("--suffix", default="")
     ap.add_argument("--n-boot", type=int, default=2000)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--out", default="docs/figures/rounds_grid_norep_500m.png")
+    ap.add_argument("--family", default="mwin500m", choices=sorted(FAMILIES))
+    ap.add_argument("--property", default="gravy", choices=sorted(PROP_TOK))
+    ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
+    fam = FAMILIES[args.family]
+    ROUNDS, MASKS, LEAF = fam["rounds"], fam["lines"], fam["leaf"]
+    dcol = f"delta_{args.property}"
     root = Path(args.root or (Path(os.environ.get("GLP_RUNS_ROOT", "runs"))
-                              / "uniref50_500m_4096_d24_steering"))
+                              / fam["root"]))
     series: dict = {}
     for pct, m in MASKS:
         for r in ROUNDS:
-            d = root / LEAF.format(r=r, m=m, suffix=args.suffix)
+            d = root / LEAF.format(tok=PROP_TOK[args.property], prop=args.property,
+                                   r=r, m=m, suffix=args.suffix)
             if not d.is_dir():
                 continue
-            got = divergence(d, "delta_gravy", args.n_boot, args.seed)
+            got = divergence(d, dcol, args.n_boot, args.seed)
             if got is None:
                 continue
             vals, fold, cov, n = got
             for arm in (False, True):
                 series.setdefault((pct, arm), []).append(
                     (r, vals[arm][0], fold[(True, arm)][0], cov))
-            print(f"{r:>3}x{pct:<5g}% (cov {cov:5.1f}%, n={n}): div naive "
+            print(f"{r:>3}x{pct:<5g}  (cov {cov:5.1f}%, n={n}): div naive "
                   f"{vals[False][0]:+6.3f} corr {vals[True][0]:+6.3f} | pLDDT "
                   f"{fold[(True, False)][0]:5.1f} / {fold[(True, True)][0]:5.1f}")
     if not series:
@@ -109,17 +137,16 @@ def main() -> None:
                     marker="o", ms=5.0, mfc=mfc, mec=col, mew=1.4, zorder=3)
 
     axes[0].axhline(0, color=style.BASELINE, lw=1.0, zorder=1)
-    axes[0].set_ylabel("what it buys: divergence, up $-$ down ($\\Delta$GRAVY)",
-                       color=style.INK, fontsize=10)
+    axes[0].set_ylabel("what it buys: divergence, up $-$ down\n"
+                       f"({PROP_UNIT[args.property]})", color=style.INK, fontsize=10)
     axes[1].set_ylabel("what it costs: clean pLDDT", color=style.INK, fontsize=10)
-    axes[1].set_xlabel("rounds (no replacement, so coverage $=$ rounds $\\times$ mask)",
-                       color=style.INK, fontsize=10)
+    axes[1].set_xlabel(fam["xnote"], color=style.INK, fontsize=10)
     axes[1].set_xscale("log")
     axes[1].set_xticks(ROUNDS)
     axes[1].set_xticklabels([str(r) for r in ROUNDS])
     axes[1].minorticks_off()
 
-    h = [Line2D([], [], color=hue[p], lw=2.4, label=f"{p:g}% per round")
+    h = [Line2D([], [], color=hue[p], lw=2.4, label=f"{p:g}{fam['unit']}")
          for p, _ in MASKS]
     h += [Line2D([], [], color=style.MUTED, lw=1.8, ls=(0, (4, 3)), marker="o", ms=5,
                  mfc=style.SURFACE, mec=style.MUTED, label="naive (hollow, dashed)"),
@@ -128,7 +155,8 @@ def main() -> None:
     fig.legend(handles=h, loc="lower center", bbox_to_anchor=(0.5, -0.005), ncol=3,
                frameon=False, fontsize=8.5, labelcolor=style.INK, columnspacing=1.3)
     fig.tight_layout(rect=(0, 0.085, 1, 1))
-    out = Path(args.out)
+    out = Path(args.out or f"docs/figures/rounds_grid_norep_{args.family}"
+               f"_{args.property}.png")
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, dpi=220, facecolor=style.SURFACE)
     print(f"\nwrote {out}")

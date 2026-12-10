@@ -148,6 +148,38 @@ def fold_by_arm(clean: List[dict]) -> Dict[Tuple[bool, float], dict]:
     return out
 
 
+def paired_fold_diff(clean: List[dict], alpha: float = 0.0,
+                     metric: str = "_plddt", min_pairs: int = 6) -> Optional[dict]:
+    """Corrected minus naive on `metric`, PAIRED on (init, direction), at one alpha.
+
+    The general form of `corrector_cost` below, which is this at alpha=0 on pLDDT and is
+    kept as the named entry point because that cell is the one SS19.2 argues about. Pulled
+    out so the alpha axis can be plotted without a second copy of the pairing: SS51 found
+    the sign of this quantity FLIPS with alpha (negative at alpha=0, positive at the top of
+    the grid, pLDDT only -- pTM does not replicate it), so pooling over alpha cancels it
+    and any figure that shows the cost has to show it per alpha.
+
+    Returns mean, bootstrap 95% CI and a Wilcoxon p, or None under `min_pairs` pairs.
+    """
+    pairs: Dict[tuple, dict] = {}
+    for r in clean:
+        if float(r["alpha"]) != alpha or not r.get(metric):
+            continue
+        pairs.setdefault((r["init_sequence_id"], r["direction"]), {})[
+            truthy(r["corrected"])] = float(r[metric])
+    both = [(v[False], v[True]) for v in pairs.values() if True in v and False in v]
+    if len(both) < min_pairs:
+        return None
+    import numpy as np
+    from scipy.stats import wilcoxon
+    d = np.array([b - a for a, b in both])
+    rng = np.random.default_rng(0)
+    boot = [float(rng.choice(d, d.size).mean()) for _ in range(5000)]
+    return {"n": int(d.size), "mean": float(d.mean()),
+            "lo": float(np.percentile(boot, 2.5)), "hi": float(np.percentile(boot, 97.5)),
+            "p": float(wilcoxon(d).pvalue)}
+
+
 def corrector_cost(clean: List[dict]) -> Optional[dict]:
     """The operator's clean-row pLDDT cost at alpha=0, PAIRED on (init, direction).
 
@@ -161,23 +193,7 @@ def corrector_cost(clean: List[dict]) -> Optional[dict]:
     gain/cost ratio whose denominator is noise. An earlier version of this table printed
     exactly that ratio and made r2 look 7x better than r10 off a -0.1 pLDDT denominator.
     """
-    pairs: Dict[tuple, dict] = {}
-    for r in clean:
-        if float(r["alpha"]) != 0.0 or not r["_plddt"]:
-            continue
-        pairs.setdefault((r["init_sequence_id"], r["direction"]), {})[
-            truthy(r["corrected"])] = float(r["_plddt"])
-    both = [(v[False], v[True]) for v in pairs.values() if True in v and False in v]
-    if len(both) < 6:
-        return None
-    import numpy as np
-    from scipy.stats import wilcoxon
-    d = np.array([b - a for a, b in both])
-    rng = np.random.default_rng(0)
-    boot = [float(rng.choice(d, d.size).mean()) for _ in range(5000)]
-    return {"n": int(d.size), "mean": float(d.mean()),
-            "lo": float(np.percentile(boot, 2.5)), "hi": float(np.percentile(boot, 97.5)),
-            "p": float(wilcoxon(d).pvalue)}
+    return paired_fold_diff(clean, alpha=0.0, metric="_plddt")
 
 
 def loss_by_arm(clean: List[dict]) -> Dict[Tuple[bool, float], Optional[float]]:
