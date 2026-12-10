@@ -46,8 +46,8 @@ HOST = HOSTS[1]          # ("ESM-2-650M - prior 1B", run root, tag, colour)
 
 #: Colour = arm, and the pair is `so3_steering_effect`'s: ORANGE_MID naive, PURPLE_DARK
 #: corrected. (arm key, label, linestyle, marker, filled marker)
-ARMS = [(BASE, "baseline (random + naive)", (0, (1.6, 1.8)), "D", False, style.ORANGE_MID),
-        (GPS_BASE, "+ GLP correction", "-", "o", True, style.PURPLE_DARK)]
+ARMS = [(BASE, "naive", (0, (1.6, 1.8)), "D", False, style.ORANGE_MID),
+        (GPS_BASE, "correction", "-", "o", True, style.PURPLE_DARK)]
 
 #: Budget encodings for `--budget`. The cell labels are the per-round mask fraction, and
 #: they are ORDERED, so when they leave the plot as text they must land on an ordered
@@ -56,6 +56,9 @@ ARMS = [(BASE, "baseline (random + naive)", (0, (1.6, 1.8)), "D", False, style.O
 #: the one that survives a small print size.
 BUDGET_SIZE = {"1%": 4.0, "2.5%": 5.8, "5%": 7.6, "10%": 9.4}
 BUDGET_SHAPE = {"1%": "o", "2.5%": "s", "5%": "^", "10%": "D"}
+#: Below this many display points a `<->` arrow is shorter than its own heads and
+#: renders as an X. See the suppression in `panel`.
+MIN_ARROW_PT = 11.0
 
 
 def panel(ax, rows, tie, title: str, xlabel: str, show_ylabel: bool, opt) -> None:
@@ -101,6 +104,19 @@ def panel(ax, rows, tie, title: str, xlabel: str, show_ylabel: bool, opt) -> Non
         hit = crossing(rows, px)
         if not hit:
             continue
+        # An arrow shorter than its own two heads is not a short arrow, it is an X: at
+        # 650M/charge the anchor cell's two arms differ by 0.3 pLDDT and the heads
+        # collided into a mark readers took for a data point. Measured in display
+        # points, so the rule is about legibility at this figure size -- never about the
+        # size of the effect, which the caption states either way.
+        # Autoscaling is lazy -- until it runs, transData still carries the empty axes'
+        # 0-1 limits and every arrow measures as huge. Nothing below changes the limits.
+        ax.autoscale_view()
+        (_x0, y0), (_x1, y1) = ax.transData.transform([(px, py), (px, hit[0])])
+        if abs(y1 - y0) < MIN_ARROW_PT:
+            print(f"    [{title}] tie arrow suppressed: {abs(y1 - y0):.1f} pt tall, "
+                  f"under the {MIN_ARROW_PT} pt its arrowheads need")
+            break
         ax.annotate("", xy=(px, hit[0]), xytext=(px, py),
                     arrowprops=dict(arrowstyle="<->", color=style.INK, lw=1.2,
                                     shrinkA=1, shrinkB=1), zorder=5)
@@ -170,7 +186,7 @@ def main() -> None:
                            marker=BUDGET_SHAPE[c] if args.budget == "shape" else "o",
                            ms=BUDGET_SIZE[c] if args.budget == "size" else 5.5,
                            mfc=style.SECONDARY, mec=style.SECONDARY,
-                           label=f"{c} of L per round")
+                           label=f"T = {c} per round")
                     for c in ("1%", "2.5%", "5%", "10%")]
     fig.legend(handles=proxies, loc="upper center", bbox_to_anchor=(0.5, 0.995),
                ncol=len(proxies), frameon=False, fontsize=8.5, labelcolor=style.INK,
