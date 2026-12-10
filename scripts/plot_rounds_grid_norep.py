@@ -82,42 +82,53 @@ def main() -> None:
     ap.add_argument("--n-boot", type=int, default=2000)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--family", default="mwin500m", choices=sorted(FAMILIES))
-    ap.add_argument("--property", default="gravy", choices=sorted(PROP_TOK))
+    ap.add_argument("--property", default="gravy",
+                    help="one property, or a comma list for mask_grid's 2 x N layout "
+                         "(one column per property, rounds on x in both rows)")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
     fam = FAMILIES[args.family]
     ROUNDS, MASKS, LEAF = fam["rounds"], fam["lines"], fam["leaf"]
-    dcol = f"delta_{args.property}"
+    props = [p.strip() for p in args.property.split(",") if p.strip()]
+    for pr in props:
+        if pr not in PROP_TOK:
+            raise SystemExit(f"unknown property {pr!r}")
     root = Path(args.root or (Path(os.environ.get("GLP_RUNS_ROOT", "runs"))
                               / fam["root"]))
-    series: dict = {}
-    for pct, m in MASKS:
-        for r in ROUNDS:
-            d = root / LEAF.format(tok=PROP_TOK[args.property], prop=args.property,
-                                   r=r, m=m, suffix=args.suffix)
-            if not d.is_dir():
-                continue
-            got = divergence(d, dcol, args.n_boot, args.seed)
-            if got is None:
-                continue
-            vals, fold, cov, n = got
-            for arm in (False, True):
-                series.setdefault((pct, arm), []).append(
-                    (r, vals[arm][0], fold[(True, arm)][0], cov))
-            print(f"{r:>3}x{pct:<5g}  (cov {cov:5.1f}%, n={n}): div naive "
-                  f"{vals[False][0]:+6.3f} corr {vals[True][0]:+6.3f} | pLDDT "
-                  f"{fold[(True, False)][0]:5.1f} / {fold[(True, True)][0]:5.1f}")
-    if not series:
+    per_prop: dict = {}
+    for prop in props:
+        series: dict = {}
+        print(f"\n== {prop} ==")
+        for pct, m in MASKS:
+            for r in ROUNDS:
+                d = root / LEAF.format(tok=PROP_TOK[prop], prop=prop,
+                                       r=r, m=m, suffix=args.suffix)
+                if not d.is_dir():
+                    continue
+                got = divergence(d, f"delta_{prop}", args.n_boot, args.seed)
+                if got is None:
+                    continue
+                vals, fold, cov, n = got
+                for arm in (False, True):
+                    series.setdefault((pct, arm), []).append(
+                        (r, vals[arm][0], fold[(True, arm)][0], cov))
+                print(f"{r:>3}x{pct:<5g}  (cov {cov:5.1f}%, n={n}): div naive "
+                      f"{vals[False][0]:+6.3f} corr {vals[True][0]:+6.3f} | pLDDT "
+                      f"{fold[(True, False)][0]:5.1f} / {fold[(True, True)][0]:5.1f}")
+        if series:
+            per_prop[prop] = series
+    if not per_prop:
         raise SystemExit("no cells on disk")
 
     style.apply_style()
     cmap = plt.get_cmap("viridis")
     hue = {pct: cmap(0.08 + 0.74 * i / max(len(MASKS) - 1, 1))
            for i, (pct, _) in enumerate(MASKS)}
-    fig, axes = plt.subplots(2, 1, figsize=(6.6, 7.2), sharex=True,
-                             facecolor=style.SURFACE)
-    for ax in axes:
+    ncol = len(per_prop)
+    fig, axes = plt.subplots(2, ncol, figsize=(4.6 * ncol + 2.0, 7.2), sharex=True,
+                             squeeze=False, facecolor=style.SURFACE)
+    for ax in axes.ravel():
         ax.set_facecolor(style.SURFACE)
         ax.grid(True, color=style.GRID, lw=0.7, alpha=0.85)
         ax.set_axisbelow(True)
@@ -127,24 +138,29 @@ def main() -> None:
             ax.spines[sp].set_color(style.GRID)
         ax.tick_params(colors=style.MUTED, labelsize=9)
 
-    for (pct, arm), v in sorted(series.items()):
-        v.sort()
-        col = hue[pct]
-        ls = "-" if arm else (0, (4, 3))
-        mfc = col if arm else style.SURFACE
-        for ax, idx in ((axes[0], 1), (axes[1], 2)):
-            ax.plot([p[0] for p in v], [p[idx] for p in v], color=col, lw=1.8, ls=ls,
-                    marker="o", ms=5.0, mfc=mfc, mec=col, mew=1.4, zorder=3)
-
-    axes[0].axhline(0, color=style.BASELINE, lw=1.0, zorder=1)
-    axes[0].set_ylabel("what it buys: divergence, up $-$ down\n"
-                       f"({PROP_UNIT[args.property]})", color=style.INK, fontsize=10)
-    axes[1].set_ylabel("what it costs: clean pLDDT", color=style.INK, fontsize=10)
-    axes[1].set_xlabel(fam["xnote"], color=style.INK, fontsize=10)
-    axes[1].set_xscale("log")
-    axes[1].set_xticks(ROUNDS)
-    axes[1].set_xticklabels([str(r) for r in ROUNDS])
-    axes[1].minorticks_off()
+    for ci, (prop, series) in enumerate(per_prop.items()):
+        for (pct, arm), v in sorted(series.items()):
+            v.sort()
+            col = hue[pct]
+            ls = "-" if arm else (0, (4, 3))
+            mfc = col if arm else style.SURFACE
+            for ax, idx in ((axes[0][ci], 1), (axes[1][ci], 2)):
+                ax.plot([p[0] for p in v], [p[idx] for p in v], color=col, lw=1.8,
+                        ls=ls, marker="o", ms=5.0, mfc=mfc, mec=col, mew=1.4, zorder=3)
+        axes[0][ci].axhline(0, color=style.BASELINE, lw=1.0, zorder=1)
+        # Per column: the three properties have different units, so a shared y axis
+        # would be a scale error, and the unit goes on each column's own label.
+        axes[0][ci].set_ylabel("what it buys: divergence, up $-$ down\n"
+                               f"({PROP_UNIT[prop]})", color=style.INK, fontsize=10)
+        if ncol > 1:
+            axes[0][ci].set_title(prop, color=style.INK, fontsize=10.5, pad=6)
+        axes[1][ci].set_ylabel("what it costs: clean pLDDT", color=style.INK,
+                               fontsize=10)
+        axes[1][ci].set_xlabel(fam["xnote"], color=style.INK, fontsize=10)
+        axes[1][ci].set_xscale("log")
+        axes[1][ci].set_xticks(ROUNDS)
+        axes[1][ci].set_xticklabels([str(r) for r in ROUNDS])
+        axes[1][ci].minorticks_off()
 
     h = [Line2D([], [], color=hue[p], lw=2.4, label=f"{p:g}{fam['unit']}")
          for p, _ in MASKS]
@@ -156,7 +172,7 @@ def main() -> None:
                frameon=False, fontsize=8.5, labelcolor=style.INK, columnspacing=1.3)
     fig.tight_layout(rect=(0, 0.085, 1, 1))
     out = Path(args.out or f"docs/figures/rounds_grid_norep_{args.family}"
-               f"_{args.property}.png")
+               f"_{'_'.join(props)}.png")
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, dpi=220, facecolor=style.SURFACE)
     print(f"\nwrote {out}")
