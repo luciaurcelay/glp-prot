@@ -49,32 +49,49 @@ HOST = HOSTS[1]          # ("ESM-2-650M - prior 1B", run root, tag, colour)
 ARMS = [(BASE, "baseline (random + naive)", (0, (1.6, 1.8)), "D", False, style.ORANGE_MID),
         (GPS_BASE, "+ GLP correction", "-", "o", True, style.PURPLE_DARK)]
 
+#: Budget encodings for `--budget`. The cell labels are the per-round mask fraction, and
+#: they are ORDERED, so when they leave the plot as text they must land on an ordered
+#: channel: marker AREA (monotone) or a shape ramp. Shape is categorical and reads as
+#: "four kinds", so `size` is the default; `shape` is here because at four levels it is
+#: the one that survives a small print size.
+BUDGET_SIZE = {"1%": 4.0, "2.5%": 5.8, "5%": 7.6, "10%": 9.4}
+BUDGET_SHAPE = {"1%": "o", "2.5%": "s", "5%": "^", "10%": "D"}
 
-def panel(ax, rows, tie, title: str, xlabel: str, show_ylabel: bool) -> None:
+
+def panel(ax, rows, tie, title: str, xlabel: str, show_ylabel: bool, opt) -> None:
     m23._frame(ax)
     rows = sorted(rows, key=lambda r: r[1])
-    # Faint ties: they join the two arms AT ONE BUDGET, which neither axis shows.
-    for _clabel, _e, pt, _n in rows:
-        if all(a in pt for a in (BASE, GPS_BASE)):
+    both = [r for r in rows if all(a in r[2] for a in (BASE, GPS_BASE))]
+    if opt.region == "fill" and len(both) >= 2:
+        # The two paths close into one band: forward along the baseline, back along the
+        # corrected arm. Its WIDTH at a budget is the pair of grey ties it replaces, and
+        # its left/right extent is the thing the figure is about -- the corrected arm
+        # reaching further in property at the same budgets. Not a confidence band.
+        poly = ([(r[2][BASE]["prop"], r[2][BASE]["fold"]) for r in both]
+                + [(r[2][GPS_BASE]["prop"], r[2][GPS_BASE]["fold"]) for r in both[::-1]])
+        ax.fill(*zip(*poly), color=style.PURPLE_DARK, alpha=0.085, lw=0, zorder=1)
+    if opt.region == "ties":
+        for _clabel, _e, pt, _n in both:
             ax.plot([pt[BASE]["prop"], pt[GPS_BASE]["prop"]],
                     [pt[BASE]["fold"], pt[GPS_BASE]["fold"]],
                     "-", lw=0.9, color=style.BASELINE, zorder=2)
     for arm, _lab, ls, mk, fill, col in ARMS:
-        pts = [(r[2][arm]["prop"], r[2][arm]["fold"]) for r in rows if arm in r[2]]
+        pts = [(r[0], r[2][arm]["prop"], r[2][arm]["fold"]) for r in rows if arm in r[2]]
         if not pts:
             continue
-        x, y = zip(*pts)
-        ax.plot(x, y, ls=ls, lw=1.8, color=col, zorder=3)
-        ax.plot(x, y, mk, ms=5.5, mec=col, mew=1.3,
-                mfc=col if fill else style.SURFACE, ls="none", zorder=4)
-        for (clabel, _e, pt, _n) in rows:
-            if arm not in pt:
-                continue
-            ax.annotate(clabel, xy=(pt[arm]["prop"], pt[arm]["fold"]),
-                        xytext=(0, 7) if fill else (-7, -1),
-                        textcoords="offset points", fontsize=7, color=col,
-                        ha="center" if fill else "right",
-                        va="bottom" if fill else "center", zorder=5)
+        _lb, x, y = zip(*pts)
+        ax.plot(x, y, ls="-" if opt.baseline == "solid" else ls, lw=1.8, color=col,
+                zorder=3)
+        for clabel, px, py in pts:
+            ax.plot([px], [py],
+                    BUDGET_SHAPE.get(clabel, mk) if opt.budget == "shape" else mk,
+                    ms=BUDGET_SIZE.get(clabel, 5.5) if opt.budget == "size" else 5.5,
+                    mec=col, mew=1.3, mfc=col if fill else style.SURFACE, zorder=4)
+            if opt.budget == "text":
+                ax.annotate(clabel, xy=(px, py), xytext=(0, 7) if fill else (-7, -1),
+                            textcoords="offset points", fontsize=7, color=col,
+                            ha="center" if fill else "right",
+                            va="bottom" if fill else "center", zorder=5)
     # The measurement: horizontal, because "at equal property" is a statement about x.
     # The anchor travels with the number -- `load_deltas` picked it, the panel never
     # re-picks one, or the arrow drawn and the number printed can disagree.
@@ -88,7 +105,7 @@ def panel(ax, rows, tie, title: str, xlabel: str, show_ylabel: bool) -> None:
                     arrowprops=dict(arrowstyle="<->", color=style.INK, lw=1.2,
                                     shrinkA=1, shrinkB=1), zorder=5)
         break
-    if tie:
+    if tie and opt.annot:
         d, lo, hi, ratio, anc = tie
         ax.text(0.975, 0.97, f"{d:+.1f} pLDDT  [{lo:+.1f}, {hi:+.1f}]\n"
                              f"{ratio:.1f}x fewer edits (anchor {anc})",
@@ -108,6 +125,19 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--outdir", default="docs/figures")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--baseline", choices=["solid", "dashed"], default="solid",
+                    help="baseline path's linestyle. Colour already separates the arms; "
+                         "dashed was belt and braces for the 2x3, where colour was the "
+                         "host.")
+    ap.add_argument("--budget", choices=["size", "shape", "text"], default="size",
+                    help="how a point says which edit budget it is: marker area, marker "
+                         "shape, or the printed cell label of the 2x3.")
+    ap.add_argument("--region", choices=["fill", "ties", "none"], default="fill",
+                    help="fill: the band the two paths enclose. ties: the 2x3's grey "
+                         "budget-matched segments.")
+    ap.add_argument("--annot", action=argparse.BooleanOptionalAction, default=False,
+                    help="print the matched-property delta in the panel corner. Off by "
+                         "default: it is in stdout and belongs in the caption.")
     args = ap.parse_args()
     m23.SCHED = m23.SCHEDULES[args.schedule]       # read by load_cell; set before it runs
     m23.ROWS = [HOST]
@@ -121,7 +151,7 @@ def main() -> None:
         ax = axes[j]
         if HOST[0] in panels:
             _pcol, rows = panels[HOST[0]]
-            panel(ax, rows, ties.get(HOST[0]), clabel, xlabel, j == 0)
+            panel(ax, rows, ties.get(HOST[0]), clabel, xlabel, j == 0, args)
             drawn += 1
         else:
             m23.empty(ax, f"no folded cells\n{clabel}")
@@ -129,12 +159,22 @@ def main() -> None:
     print(f"\n{drawn}/{len(m23.COLS)} panels have folded cells")
 
     from matplotlib.lines import Line2D
-    proxies = [Line2D([], [], color=col, ls=ls, lw=1.8, marker=mk, ms=5.5,
+    proxies = [Line2D([], [], color=col, ls="-" if args.baseline == "solid" else ls,
+                      lw=1.8, marker=mk, ms=5.5,
                       mfc=col if fill else style.SURFACE, mec=col, mew=1.3, label=lab)
                for _a, lab, ls, mk, fill, col in ARMS]
+    # The budget left the panels as text, so it needs a key of its own -- drawn in the
+    # ink colour, never in an arm's hue: it is the same four cells in both arms.
+    if args.budget in ("size", "shape"):
+        proxies += [Line2D([], [], ls="none", color=style.SECONDARY,
+                           marker=BUDGET_SHAPE[c] if args.budget == "shape" else "o",
+                           ms=BUDGET_SIZE[c] if args.budget == "size" else 5.5,
+                           mfc=style.SECONDARY, mec=style.SECONDARY,
+                           label=f"{c} of L per round")
+                    for c in ("1%", "2.5%", "5%", "10%")]
     fig.legend(handles=proxies, loc="upper center", bbox_to_anchor=(0.5, 0.995),
                ncol=len(proxies), frameon=False, fontsize=8.5, labelcolor=style.INK,
-               handlelength=2.4, columnspacing=2.0)
+               handlelength=2.4, columnspacing=1.5)
     fig.tight_layout(rect=(0, 0.0, 1, 0.912))
     name = args.out or (f"so3_matched_efficacy_650m"
                         f"{'_norep' if args.schedule == 'norep' else ''}.png")
