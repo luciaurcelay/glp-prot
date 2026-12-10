@@ -106,16 +106,6 @@ def panel(ax, rows, tie, title: str, xlabel: str, show_ylabel: bool, opt) -> Non
             ax.plot([pt[BASE]["prop"], pt[GPS_BASE]["prop"]],
                     [pt[BASE]["fold"], pt[GPS_BASE]["fold"]],
                     "-", lw=0.9, color=style.BASELINE, zorder=2)
-    if opt.ties:
-        # One ribbon per budget, joining the SAME cell in the two arms -- the pairing
-        # neither axis shows. Drawn in axes fraction so the bow is a constant visual
-        # curvature and not a function of the panel's own units, and coloured along its
-        # length from the naive hue into the corrected one, so the line says which way
-        # it is read without a third colour entering the figure.
-        ax.autoscale_view()        # transData is still 0-1 until autoscale runs
-        for _clabel, _e, pt, _n in both:
-            p0, p1 = ((pt[a]["prop"], pt[a]["fold"]) for a in (BASE, GPS_BASE))
-            ribbon(ax, p0, p1)
     for arm, _lab, ls, mk, fill, col in ARMS:
         pts = [(r[0], r[2][arm]["prop"], r[2][arm]["fold"]) for r in rows if arm in r[2]]
         if not pts:
@@ -133,6 +123,19 @@ def panel(ax, rows, tie, title: str, xlabel: str, show_ylabel: bool, opt) -> Non
                             textcoords="offset points", fontsize=7, color=col,
                             ha="center" if fill else "right",
                             va="bottom" if fill else "center", zorder=5)
+    if opt.ties:
+        # AFTER the arms: the arcs are built in axes fraction, so they need the
+        # panel's final data limits, and nothing has set them until something is
+        # plotted. zorder keeps them behind the paths anyway.
+        # One ribbon per budget, joining the SAME cell in the two arms -- the pairing
+        # neither axis shows. Drawn in axes fraction so the bow is a constant visual
+        # curvature and not a function of the panel's own units, and coloured along its
+        # length from the naive hue into the corrected one, so the line says which way
+        # it is read without a third colour entering the figure.
+        ax.autoscale_view()        # transData is still 0-1 until autoscale runs
+        for _clabel, _e, pt, _n in both:
+            p0, p1 = ((pt[a]["prop"], pt[a]["fold"]) for a in (BASE, GPS_BASE))
+            ribbon(ax, p0, p1)
     # The measurement: horizontal, because "at equal property" is a statement about x.
     # The anchor travels with the number -- `load_deltas` picked it, the panel never
     # re-picks one, or the arrow drawn and the number printed can disagree.
@@ -186,8 +189,10 @@ def main() -> None:
     ap.add_argument("--budget", choices=["size", "shape", "text"], default="size",
                     help="how a point says which edit budget it is: marker area, marker "
                          "shape, or the printed cell label of the 2x3.")
-    ap.add_argument("--region", choices=["fill", "ties", "none"], default="fill",
-                    help="fill: the band the two paths enclose. ties: the 2x3's grey "
+    ap.add_argument("--region", choices=["fill", "ties", "none"], default="none",
+                    help="none (default): nothing behind the paths -- the arcs already "
+                         "carry the budget pairing, and the band they enclose was read "
+                         "as a confidence region. fill: that band. ties: the 2x3's grey "
                          "budget-matched segments.")
     ap.add_argument("--ties", action=argparse.BooleanOptionalAction, default=True,
                     help="join the two arms' SAME budget cell with a tapered "
