@@ -326,6 +326,92 @@ def fig_tradeoff_plane(recs, nat, out: Path, sched: str, alpha: float) -> Path:
     return style.save_fig(fig, out)
 
 
+# ---------------------------------------------------------------- section figure
+#: Between-run SD of the corrected-vs-base pLDDT contrast, from the replicate pairs on
+#: disk (docs/steering_paper_outline.md SS0). Drawn as a band on panel C so a gap is read
+#: against the noise a re-run of the same cell carries, not against zero alone.
+SEED_SD = 2.31
+
+
+def fig_arms_together(recs, nat, out: Path, host: str) -> Path:
+    """The section's figure: both arms fall with the edit budget, and fall together.
+
+    A and B are the two foldability metrics over the budget axis, one line per arm,
+    pooled over the three properties and the alpha grid (the pooling is the claim: the
+    arm and the steering strength do not move these curves; the budget does). C is the
+    same data as a PAIRED within-cell difference, which is the only form in which
+    "together" is a measurement rather than two lines that happen to overlap.
+    """
+    rows = [r for r in recs if r["host"] == host and r["arm"] in ("naive", "corrected")]
+    fig, axes = plt.subplots(1, 3, figsize=(13.2, 4.2))
+
+    for ax, metric, ylabel in ((axes[0], "plddt", "pLDDT, clean rows"),
+                               (axes[1], "ptm", "pTM, clean rows")):
+        for arm in ("naive", "corrected"):
+            pts = {}
+            for r in rows:
+                if r["arm"] != arm or r[metric] is None:
+                    continue
+                pts.setdefault(r["budget"], []).append(r[metric])
+            xs = sorted(pts)
+            ys = [statistics.fmean(pts[x]) for x in xs]
+            se = [statistics.stdev(pts[x]) / len(pts[x]) ** 0.5 for x in xs]
+            ax.errorbar(xs, ys, yerr=se, color=ARM_C[arm], marker="o", ms=5.5, lw=2.0,
+                        capsize=3, zorder=3,
+                        label="naive" if arm == "naive" else "GLP-corrected")
+        band(ax, nat[metric], f"natural starting proteins ({nat[metric]:.3g})")
+        ax.set_xscale("log", base=2)
+        ax.set_xticks([8, 16, 32, 64, 128])
+        ax.set_xticklabels(["8", "16", "32", "64", "128"])
+        ax.set_xlabel("edit budget  $R\\times T$  (rewrites per protein)")
+        ax.set_ylabel(ylabel)
+        ax.grid(True, color=style.GRID, lw=0.6)
+        ax.set_axisbelow(True)
+    axes[0].legend(fontsize=9, frameon=False, loc="lower left")
+    axes[0].set_title("A  foldability falls with the budget", loc="left", fontsize=10)
+    axes[1].set_title("B  the same in pTM", loc="left", fontsize=10)
+
+    ax = axes[2]
+    pair = [r for r in recs if r["host"] == host and r.get("arm") == "paired"
+            and r.get("metric") == "plddt"]
+    ax.axhspan(-SEED_SD, SEED_SD, color=style.BASELINE, alpha=0.3, lw=0, zorder=0)
+    ax.annotate("between-run seed SD ($\\pm$2.31 pLDDT)", xy=(0.97, SEED_SD),
+                xycoords=("axes fraction", "data"), ha="right", va="bottom",
+                fontsize=7.5, color=style.SECONDARY)
+    ax.axhline(0.0, color=style.SECONDARY, lw=1.0, zorder=1)
+    jitter = np.random.default_rng(0).uniform(-0.06, 0.06, len(pair))
+    ax.scatter([p["budget"] * 2 ** j for p, j in zip(pair, jitter)],
+               [p["mean"] for p in pair], s=14, color=CORR, alpha=0.5, zorder=2,
+               edgecolors="none")
+    by_b = {}
+    for p_ in pair:
+        by_b.setdefault(p_["budget"], []).append(p_["mean"])
+    xs = sorted(by_b)
+    ax.plot(xs, [statistics.fmean(by_b[x]) for x in xs], color=style.PURPLE_DARK,
+            lw=2.0, marker="o", ms=5.5, zorder=4)
+    n_cov = sum(1 for p_ in pair if p_["lo"] <= 0.0 <= p_["hi"])
+    ax.set_xscale("log", base=2)
+    ax.set_xticks([8, 16, 32, 64, 128])
+    ax.set_xticklabels(["8", "16", "32", "64", "128"])
+    ax.set_xlabel("edit budget  $R\\times T$  (rewrites per protein)")
+    ax.set_ylabel("corrected $-$ naive, pLDDT (paired)")
+    ax.set_title("C  and they fall together", loc="left", fontsize=10)
+    ax.grid(True, color=style.GRID, lw=0.6)
+    ax.set_axisbelow(True)
+    ax.annotate(f"{n_cov}/{len(pair)} cell$\\times\\alpha$ comparisons have a 95% CI\n"
+                f"covering zero; one dot is one of them",
+                xy=(0.03, 0.04), xycoords="axes fraction", fontsize=7.5,
+                color=style.SECONDARY)
+
+    n_cells = len({(r["sched"], r["prop"], r["R"], r["T"]) for r in rows})
+    fig.suptitle(f"{HOSTS[host][2]}, 1B prior - {n_cells} $R\\times T$ cells, both "
+                 f"masking schedules, three properties, alphas 0/1/5; A and B pooled "
+                 f"over all of it, C paired within each cell", fontsize=9,
+                 color=style.SECONDARY)
+    fig.tight_layout(rect=(0, 0, 1, 0.94))
+    return style.save_fig(fig, out)
+
+
 # ---------------------------------------------------------------- junk panel
 def fig_junk(recs, out: Path, host: str) -> Path:
     fig, ax = plt.subplots(figsize=(5.4, 4.0))
@@ -381,7 +467,8 @@ def main() -> None:
           f"(n={nat['n']})")
 
     out = Path(args.out_dir)
-    for p in (fig_budget_law(recs, nat, out / "so4_budget_law.png", args.host),
+    for p in (fig_arms_together(recs, nat, out / "so4_arms_together.png", args.host),
+              fig_budget_law(recs, nat, out / "so4_budget_law.png", args.host),
               fig_correction_cost(recs, out / "so4_correction_cost.png", args.host,
                                   args.sched),
               fig_tradeoff_plane(recs, nat, out / "so4_tradeoff_plane.png", args.sched,
