@@ -326,6 +326,94 @@ def fig_tradeoff_plane(recs, nat, out: Path, sched: str, alpha: float) -> Path:
     return style.save_fig(fig, out)
 
 
+def fig_tradeoff_plane_hosts(recs, nat, out: Path, prop: str, alpha: float) -> Path:
+    """The trade-off plane across BOTH hosts and BOTH masking schedules, one property.
+
+    `fig_tradeoff_plane` is three properties at one host and one schedule, with 650M
+    pinned to `repl` because its norep blocks were queued when it was written. The
+    campaign is complete, so this is the other cut of the same records: 2x2 over
+    (host, schedule), which is what makes "does the corrected arm sit below the naive
+    arm at the SAME divergence" answerable by eye rather than at matched budget.
+
+    Each trace is one arm walked over the nine R x T budgets (small marker = small
+    budget), so a point's x is what that cell bought and its y what it cost. The
+    matched-divergence offset -- the corrected arm's pLDDT minus the naive trace
+    interpolated at the corrected arm's own divergence -- is PRINTED, not drawn: it is
+    the statistic the figure makes visible, and a number baked into a panel goes stale
+    against it (CLAUDE.md).
+    """
+    fig, axes = plt.subplots(2, 2, figsize=(9.4, 8.0), sharex=False)
+    stats: list[str] = []
+    for row, host in enumerate(("8m", "650m")):
+        for col, sched in enumerate(("repl", "norep")):
+            ax = axes[row][col]
+            traces = {}
+            for arm in ("naive", "corrected"):
+                pts = [r for r in pick(recs, host=host, sched=sched, prop=prop, arm=arm,
+                                       alpha=alpha)
+                       if r["eff_sd"] is not None and r["plddt"] is not None]
+                if not pts:
+                    ax.text(0.5, 0.5, "not on disk", ha="center", va="center",
+                            transform=ax.transAxes, color=style.MUTED, fontsize=9)
+                    continue
+                pts.sort(key=lambda r: r["budget"])
+                traces[arm] = pts
+                ax.plot([p["eff_sd"] for p in pts], [p["plddt"] for p in pts],
+                        color=ARM_C[arm], lw=1.0, alpha=0.5, zorder=2)
+                sizes = [18 + 42 * (np.log2(p["budget"]) - 3) / 4 for p in pts]
+                ax.scatter([p["eff_sd"] for p in pts], [p["plddt"] for p in pts],
+                           s=sizes, color=ARM_C[arm], zorder=3)
+                # The two arms' endpoints land on top of each other at the small
+                # budget, so each arm's labels go on its own side.
+                off = (5, 5) if arm == "corrected" else (-6, -11)
+                for p in pts:
+                    if p["budget"] in (8, 128):
+                        ax.annotate(f"$R{{\\times}}T={p['budget']}$",
+                                    (p["eff_sd"], p["plddt"]), textcoords="offset points",
+                                    xytext=off, fontsize=7, color=ARM_C[arm],
+                                    ha="left" if arm == "corrected" else "right")
+            if "naive" in traces and "corrected" in traces:
+                nx = np.array([p["eff_sd"] for p in traces["naive"]])
+                ny = np.array([p["plddt"] for p in traces["naive"]])
+                o = np.argsort(nx)
+                nx, ny = nx[o], ny[o]
+                d = [(p["eff_sd"], p["plddt"] - float(np.interp(p["eff_sd"], nx, ny)))
+                     for p in traces["corrected"]
+                     if nx.min() <= p["eff_sd"] <= nx.max()]
+                stats.append(
+                    f"  {HOSTS[host][2]:>11} / {SCHEDULES[sched]:<20} "
+                    + (f"matched-divergence offset {statistics.fmean([x[1] for x in d]):+6.2f} "
+                       f"pLDDT over {len(d)}/9 in-range budgets "
+                       f"({sum(1 for x in d if x[1] > 0)} positive)"
+                       if d else
+                       f"no in-range budget: the naive arm spans "
+                       f"{nx.min():+.2f}..{nx.max():+.2f} pool SD and the corrected arm "
+                       f"never lands inside it"))
+            band(ax, nat["plddt"], f"natural starts ({nat['plddt']:.1f})")
+            ax.axvline(0.0, color=style.BASELINE, lw=1.0, zorder=0)
+            ax.set_title(f"{HOSTS[host][2]} - masking {SCHEDULES[sched]}", fontsize=10)
+            ax.grid(True, color=style.GRID, lw=0.6)
+            ax.set_axisbelow(True)
+            if row == 1:
+                ax.set_xlabel("attributable divergence (pool SD)")
+            if col == 0:
+                ax.set_ylabel("pLDDT, clean rows")
+    handles = [Line2D([], [], color=ARM_C["naive"], marker="o", ls="-", label="naive"),
+               Line2D([], [], color=ARM_C["corrected"], marker="o", ls="-",
+                      label="GLP-corrected"),
+               Line2D([], [], color=style.MUTED, marker="o", ls="", ms=3,
+                      label="small marker = small budget")]
+    axes[0][0].legend(handles=handles, fontsize=7.5, frameon=False, loc="lower left")
+    fig.suptitle(f"{PROP_LABEL[prop]}, $\\alpha={alpha:g}$, 1B prior; nine $R\\times T$ "
+                 f"budgets per arm, divergence differenced against each arm's own "
+                 f"$\\alpha=0$ run", fontsize=9, color=style.SECONDARY)
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    print(f"[so4] matched-divergence reading of {out.name} ({PROP_LABEL[prop]}):")
+    for s in stats:
+        print(s)
+    return style.save_fig(fig, out)
+
+
 # ---------------------------------------------------------------- section figure
 #: Between-run SD of the corrected-vs-base pLDDT contrast, from the replicate pairs on
 #: disk (docs/steering_paper_outline.md SS0). Drawn as a band on panel C so a gap is read
@@ -450,6 +538,9 @@ def main() -> None:
     ap.add_argument("--host", default="8m", choices=list(HOSTS))
     ap.add_argument("--sched", default="norep", choices=list(SCHEDULES))
     ap.add_argument("--alpha", type=float, default=5.0)
+    ap.add_argument("--property", default="gravy", choices=list(PROPS),
+                    help="the property fig_tradeoff_plane_hosts draws (it is a 2x2 over "
+                         "host x masking schedule, so the property is a single panel axis)")
     ap.add_argument("--cache", help="JSON to read the per-cell records from / write to")
     args = ap.parse_args()
 
@@ -473,6 +564,9 @@ def main() -> None:
                                   args.sched),
               fig_tradeoff_plane(recs, nat, out / "so4_tradeoff_plane.png", args.sched,
                                  args.alpha),
+              fig_tradeoff_plane_hosts(recs, nat,
+                                       out / f"so4_tradeoff_plane_hosts_{args.property}.png",
+                                       args.property, args.alpha),
               fig_junk(recs, out / "so4_junk_rate.png", args.host)):
         print(f"[so4] wrote {p}")
 
