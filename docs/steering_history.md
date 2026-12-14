@@ -6590,3 +6590,113 @@ that reading and the raw files are at
 `https://github.com/Long-Kai/Steering-PLMs/raw/refs/heads/main/`. `utils/esm3_utils.py`
 (which holds `get_tokenwise_representations` and `pred_tokens`) was **not** read, so the
 layer indices in item 1 are inferred from their position in the score array, not confirmed.
+
+## §71 Huang's layer criterion does not transfer to our properties — but both hooked layers sit at the composition-R² minimum anyway (2026-12-14)
+
+Huang et al. §3.3 do **not** fix the layer at which they score residues: per property and
+per model they train a linear classifier on the P/N protein sets at every layer and use the
+layer with the highest validation accuracy (their code scores at layers 2–3 for
+thermostability and 28–29 for solubility on ESM3). We hook **layer 4 of ESM-2-8M (6 blocks,
+depth 0.67)** and **layer 18 of ESM-2-650M (33 blocks, depth 0.55)**, chosen because a
+released InterPLM SAE existed there. Since `off_manifold` wins at 8M and inverts at 650M
+(§56, §57.1a, §63.2), differing relative depth is a live non-size explanation, so the
+criterion was priced.
+
+`scripts/probe_layer_decodability.py` (job 50108804, 4m26s, `acc_debug`), two hosts × three
+properties × every layer × two probe sets = 246 rows. No GLP, no steering, no generation.
+Data `docs/data/layer_probe_accuracy.csv`, figure `docs/figures/layer_probe_accuracy.png`.
+Probed quantity is the **whole-sequence mean activation**, i.e. Eq. 2's own statistic, so it
+bears on the steering vector rather than on some other pooling.
+
+### 71.1 The criterion is degenerate here, by algebra
+
+All three of our properties are closed-form functions of amino-acid composition (GRAVY
+exactly, charge up to two terminal terms, instability as a dipeptide sum). ESM-2 uses
+**rotary** position embeddings, so `hidden_states[0]` is a pure per-token embedding lookup
+and its mean over positions is `sum_a freq(a)·e_a` — an exact linear image of the 20-dim
+composition vector. Measured: **R² = 1.0000**, and a probe on composition alone reproduces
+the layer-0 probe (gravy 1.000 vs 1.000, charge 0.988 vs 0.988, instability 0.863 vs 0.850).
+
+**So the peak layer is layer 0 for every property at both hosts, and it is an identity, not
+a measurement.** Applied literally, Huang's procedure would select the embedding layer,
+where "steering" is editing token embeddings — i.e. rewriting composition directly, not
+representation steering. Their two properties are not composition functions, which is why
+their peaks land at interior layers and ours cannot. **The criterion does not transfer, and
+that is the answer — neither "we are at the peak" nor "we are off the peak" is the right
+sentence.**
+
+Every row therefore carries `comp_probe_*` and `comp_r2`, and the summary prints them beside
+every peak. Read accuracies against composition, never against chance.
+
+### 71.2 Nothing beats composition, on the better-powered set
+
+On `heldin` (the 100+100 that built the vectors, n_val=60) **no layer at either host exceeds
+the composition baseline for any property**: gravy peak 1.000 vs comp 1.000; charge 1.000 vs
+0.983; instability 0.850 vs 0.833 at 8M and 0.833 vs 0.833 at 650M. The margins that look
+positive are one to two validation sequences.
+
+**A result that did not replicate, recorded because it was quoted in session before the
+full run landed.** On `heldout` (40+40) instability appeared to clear composition by +0.17
+(0.958 vs 0.792), which read as "instability genuinely gains from processing, consistent
+with being the one property with an order component". On `heldin` that collapses to +0.017.
+It was an n=80 artefact. The order-component story may still be true (§14.5a bounds its
+share at 6%); this probe does not support it.
+
+### 71.3 What the depth axis actually shows, and the one clean finding
+
+`comp_r2` — how much of a layer's means is still a linear function of composition — is the
+informative coordinate, and it is **U-shaped at both hosts**, falling from 1.0 at the
+embedding layer and rising again near the output. Its minimum:
+
+| host | argmin `comp_r2` | hooked layer | R² at min / at hook |
+|---|---|---|---|
+| ESM-2-8M | **layer 4** (depth 0.67) | layer 4 (0.67) | 0.330 / 0.330 |
+| ESM-2-650M | **layer 17** (depth 0.52) | layer 18 (0.55) | 0.169 / 0.171 |
+
+**Both hooked layers sit at (8M) or one layer from (650M) the point where the representation
+is least a linear function of composition** — 6/6 across the three properties and both probe
+sets at each host, with 650M's hook within 0.008 R² of its minimum. The layers were picked
+for SAE availability, and they land on the same functional landmark at both hosts anyway.
+That is a defensible justification for the layer choice that owes nothing to Huang's
+criterion, and it is a better sentence than any statement about relative depth.
+
+**The two hooks are at the same landmark but not the same level**: R² 0.33 at 8M against
+0.17 at 650M. And the peak→hook accuracy gap is larger at 650M on every property (heldin,
+val/cv: gravy +0.167/+0.085 vs 8M's +0.050/+0.005; charge +0.100/+0.170 vs +0.017/+0.025;
+instability +0.067/+0.075 vs +0.050/+0.045). So **650M's hook is further from composition
+than 8M's, even though it is shallower in relative depth** (0.55 against 0.67) — relative
+depth by layer index does not order the two hooks, and `comp_r2` does.
+
+**What this does and does not say about the inversion.** It establishes that the two hooked
+layers are **not at comparable representational depth** by a measured coordinate, which was
+the open question. It does **not** establish that depth causes the `off_manifold` inversion:
+nothing here is a steering run, and one asymmetry consistent with another is not a mechanism.
+To make it a result rather than an excuse, the rule would have to be run at a 650M layer
+matched to 8M on `comp_r2` (≈0.33 → layers 5–8 or 28–30 on the 650M curve) — a steering
+campaign, not a probe.
+
+### 71.4 Two things the build cost, both now guarded
+
+- **The contrast JSONs do not store the held-in P/N**, only the vector, summary stats and the
+  80 held-out starts. They are re-derivable (the pool and the split are seeded end to end:
+  one reservoir pass over UniRef50, 38.8M sequences → 20,000, ~4 min), and the re-derivation
+  is **gated on an exact, forward-free check**: the stored held-out sequences come out of the
+  same `rng.choice` draw, so reproducing them string-for-string proves the held-in sets.
+  **The check passed for all three properties.** The script refuses to probe a lookalike set
+  if it ever fails, per §53.3.
+- **The hook-parity assertion must be RELATIVE.** The first run (50107647) died at the twelfth
+  of twelve cells: 650M layer 18 disagreed with `ActivationExtractor` by 2.4e-3 absolute,
+  against a 1e-4 bar. That is ~1e-5 relative to ‖h‖≈270 — we batch with padding, the wrapper
+  runs a batch of one, and fp32 reductions do not commute. The bar is now 1e-3 of mean
+  |activation| plus a cosine floor; the failure it exists to catch (wrong sequence
+  boundaries, i.e. averaging the wrong protein's residues) is of order the activation scale
+  itself and is still refused by three orders of magnitude. Worst observed: 9.8e-4 relative.
+
+### 71.5 Not done
+
+The task that prompted this also asked to replace a draft sentence calling the hooked layers
+"the middle-most layers". **No such phrase exists** in `docs/5pages_new.tex` or
+`docs/glp-prot_icml.tex` at HEAD — they state the layer factually and credit the released
+SAE — and both files are currently **deleted in the working tree**, so nothing was edited.
+If the sentence exists in a draft kept outside the repo, §71.3's R²-minimum finding is the
+replacement to use, not a relative-depth claim.
