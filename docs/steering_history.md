@@ -6518,3 +6518,75 @@ old placement drew a label straight through the bar above it.
 
 Files: `docs/figures/hre_matched_efficacy_{charge,instability}_{plddt,ptm}.png`, with the
 gravy pair regenerated unchanged in substance.
+
+## §70 `relatedness` is NOT inverted — but ASPO's released code differs from our port in four ways (2026-12-14)
+
+Raised in session: if our `relatedness` masks the residues most *strongly* associated with
+the property, we have been comparing against the **inverse** of Huang et al.'s rule, which
+would explain why it is the worst foldability cell of the fifteen (−6.33 pLDDT, §42.1).
+Checked against the released code — `github.com/Long-Kai/Steering-PLMs`,
+`steering_esm3_optimization.py` and `utils/opt_utils.py` — rather than against the paper
+alone, since §65 was a paper-only reading.
+
+**The premise is false and the implementation is right.** Their selection is
+`F.cosine_similarity(features, scoring_vec, dim=-1)` fed to `topk_intersection_indices(...)`,
+whose helper does `idx = np.argsort(list)[::order]` with `order = 1` (it is called without
+`reverse`), i.e. **ascending — the T LOWEST signed cosine**. Ours is
+`torch.argsort(sims[cand])[:kk]` (`run_steering.py:748`), also ascending, also lowest signed
+cosine. Both are "most opposed to the target direction", which is also what §65.1 read off
+Eq. 4 and what `run_steering.py:731`'s comment claims. **The −6.33 is not an inversion
+artefact, and `relatedness` can continue to be cited as their rule.**
+
+Worth stating because the distinction is not the one the challenge named: "most weakly
+associated" has two readings — smallest **signed** cosine (anti-correlated) and smallest
+**absolute** cosine (orthogonal/unrelated) — and these select different residues. Both the
+repo and we take the signed reading. Neither takes the highest.
+
+**Four deviations the code shows and §65 does not record.** None inverts the rule; all four
+are our port's, and the first three mean our `relatedness` arm is Huang-*derived* rather
+than Huang-*faithful*:
+
+1. **They intersect the top-k of TWO adjacent layers; we score one.** `related_score[:, 2]`
+   and `[:, 3]` for thermostability, `[:, 28]` and `[:, 29]` for solubility, combined by
+   `topk_intersection_indices`, which takes the intersection of two ascending orders. §65.1
+   recorded "a linear classifier picks ℓ per layer" from the paper; the code picks a
+   **pair** and requires a site to be low in both. Our rule has no such agreement
+   requirement, which makes ours the looser selector — plausibly relevant to a foldability
+   gap, since the intersection is a more conservative set.
+2. **Their scoring vector is property-dependent, and for one property it is not a
+   difference.** `therm` scores against `pos − neg` (our diff-of-means); `sol` scores against
+   `pos_steering_vectors` **alone**, and first mean-centres the features over positions
+   (`features = features - features.mean(dim=0)`). We always use the difference, on raw
+   activations.
+3. **Their optimization loop never revisits a mutated site**, by construction: candidates are
+   drawn as `args.T + len(prev_mut_sites)` and then filtered `[m for m in mut_sites if m not
+   in prev_mut_sites][:args.T]`. That is site-level **without replacement**, which our
+   `--mask-without-replacement` reproduces (the `pending` pool, `:721`) but which was **off
+   by default for every run on this branch** — §19.1's deviation, now confirmed to hold for
+   ASPO's own code and not only for AS's §4.1.1 prose.
+4. **They resample greedily**: `pred_tokens(..., temperature=0.0)`. Our operating points are
+   T=1.0 (30 rounds) and T=0.5 (5 rounds). §17.2 measured that lowering T mode-collapses in
+   our loop and that the collapsed sequences score HIGH pTM, so this is not a free knob to
+   match.
+
+**And one scope fact that qualifies the comparison more than any of the four.** The site
+rule exists in their repo **only for ESM3** (`steering_esm3_optimization.py`);
+`steering_esm2_generation.py` has no selection step at all. So ASPO as released is an ESM3
+method, and every `relatedness` cell on this branch — ESM-2, masked Gibbs, our decoder — is
+a port of Eq. 4 to a host and a loop they did not run it in. §69's "off-manifold beats the
+published rule on two of three properties" should be stated as beating **our port of** their
+rule.
+
+**Not changed.** No code edit follows from this: the rule is correct as implemented, and the
+four deviations are either already-known (3), already-measured-as-harmful-to-match (4), or
+unmeasured axes that would each need their own cell (1, 2). Item 1 is the only one that
+looks worth a cell, and it is cheap — a two-layer agreement requirement on the same score —
+but it changes what `relatedness` *is*, so it would be a new rule in the registry rather
+than a fix to the existing one.
+
+**Source note.** The repo was read through a fetch agent, which reported it could not cite
+reliable line numbers from GitHub's rendered pages; the quoted code above is verbatim from
+that reading and the raw files are at
+`https://github.com/Long-Kai/Steering-PLMs/raw/refs/heads/main/`. `utils/esm3_utils.py`
+(which holds `get_tokenwise_representations` and `pred_tokens`) was **not** read, so the
+layer indices in item 1 are inferred from their position in the score array, not confirmed.
