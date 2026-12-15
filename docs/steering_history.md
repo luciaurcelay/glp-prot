@@ -7020,3 +7020,107 @@ instead of a globally calibrated theta (§73.2: between-protein SD exceeds withi
 SD, so a global theta thresholds the protein) — neither free, neither measured against an
 arm. **Status: still not launched.** Arms A-F, the theta calibration, and the
 650M/charge/instability confirmations remain unstarted.
+
+## §75 Six candidates for site selection and stopping — the three free steps
+
+Steps 1-3 of the §75 plan, all free (no GPU, no model, no generation): the S1 pre-check on
+§74's per-protein correlations plus the finished 650M runs, and R1/R2/R3 over the 9,600
+folded trajectory rows. **Nothing launched.** Scripts: `adhoc_s1_precheck.py`,
+`adhoc_r_rules.py`.
+
+### §75.1 S1's pre-check fails: the 650M inversion is not `s_p` contamination
+
+S1 (`resid(L | s_p)`) is motivated only if `off_manifold`'s 650M foldability penalty is
+driven by the loss's alignment with the property direction. Measured paired, per protein:
+x = that protein's own rho(L, s_p) from §74 check 5, **signed for its own steering
+direction** (run_steering.py:3087 draws `up` starts from `heldout` and `down` from
+`heldout_high`, and s_p = cos(h, sigma*v), so a `down` protein's value is -rho_L_s_up --
+using the unsigned column would scramble half the sample); y = mean pLDDT(off_manifold) -
+mean pLDDT(random) for that protein, in the CORRECTED arm, at matched alpha, on the 1B
+prior. Six matched run pairs, 22 (cell, alpha) cells, 12 of the 20 proteins present in both.
+
+    mean Spearman(rho(L, s_p), off_manifold penalty) = +0.106  (sd 0.259, -0.413..+0.748)
+    cells with S1's predicted NEGATIVE sign: 7/22
+    mean penalty over cells: -2.06 pLDDT
+
+The sign is **positive on average -- the opposite of S1's prediction** -- and one cell of
+22 reaches p<0.05 (r8_t4_a7 at alpha=0.5, p=0.005), which is what 22 tests produce by
+chance. **S1 loses its motivation and is not run.** This also agrees with the
+counter-evidence already on record: at 650M `relatedness` costs only ~-0.8 pLDDT while
+`off_manifold` costs ~-4.5, and contamination cannot make the contaminated rule worse than
+its source.
+
+Incidental, and worth keeping: the per-protein penalty is unstable across cells, from
++2.95 to -11.00 pLDDT, so §56's -3.69 is one point in a wide spread, not a constant.
+
+### §75.2 R1's premise is refuted, and inverted in all six cells
+
+R1 assumed marginal gain decays while marginal damage stays roughly constant, so that a
+crossing exists. Per trajectory, per round, mean over 160 trajectories per cell, early
+(rounds 1-3) vs late (7-9):
+
+| cell | gain 1-3 | gain 7-9 | ratio | dmg 1-3 | dmg 7-9 | ratio |
+|------|----------|----------|-------|---------|---------|-------|
+| a0 naive | 0.0065 | 0.0096 | **1.47** | 1.502 | 0.772 | **0.51** |
+| a0 corrected | 0.0090 | 0.0164 | 1.82 | 1.360 | 1.137 | 0.84 |
+| a1 naive | 0.0055 | 0.0117 | 2.12 | 1.482 | 0.677 | 0.46 |
+| a1 corrected | 0.0232 | 0.0295 | 1.27 | 1.663 | 0.659 | 0.40 |
+| a5 naive | 0.0265 | 0.0407 | 1.53 | 1.702 | 0.694 | 0.41 |
+| a5 corrected | 0.0570 | 0.0790 | **1.39** | 1.940 | 0.325 | **0.17** |
+
+**Marginal gain RISES (1.27-2.12x) and marginal damage FALLS (to 0.17-0.84x), in every
+cell.** The decoding loop pays its foldability up front and earns its property later. A
+marginal cost-benefit rule on these curves fires at round 0 or 1 at every exchange rate
+tried (lambda = 0.01-0.2 pool-SD per pLDDT point, median crossing round 0-1, 'never' 0-8%)
+-- i.e. it says *do not edit at all*, which is degenerate, and it says so because round 1
+is the single most expensive round in the trajectory.
+
+Read the other way, the same two curves are the argument for the opposite policy: within
+these ten rounds, **more rounds is the cost-benefit answer, not fewer.** That is §29's
+incidental finding (rounds 10->30 cost no further foldability while efficacy keeps growing)
+reproduced per round and per trajectory, at r10, on 160 trajectories per cell instead of a
+group mean. **R1 is discarded as a stopping rule** and is retained only as this measurement.
+
+### §75.3 R2 and R3 never fire
+
+Both calibrated against the contrast file's own 80 real held-out proteins. R2's threshold
+(L1 distance between the sequence's AA-frequency vector and the real mean) is set exactly
+as the gate was -- the cut that rejects 3 of 80 real proteins, L1 = 1.0559. R3 is the
+gate's own signed margin,
+
+    m(seq) = min( (n_unique - 8)/8, (12 - max_run)/12, (0.30 - max_frac)/0.30 )
+
+with `m < 0` asserted to agree with `is_degenerate_sequence` on all 9,680 sequences (rows +
+real), so the continuous extension IS the gate and not an eighth copy of it.
+
+| | round 0 | round 5 | round 9 | never fires |
+|---|---|---|---|---|
+| comp. distance (a5 corrected) | 0.4587 | 0.4439 | 0.4569 | **97.5%** |
+| gate margin (a5 corrected) | 0.4907 | 0.4855 | 0.4600 | **96.9%** |
+| fraction degenerate | 0.025 | 0.025 | 0.031 | -- |
+| pLDDT | 71.5 | 62.6 | 61.3 | -- |
+
+Neither moves. Composition distance is flat to the third decimal while pLDDT falls ~10
+points; the degenerate fraction sits at 2.5-3.1% at EVERY round, which is the gate's
+calibrated rate on our output (2.9%) and does not grow with editing. As stopping rules both
+fire in 2.5-5% of trajectories, i.e. they select the few that were already degenerate
+rather than detecting degradation. **R2 and R3 are discarded.**
+
+This is the fourth statistic in a row to be flat along the loop (d, delta_d, resid at the
+sequence level pending §74 check 3, now composition and complexity) while pLDDT falls
+12-16%. The pattern is now strong enough to state as a finding in its own right: **what the
+decoding loop destroys is not visible in composition, in complexity, or in the prior's
+price -- it is visible only in the fold.** Any stopping rule on this branch has to either
+fold (expensive, and the honest option) or be abandoned in favour of a constant R.
+
+Incidental: the gate rejects 2/80 of THIS pool's real proteins (median margin +0.535),
+against the 3/80 quoted from the earlier calibration set -- a different 80 proteins, not a
+contradiction, but quote the set with the rate.
+
+### §75.4 Status
+
+Closed by these three steps: **S1** (no mechanism), **R1**, **R2**, **R3** (none fires).
+Unlaunched and now unmotivated: step 4 (S1 as a score). Still open and still the plan's own
+ordering: **S2** (the displacement's direction, a scoring pass) and **S3** (`L` with
+shared-t in an arm, 1-2 cells) -- S3 remains the one candidate with a credential in the
+right job, and its fix has never been measured in an arm.
