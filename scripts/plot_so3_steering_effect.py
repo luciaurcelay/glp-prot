@@ -2,7 +2,8 @@
 """SO3's efficacy figure: bidirectional steering of three properties, with and without the
 GLP correction.
 
-A presentation cut of `plot_divergence_three_properties.py --mode directions`, and it
+A presentation cut of `plot_divergence_three_properties.py --mode directions` -- legend only,
+no title/conditions/axis-label text: the LaTeX caption carries them, and it
 imports that analysis's `load`/`cell` so the row set and the steering-attributable
 differencing have ONE definition (`analyze_cross_property.py`, the efficacy table
 tab:steer-efficacy).
@@ -54,7 +55,7 @@ RUNS = [("steering_diffmean_hydro_rel_gravy_n40", "Hydrophobicity", "GRAVY"),
         ("steering_diffmean_instability_rel_instability_n40", "Instability",
          "Guruprasad index")]
 #: colour = arm, line = direction. Two visual channels, two variables, no third.
-ARMS = [(False, "without the GLP correction", style.ORANGE_MID),
+ARMS = [(False, "naive", style.ORANGE_MID),
         (True, "with the GLP correction", style.PURPLE_DARK)]
 DIRECTIONS = [("up", "-", "o"), ("down", (0, (2.2, 1.8)), "s")]
 
@@ -117,7 +118,7 @@ def main() -> None:
         raise SystemExit(f"runs do not share an alpha grid: {sorted(grids)}")
     alphas = sorted(grids.pop())
 
-    fig, axes = plt.subplots(1, 3, figsize=(10.6, 4.0))
+    fig, axes = plt.subplots(1, 3, figsize=(10.6, 2.75))
     fig.patch.set_facecolor(style.SURFACE)
     for ax, (R, title, unit) in zip(axes, runs):
         panel(ax, R, alphas, title, unit)
@@ -128,19 +129,14 @@ def main() -> None:
     proxies = [Line2D([], [], color=c, lw=2.2, label=l) for _c, l, c in ARMS] + \
               [Line2D([], [], color=style.MUTED, lw=1.6, ls=ls, marker=mk, ms=4,
                       label=f"steered {d}") for d, ls, mk in DIRECTIONS]
-    fig.suptitle("Steering three whole-sequence properties, in both directions",
-                 fontsize=11.5, color=style.INK, x=0.008, ha="left", y=0.985)
-    fig.text(0.008, 0.925,
-             "ESM-2-8M. 40 held-out start proteins per direction, 30 decoding rounds at "
-             "10% of L, degenerate sequences gated out.\nEach arm differenced against its "
-             "own alpha=0 run; bars are SEM. Panel y units differ and are not comparable.",
-             fontsize=8.5, color=style.MUTED, ha="left", va="top")
-    fig.legend(handles=proxies, loc="upper right", bbox_to_anchor=(0.995, 0.995),
-               ncol=2, frameon=False, fontsize=8.5, handlelength=2.2,
-               columnspacing=1.4, labelcolor=style.INK)
-    fig.text(0.5, 0.04, "steering strength alpha (units of the contrast vector's norm)",
-             fontsize=9, color=style.INK, ha="center")
-    fig.tight_layout(rect=(0, 0.075, 1, 0.885))
+    # No title, no conditions block, no x-axis label: this is the paper cut, and the
+    # LaTeX caption carries all three. The conditions the docstring lists are NOT
+    # optional -- a figure that states none of them is the mistake this script was
+    # written to fix -- so they must appear in the caption wherever it is included.
+    fig.legend(handles=proxies, loc="upper center", bbox_to_anchor=(0.5, 0.995),
+               ncol=len(proxies), frameon=False, fontsize=8.5, handlelength=2.2,
+               columnspacing=1.6, labelcolor=style.INK)
+    fig.tight_layout(rect=(0, 0.0, 1, 0.905))
     out = Path(args.outdir) / "so3_steering_effect.png"
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, dpi=220, facecolor=style.SURFACE)

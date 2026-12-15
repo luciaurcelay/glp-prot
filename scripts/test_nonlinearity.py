@@ -42,6 +42,10 @@ def main():
     ap.add_argument("--n-test", type=int, default=20000, help="residues sampled from "
                                                                "'test' to report R^2 on")
     ap.add_argument("--n-shards-per-split", type=int)
+    ap.add_argument("--restart", action="store_true",
+                    help="discard falsification_partial.jsonl instead of resuming from it — "
+                         "required whenever the concept pool changes (a different "
+                         "--probing-json or --n-shards-per-split)")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
@@ -91,20 +95,55 @@ def main():
     Fsae_tr = bl.sae_bank(sae, a_tr).numpy()
     Fsae_te = bl.sae_bank(sae, a_te).numpy()
 
-    mn_cache = {}   # u -> (meta_neuron_bank(train), meta_neuron_bank(test)) — one forward pass per u
-    results = []
+    # All winners share ONE design matrix (Fsae_tr), so the ridge fit is batched per u:
+    # see fz.regress_on_sae_dict_multi for why per-concept fits cost ~2 min each.
+    partial = run.metrics_dir / "falsification_partial.jsonl"
+    done = {}
+    if partial.exists() and not args.restart:
+        for line in partial.read_text().splitlines():
+            if line.strip():
+                row = json.loads(line)
+                done[row["concept"]] = row
+        print(f"[test_nonlinearity] resuming: {len(done)} concept(s) already in {partial.name}")
+    elif partial.exists():
+        partial.unlink()   # --restart must TRUNCATE, not just ignore: the handle below appends
+
+    by_u = {}
     for w in winners:
-        u, fi, concept = w["u"], w["feature_index"], w["concept"]
-        if u not in mn_cache:
+        by_u.setdefault(w["u"], []).append(w)
+
+    results = []
+    checked = False
+    with open(partial, "a") as fh:
+        for u, group in sorted(by_u.items()):
+            todo = [w for w in group if w["concept"] not in done]
+            results.extend(done[w["concept"]] for w in group if w["concept"] in done)
+            if not todo:
+                continue
             mn_tr = meta_neuron_bank(model, z_tr, u, device=device).numpy()
             mn_te = meta_neuron_bank(model, z_te, u, device=device).numpy()
-            mn_cache[u] = (mn_tr, mn_te)
-        mn_tr, mn_te = mn_cache[u]
-        r2 = fz.regress_on_sae_dict(Fsae_tr, mn_tr[:, fi], Fsae_te, mn_te[:, fi])
-        res = fz.FalsificationResult(concept=concept, u=u, feature_index=fi, r2=r2,
-                                     n_train=len(i_tr), n_test=len(i_te))
-        results.append(res.to_dict())
-        print(f"[test_nonlinearity] {concept[:44]:<44} u={u} unit={fi:<6} R2={r2:.3f}", flush=True)
+            fis = [w["feature_index"] for w in todo]
+            print(f"[test_nonlinearity] u={u}: batched ridge over {len(todo)} target(s)", flush=True)
+            r2s = fz.regress_on_sae_dict_multi(Fsae_tr, mn_tr[:, fis], Fsae_te, mn_te[:, fis])
+
+            if not checked:   # the batched fit must reproduce the one-target path it replaces
+                checked = True
+                solo = fz.regress_on_sae_dict(Fsae_tr, mn_tr[:, fis[0]], Fsae_te, mn_te[:, fis[0]])
+                d = abs(solo - r2s[0])
+                print(f"[test_nonlinearity] batch check on {todo[0]['concept'][:40]}: "
+                      f"batched {r2s[0]:.4f} vs per-concept {solo:.4f}  (|d|={d:.1e})", flush=True)
+                assert d < 5e-3, (f"batched ridge disagrees with the per-concept fit "
+                                  f"({r2s[0]} vs {solo}) — do not trust these R^2")
+
+            for w, r2 in zip(todo, r2s):
+                res = fz.FalsificationResult(concept=w["concept"], u=u,
+                                             feature_index=w["feature_index"], r2=float(r2),
+                                             n_train=len(i_tr), n_test=len(i_te)).to_dict()
+                results.append(res)
+                fh.write(json.dumps(res) + "\n")
+                print(f"[test_nonlinearity] {w['concept'][:44]:<44} u={u} "
+                      f"unit={w['feature_index']:<6} R2={r2:.3f}", flush=True)
+            fh.flush()
 
     dist = fz.r2_distribution(results)
     print(f"[test_nonlinearity] R^2 distribution: mean {dist['mean']:.3f}  median {dist['median']:.3f}  "

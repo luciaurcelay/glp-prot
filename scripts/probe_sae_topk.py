@@ -109,6 +109,10 @@ def main():
     if partial.exists() and not args.restart:
         results = [json.loads(l) for l in partial.read_text().splitlines() if l.strip()]
         print(f"[probe_sae_topk] resuming: {len(results)} (concept, k) probes already done")
+    elif partial.exists():
+        partial.unlink()   # --restart must TRUNCATE: the file is reopened in append mode
+                           # below, so merely ignoring it leaves the old rows in place and
+                           # the next resume treats a stale concept pool as already done.
     done = {(r["concept"], r["k"]) for r in results}
 
     for ci, concept in enumerate(concepts, 1):

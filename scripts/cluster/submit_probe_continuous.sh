@@ -38,4 +38,8 @@ ARGS=(--config "$CONFIG")
 [ -n "$CKPT" ] && ARGS+=(--ckpt "$CKPT")
 [ -n "$SCALER" ] && ARGS+=(--scaler "$SCALER")
 
-python scripts/probe_continuous.py "${ARGS[@]}"
+# Anything past arg 4 is forwarded verbatim (e.g. --max-proteins, --skip-leakage-check).
+# NB probe_continuous.py has no --metrics-suffix: it overwrites metrics/probing_continuous
+# .json in place, so copy a published one aside before re-running at a different
+# --max-proteins (the _n2000 file is that convention).
+python scripts/probe_continuous.py "${ARGS[@]}" "${@:5}"

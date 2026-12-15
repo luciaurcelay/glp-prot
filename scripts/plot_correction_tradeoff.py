@@ -25,6 +25,7 @@ the full 9-cell grid finds there.
 Usage:
     python scripts/plot_correction_tradeoff.py
     python scripts/plot_correction_tradeoff.py --metric ptm
+    python scripts/plot_correction_tradeoff.py --instruments full   # 9-cell grid, 8M + 650M
 """
 from __future__ import annotations
 
@@ -99,6 +100,9 @@ def main() -> None:
     ap.add_argument("--n-boot", type=int, default=600)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default=None)
+    ap.add_argument("--instruments", default=None,
+                    help="comma-separated indices into INSTRUMENTS to draw (default all); "
+                         "'full' = the 9-cell grid at both sizes")
     args = ap.parse_args()
 
     alphas = tuple(float(a) for a in args.alphas.split(","))
@@ -106,8 +110,14 @@ def main() -> None:
     H.DELTA_COL = "delta_gravy"
     ylab = {"plddt": "pLDDT", "ptm": "pTM"}[args.metric]
 
+    insts = INSTRUMENTS
+    if args.instruments == "full":
+        insts = [i for i in INSTRUMENTS if i[3] == FULL]
+    elif args.instruments:
+        insts = [INSTRUMENTS[int(i)] for i in args.instruments.split(",")]
+
     panels = []
-    for label, root, tag, cells in INSTRUMENTS:
+    for label, root, tag, cells in insts:
         d = panel_data(root, tag, cells, args.metric, alphas, args.n_boot, args.seed)
         if d is None:
             print(f"  skipped (cells missing): {label.replace(chr(10), ' ')}")

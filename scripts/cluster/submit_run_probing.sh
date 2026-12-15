@@ -53,5 +53,7 @@ CKPT_ARGS=()
 # (docs/plan_650m_scaling.md stage 1).
 METHOD_ARGS=()
 [ -n "${METHODS:-}" ] && METHOD_ARGS=(--methods "$METHODS")
+# Anything past arg 6 is forwarded verbatim to run_probing.py (e.g. --metrics-suffix to
+# write beside a published probing.json instead of over it, --skip-leakage-check).
 python scripts/run_probing.py --config "$CONFIG" --metric "$METRIC" "${SHARD_ARGS[@]}" \
-  "${EVAL_ARGS[@]}" "${CKPT_ARGS[@]}" "${METHOD_ARGS[@]}"
+  "${EVAL_ARGS[@]}" "${CKPT_ARGS[@]}" "${METHOD_ARGS[@]}" "${@:7}"

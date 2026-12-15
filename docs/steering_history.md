@@ -6819,3 +6819,114 @@ still a hypothesis.
 
 **Not done, deliberately:** no `--density-shared-t` flag, no steering cell. This step was
 scoped to the reliability numbers.
+
+## §73 Feasible-set method (price floor + stop): the free checks, before any cell (2026-12-15)
+
+A proposed method: price every candidate edit under the prior,
+`d_p = ||C(E(h_p)) - E(h_p)||` (E = push by `alpha*sigma*v`, C = the SDEdit correction),
+keep `eligible = {p : d_p < theta}`, order the eligible by Huang's own site score
+`s_p = cos(h_p, sigma*v)` (lowest first), **stop when the eligible set empties** — so R is an
+outcome, not a setting, and ASPO is its `theta = inf`, fixed-R ablation. Checks 4a (is the
+price a second statistic?), 4c (is it reliable enough to threshold?) and 4b (does it track
+foldability?) were specified as gates **before** any arm runs. All three are done; **nothing
+from the arm table (A–F) has been launched.**
+
+Scripts: `adhoc_feasible_set_checks.py` (4a+4c, `submit_adhoc_feasible_checks.sh`),
+`adhoc_displacement_vs_fold.py` (4b, `submit_adhoc_displacement_fold.sh`). Data under
+`$GLP_RUNS_ROOT/feasible_set_checks{,_a1}/`. Both hosts at the **1B prior**, gravy,
+t_start 0.7, 20 steps, the same 20 held-out proteins §72/§72.1 use. Each host needs its own
+contrast file (d=320 vs d=1280); the script hard-fails on a mismatch rather than running.
+
+### §73.1 4a — two statistics at 8M, one at 650M
+
+Per-protein Spearman (pooling over proteins would add between-protein agreement the rule
+never uses — the §72 ICC point), against the 160-draw L and the production R=4 one:
+
+| | 8M a=5 | 8M a=1 | 650M a=5 | 650M a=1 |
+|---|---|---|---|---|
+| rho(L, d) clean | **+0.426** | +0.252 | **+0.641** | **+0.777** |
+| rho(L, d) production | +0.137 | +0.078 | +0.248 | +0.287 |
+| rho(d, s_p) | +0.246 | +0.008 | +0.059 | +0.178 |
+| rho(L, s_p) | +0.116 | +0.116 | +0.317 | +0.317 |
+
+Spreads are large and the sign of `rho(d, s_p)` **flips by protein** (8M a=5: −0.52 to +0.72),
+so the floor and the ordering are independent on average but not protein by protein.
+Disattenuating the production value by the two scores' measured reliabilities puts the true
+rho near 0.5 (8M) and 0.65–0.8 (650M).
+
+### §73.2 4c — and the two findings are the same finding
+
+Reliability of `d_p`, R=1 being production (one SDEdit draw per round). `nk` = normalised
+top-k overlap on the **high-d tail**, the end theta declares ineligible.
+
+| host | a | variant | R | ICC | rho(rep,rep) | nk10% |
+|---|---|---|---|---|---|---|
+| 8M | 5 | **per-position eps** | **1** | **0.203** | **0.208** | **0.087** |
+| 8M | 5 | shared eps | 1 | 0.187 | 0.341 | 0.209 |
+| 8M | 5 | shared eps | 4 | 0.461 | 0.627 | 0.423 |
+| 8M | 1 | **per-position eps** | **1** | **0.103** | **0.121** | **0.030** |
+| 650M | 5 | **per-position eps** | **1** | **0.440** | **0.379** | **0.234** |
+| 650M | 5 | shared eps | 4 | 0.747 | 0.758 | 0.602 |
+| 650M | 1 | **per-position eps** | **1** | **0.522** | **0.451** | **0.337** |
+
+1. **At 8M `d_p` is LESS reliable than `L(h_p)`**, which §72.1 put at 0.231 normalised at
+   k=10%: 0.087 at a=5 and 0.030 at a=1. ~90% of the eligibility decision would be the eps
+   draw. The check's own instruction was to say so and reconsider; this says so.
+2. **Across host and alpha the two checks trade off against each other.** Wherever `d_p` is
+   reliable it is the loss again (650M a=1: nk10 0.337 **and** rho(L,d) 0.777); where it is a
+   genuinely new statistic it is noise (8M a=1: rho 0.252, nk10 0.030). Neither cell of 4a's
+   table is reached at either host — the method's two preconditions are **anti-correlated**.
+3. **Why: the price has almost no dynamic range.** The correction displaces every position by
+   about half its norm (d/||h|| = 0.509 at 8M, 0.483 at 650M, a=5) with a between-position
+   **CV of 3.8%**. Between-position SD 0.56 against single-draw noise SD 1.04 — the quantity
+   theta cuts is half the size of one measurement's error. This is §72's concentration
+   argument, on the price rather than the loss.
+4. **A global theta would partly threshold the PROTEIN, not the position.** Between-protein SD
+   exceeds within-protein SD: 0.79 vs 0.56 at 8M (1.4x), 4.50 vs 4.05 at 650M. §3's
+   calibration (theta = where X% of real residues are ineligible, one number per host) would
+   make some proteins near-fully eligible and others near-fully ineligible at round 0, and
+   rounds-survived would inherit that. A within-protein quantile avoids it and gives up the
+   transfer-by-construction argument that motivated the global version.
+
+### §73.3 4b — PARTIAL, by the rule written before the numbers
+
+No run logs displacement, so it was recomputed from the 2026-12-10 trajectory runs'
+per-round sequences (9,600 folded (sequence, round) rows, four mask fractions x both arms x
+3 alphas x both directions, `--mask-selection random` throughout — "across rules" is **not**
+tested). Within-round Spearman(d, pLDDT), which removes round index as a common cause:
+
+| round | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| rho | −0.039 | −0.080 | −0.132 | −0.151 | −0.184 | −0.200 | −0.204 | −0.192 | −0.192 | −0.198 |
+
+Mean −0.157, same sign in both arms at every round, so by the preregistered rule
+(|rho| >= 0.20 → PASS) this is **PARTIAL**: the design may proceed, and `pLDDT at stop` must
+be read as the real outcome rather than assumed. Two riders:
+
+- **pTM is not predicted at all** (within-round rho −0.02 to −0.10, pooled −0.049). The floor
+  is a pLDDT surrogate only, and §19.2/§56 are the standing reminder that the two metrics
+  disagree about this operator.
+- **At round 0 the correlation is zero** (−0.039, p=0.23). The link appears only as the loop
+  damages the sequence, so `d` reads "how far gone is this state", not "what would editing
+  here cost". The arm gap barely moves when matched on displacement (−1.09 → −0.72 pLDDT),
+  which is the favourable direction, but the raw gap is small enough that this is weak evidence.
+
+### §73.4 The finding that most constrains the design, and the repair it implies
+
+From 4b's own CSV, mean `d/||h||` by the row's alpha: **0.340 at a=0**, 0.358 at a=1, 0.556 at
+a=5. **At a=0 there is no edit, so two-thirds of the a=5 "price of editing" is not the edit —
+it is what SDEdit does to an untouched activation.** And across the loop the price is nearly
+constant (0.4127 → 0.4223 from round 0 to 9) while pLDDT falls 71.9 → 61.6: **the quantity the
+stopping rule watches barely moves while the thing it is supposed to protect collapses.** A
+theta floor on this would rarely fire from state, and when it fired it would be firing on the
+eps draw.
+
+This is §13 finding 1 in a new place (the correction moves things on its own, so never quote
+a raw corrected-vs-naive gap) and it has the same fix: **price the edit differentially, with
+common random numbers** — `||C(E(h))-E(h)|| - ||C(h)-h||` on the SAME eps, the estimator
+`paired_loss_delta` already uses for exactly this reason. That subtracts the corrector's own
+displacement and leaves the edit's. It costs one extra pass per round and is untested; it is
+the thing to measure before the arm table, not after.
+
+**Status: not launched.** Arms A–F, the theta calibration, and the 650M/charge/instability
+confirmations are all unstarted, per the stop condition.
