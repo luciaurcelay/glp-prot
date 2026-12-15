@@ -7021,6 +7021,164 @@ SD, so a global theta thresholds the protein) — neither free, neither measured
 arm. **Status: still not launched.** Arms A-F, the theta calibration, and the
 650M/charge/instability confirmations remain unstarted.
 
+## §74 Six free checks on resid(L | pppl) — the premise does not survive the move to residues
+
+Run 2026-12-15 (jobs 50181752 = checks 1/2/5/6 both hosts, 50181937 = checks 3/4 over the
+9,600 trajectory rows). Scripts `adhoc_resid_site_checks.py`, `adhoc_resid_rounds.py`.
+**Nothing launched.**
+
+Two corrections to the framing, both handled rather than worked around:
+
+* **§21.5's `resid` is a SEQUENCE-level statistic** — one loss and one pppl per generation,
+  regressed across a run. A site rule needs it per RESIDUE, and a per-residue
+  pseudo-perplexity exists nowhere in the record: `run_steering.pseudo_perplexity`
+  (run_steering.py:1745) masks each residue one at a time and then averages the NLLs away.
+  The new helper keeps that vector and **asserts** `exp(mean(nll))` equals production's
+  scalar on the same sequence (8.618589 / 5.500218, exact), so this is a decomposition of
+  the one definition, not an eighth copy of it.
+* **alpha does not enter checks 1, 2, 5 or 6.** `L(h_p)`, `pppl_p`, `resid_p` and
+  `s_p = cos(h_p, sigma*v)` are all read off the real protein BEFORE any push, so unlike
+  §73's price none is a function of alpha. The alpha grid is empty there; one number per
+  host, nothing to pool. (sigma = ±1 does flip `s_p`, so both directions are reported.)
+
+### §74.1 Check 1 — there is no residue-level redundancy to remove
+
+| per protein, n=20 | 8M | 650M |
+|---|---|---|
+| rho(L, pppl) **per residue** | **-0.007** | **-0.229** |
+| rho(L, resid) | **+0.974** | **+0.934** |
+
+§21.5's -0.589 is a correlation between SEQUENCES and it does not survive the move to
+residues: the prior's per-residue opinion and ESM's per-residue likelihood are essentially
+unrelated. So residualising removes nothing and **`resid` is `L` at rho = 0.93-0.97**. The
+motivation — "isolate the part pppl does not already contain" — describes a redundancy
+that exists only between sequences.
+
+### §74.2 Check 2 — the site-rule route is closed by redundancy, not by noise
+
+Normalised top-k overlap on the tail the rule selects, R=1 = production:
+
+| | nk3 | nk10 | ICC | rho |
+|---|---|---|---|---|
+| 8M `L` shared-t | 0.146 | 0.163 | 0.107 | 0.238 |
+| 8M **`resid`** | 0.144 | 0.160 | 0.192 | 0.236 |
+| 650M `L` shared-t | 0.352 | 0.354 | 0.124 | 0.488 |
+| 650M **`resid`** | 0.348 | 0.348 | 0.355 | 0.484 |
+
+Not "near" L — identical to three decimals, because it is L. The prediction written before
+the run (pppl is deterministic, so `resid` inherits all of L's noise and should land near
+L, not above) holds, for a stronger reason than stated.
+
+**One trap inside this, worth keeping.** `resid`'s ICC nearly triples (0.124 -> 0.355 at
+650M) while every ranking statistic is unchanged: residualising per draw subtracts that
+draw's intercept, which removes the between-draw level shift shared-t induces (within_sd
+0.287 -> 0.137, between_sd untouched at 0.100). **ICC improves for a reason that cannot
+help a site rule**, since a per-draw constant does not reorder positions. Had ICC been the
+reported statistic this would have read as a win. The operative statistic is top-k overlap.
+
+Same-run control: `L` shared-t at R=4 gives 0.342 (8M) / 0.532 (650M) at k=10%,
+reproducing §72.1's 0.346 / 0.545 — the pipeline is the same one.
+
+### §74.3 Check 3 — sequence-level `resid` is flat along the loop too
+
+Within alpha x arm, round 0 -> 9, Kendall tau against round:
+
+| cell | resid_pooled tau | resid_perprot tau | L_seq tau | pppl tau | pLDDT tau |
+|---|---|---|---|---|---|
+| a0 naive | -0.005 | -0.017 | -0.025 | +0.022 | **-0.133** |
+| a1 corrected | +0.008 | -0.000 | -0.006 | +0.024 | **-0.141** |
+| a5 naive | -0.027 | -0.014 | -0.060 | +0.059 | **-0.148** |
+| a5 corrected | -0.015 | -0.022 | -0.046 | +0.053 | **-0.131** |
+
+`resid` does not move, under either fit (pooled, §21.5's convention; per init protein,
+§74's rule) — the two agree, so the ambiguity was immaterial. `L_seq` is flat as well,
+which is §30 again. `pppl` rises +2.1..+6.2% with tau +0.022..+0.059, comparable to
+`delta_d`'s +0.020..+0.055 and equally unusable. **Check 3 fails**, so by the spec's own
+gating the stopping rule has to come from check 4's regression or not at all.
+
+Presentational note: percentage change of a residual is meaningless (its mean is ~0 by
+construction, which is why the script's % column prints values like -752%). Read tau and
+the absolute levels, not the percentage.
+
+### §74.4 Check 4 — R is a constant, and the constant is the whole budget
+
+Oracle round per trajectory = the round maximising property gain subject to retaining that
+trajectory's OWN round-0 pLDDT (pairing, not a pLDDT filter). Gated and ungated agree
+throughout; ungated shown.
+
+| alpha | arm | n_traj | **no qualifying round** | mean | sd | mode |
+|---|---|---|---|---|---|---|
+| 0 | naive | 160 | **96** | 4.80 | 2.88 | 2 |
+| 1 | corrected | 160 | **88** | 5.08 | 2.99 | 9 |
+| 5 | naive | 160 | **91** | 5.67 | 3.12 | 9 |
+| 5 | corrected | 160 | **84** | 6.54 | 2.66 | 9 |
+
+**In 53-61% of trajectories no round qualifies at all** — nothing in ten rounds gains
+property while keeping the state's own round-0 foldability. Among those that do, the spread
+is wide (sd ~3 rounds), so the oracle is not a constant.
+
+But the constant-R baseline nearly matches it anyway:
+
+| alpha | arm | best R | best-R gain | oracle gain | regret |
+|---|---|---|---|---|---|
+| 1 | corrected | **9** | 0.043 | 0.097 | 0.054 |
+| 5 | naive | **9** | 0.093 | 0.135 | 0.042 |
+| 5 | corrected | **9** | 0.195 | 0.243 | 0.048 |
+
+Achieved gain rises monotonically in R in every cell and **the best constant R is the last
+round available** (9, or 7-8 where the gain is near-zero anyway). Regret is 0.042-0.055
+property units — about 20% of the oracle's gain at alpha=5, and ~90% of it at alpha=0 where
+there is nothing to win. This is §75.2's front-loaded-damage/back-loaded-gain structure seen
+from the other side, and it says the same thing: **spend the whole budget.**
+
+And nothing predicts the oracle round except the fold itself. Spearman(signal at round 0,
+oracle round): `resid` -0.32..+0.06, `L_seq` -0.28..+0.14, `pppl` -0.10..+0.35, `d_rel`
+-0.21..+0.06, `delta_rel` -0.05..+0.24, composition -0.20..+0.18 — no sign is consistent
+across the six cells. The one consistent predictor is **round-0 pLDDT itself** (-0.37 to
+-0.45 in four of six cells), which is mechanical (a high starting pLDDT makes the constraint
+harder to keep later) and requires folding, the expense the rule was meant to avoid.
+
+### §74.5 Checks 5 and 6 — rho(L, s_p), and the intersection selects from the middle
+
+**Check 5, rho(., s_p) per protein — first measurement of rho(L, s_p):**
+
+| | mean | sd | range | n>0 / n<0 |
+|---|---|---|---|---|
+| 8M L vs s_p | +0.116 | 0.308 | -0.43..+0.65 | 13 / 7 |
+| 650M **L vs s_p** | **+0.317** | 0.335 | -0.42..+0.76 | **17 / 3** |
+| 650M pppl vs s_p | -0.169 | 0.206 | -0.46..+0.22 | 4 / 16 |
+
+At 650M the loss and the relatedness score are positively correlated in 17 of 20 proteins,
+so the intersection's two parents are not independent axes there. At 8M it is weak with the
+sign flipping in 7 of 20 — the §73.4 pattern where a mean near zero hides flipping signs,
+which is why the distribution is reported and not the mean.
+
+**Check 6, the dry run** (both scores converted to badness first: relatedness is worst at
+LOW cosine, the loss at HIGH value):
+
+| host | dir | T% | k_final% | J vs score | J vs s_p | parent overlap (chance) |
+|---|---|---|---|---|---|---|
+| 8M | up | 1.0 | 9.6 | 0.100 | 0.200 | 0.075 (1%) |
+| 8M | up | 10.0 | 33.6 | 0.190 | 0.228 | 0.129 (10%) |
+| 650M | up | 1.0 | 17.4 | 0.133 | 0.083 | 0.000 (1%) |
+| 650M | down | 10.0 | 24.7 | 0.330 | 0.288 | 0.202 (10%) |
+
+No Jaccard exceeds 0.33, so the set is not either parent. But `k_final` is **10-17x the
+budget at T=1%** and 25-40% of the protein at T=10%: to find T positions both rankings call
+bad you must descend most of the way into both, so the selected set is built largely from
+positions each parent ranks MEDIOCRE. Parent overlap runs at 1-2x chance, consistent with
+check 5's rho. Formally this is the spec's "otherwise" box, but it is adjacent to the
+`k_final ~ L/2` reading, and the intersection's structural argument (an empty pool giving a
+stopping criterion for free) died with the floor in §73. **Not worth a cell**; §43's chord
+verdict covers what remains.
+
+### §74.6 Status
+
+Closed: `resid(L | pppl)` as a site rule (§74.1/§74.2, by redundancy), `resid` as a
+stopping signal (§74.3, flat), the symmetric intersection (§74.5). Established: rho(L, s_p)
+is positive and non-trivial at 650M (which is what §75's S1 was built on), and **R is a
+constant equal to the whole budget** (§74.4). Nothing launched.
+
 ## §75 Six candidates for site selection and stopping — the three free steps
 
 Steps 1-3 of the §75 plan, all free (no GPU, no model, no generation): the S1 pre-check on
@@ -7106,8 +7264,8 @@ calibrated rate on our output (2.9%) and does not grow with editing. As stopping
 fire in 2.5-5% of trajectories, i.e. they select the few that were already degenerate
 rather than detecting degradation. **R2 and R3 are discarded.**
 
-This is the fourth statistic in a row to be flat along the loop (d, delta_d, resid at the
-sequence level pending §74 check 3, now composition and complexity) while pLDDT falls
+This is the fourth statistic in a row to be flat along the loop (d, delta_d, sequence-level
+resid and L_seq per §74.3, now composition and complexity) while pLDDT falls
 12-16%. The pattern is now strong enough to state as a finding in its own right: **what the
 decoding loop destroys is not visible in composition, in complexity, or in the prior's
 price -- it is visible only in the fold.** Any stopping rule on this branch has to either
