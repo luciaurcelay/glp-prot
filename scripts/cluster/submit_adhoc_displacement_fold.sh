@@ -37,5 +37,5 @@ python scripts/adhoc_displacement_vs_fold.py \
   --scaler "$TRAINED/checkpoints/rep_statistics.pt" \
   --contrast "$CONTRAST" \
   --runs "${RUNS[@]}" \
-  --out "$GLP_RUNS_ROOT/feasible_set_checks" \
+  --out "${GLP_OUT:-$GLP_RUNS_ROOT/feasible_set_checks_delta}" \
   "$@"

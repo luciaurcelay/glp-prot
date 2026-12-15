@@ -28,6 +28,20 @@ The reliability tail that matters for THIS method is the **high-`d_p` end** -- t
 set theta declares ineligible -- so top-k is taken there, at the k's theta would plausibly
 be calibrated to (10-20%) as well as at the T-budget k's for comparability with §72.1.
 
+**Amended 2026-12-15 (§73.5): the differential price.** §73.4 found that two thirds of
+`d_p` is the corrector's own displacement on an untouched activation (d/||h|| = 0.340 at
+alpha=0 vs 0.556 at alpha=5), and that it is flat across the decoding loop while pLDDT
+collapses. So every statistic here is now computed for THREE scores, under common random
+numbers -- the same epsilon row integrates the pushed and the unpushed activation:
+
+    d_p       = ||C(E(h_p)) - E(h_p)||                  the raw price (§73.1/§73.2)
+    d_base_p  = ||C(h_p) - h_p||                        the corrector's own displacement
+    delta_d_p = d_p - d_base_p                          the price OF THE EDIT
+
+`delta_d` is the quantity the method should have been thresholding. Its reliability is not
+guaranteed to be better than `d`'s: CRN cancels the shared noise, but differencing two
+noisy norms can also subtract the signal. That is the measurement, not an assumption.
+
 Scope: reliability and redundancy only. Nothing here says the feasible set helps.
 
 Usage (GPU, minutes):
@@ -79,20 +93,32 @@ def displacement(model, scaler, pushed_raw: torch.Tensor, eps: torch.Tensor,
     return (corrected - pushed_raw).norm(dim=-1).double().cpu().numpy()
 
 
-def draw_displacements(model, scaler, pushed_raw: torch.Tensor, n_draws: int,
-                       shared_eps: bool, t_start: float, num_steps: int,
-                       generator: torch.Generator) -> np.ndarray:
-    """(n_draws, L) displacements, one independent SDEdit draw per row."""
+def draw_displacements(model, scaler, pushed_raw: torch.Tensor, base_raw: torch.Tensor,
+                       n_draws: int, shared_eps: bool, t_start: float, num_steps: int,
+                       generator: torch.Generator) -> tuple:
+    """(n_draws, L) displacements for the pushed and the UNPUSHED activation, paired.
+
+    Both are integrated under the **same epsilon row** (common random numbers, the same
+    device `paired_loss_delta` uses), so the difference
+
+        delta_d_p = ||C(E(h_p)) - E(h_p)|| - ||C(h_p) - h_p||
+
+    subtracts the corrector's own displacement on an untouched activation. §73.4 measured
+    that term at two thirds of the raw price (d/||h|| = 0.340 at alpha=0 vs 0.556 at
+    alpha=5), which is why the raw price barely moves while pLDDT collapses.
+    """
     L, d = pushed_raw.shape
-    out = np.empty((n_draws, L), dtype=np.float64)
+    push = np.empty((n_draws, L), dtype=np.float64)
+    base = np.empty((n_draws, L), dtype=np.float64)
     for i in range(n_draws):
         shape = (1, d) if shared_eps else (L, d)
         eps = torch.randn(shape, device=pushed_raw.device, generator=generator,
                           dtype=pushed_raw.dtype)
         if shared_eps:
             eps = eps.expand(L, d)
-        out[i] = displacement(model, scaler, pushed_raw, eps, t_start, num_steps)
-    return out
+        push[i] = displacement(model, scaler, pushed_raw, eps, t_start, num_steps)
+        base[i] = displacement(model, scaler, base_raw, eps, t_start, num_steps)
+    return push, base
 
 
 def top_set(score: np.ndarray, T: int, high: bool = True) -> set:
@@ -181,35 +207,48 @@ def main() -> None:
         g2 = torch.Generator(device=device); g2.manual_seed(args.seed * 104729 + n)
         L_prod = draw_losses(model, scaler.standardize(h), 4, False, g2).mean(axis=0)
 
-        d_by_var = {}
+        draws_by = {}
         for shared in (False, True):
+            var = "shared_eps" if shared else "per_position_eps"
             gg = torch.Generator(device=device)
             gg.manual_seed(args.seed * 31337 + n * 2 + int(shared))
-            draws = draw_displacements(model, scaler, pushed, args.n_draws, shared,
-                                       args.t_start, args.num_steps, gg)
-            d_by_var["shared_eps" if shared else "per_position_eps"] = draws
-            for R in (1, 4):
-                if args.n_draws // R >= 2:
-                    r = reliability(draws, R)
-                    r.update({"host": args.host, "seq": n, "L": L,
-                              "variant": "shared_eps" if shared else "per_position_eps"})
-                    rel_rows.append(r)
+            push, base = draw_displacements(model, scaler, pushed, h, args.n_draws,
+                                            shared, args.t_start, args.num_steps, gg)
+            draws_by[("d", var)] = push
+            draws_by[("delta_d", var)] = push - base
+            draws_by[("d_base", var)] = base
+            for score in ("d", "delta_d"):
+                for R in (1, 4):
+                    if args.n_draws // R >= 2:
+                        r = reliability(draws_by[(score, var)], R)
+                        r.update({"host": args.host, "seq": n, "L": L,
+                                  "score": score, "variant": var})
+                        rel_rows.append(r)
 
-        d_clean = d_by_var["per_position_eps"].mean(axis=0)
-        d_prod = d_by_var["per_position_eps"][0]        # what one production round sees
-        rows_4a.append({
-            "host": args.host, "seq": n, "L": L,
-            "rho_L_d_clean": float(spearmanr(L_clean, d_clean).statistic),
-            "rho_L_d_production": float(spearmanr(L_prod, d_prod).statistic),
-            "rho_d_s": float(spearmanr(d_clean, s_p).statistic),
-            "rho_L_s": float(spearmanr(L_clean, s_p).statistic),
-            "d_mean": float(d_clean.mean()), "d_cv": float(d_clean.std() / d_clean.mean()),
-            "h_norm_mean": float(h.norm(dim=-1).mean()),
-        })
-        print(f"  [{n + 1}/{len(seqs)}] L={L:3d} rho(L,d)={rows_4a[-1]['rho_L_d_clean']:+.3f} "
-              f"(prod {rows_4a[-1]['rho_L_d_production']:+.3f})  "
-              f"rho(d,s)={rows_4a[-1]['rho_d_s']:+.3f}  "
-              f"d/||h||={d_clean.mean() / rows_4a[-1]['h_norm_mean']:.3f}", flush=True)
+        row = {"host": args.host, "seq": n, "L": L,
+               "rho_L_s": float(spearmanr(L_clean, s_p).statistic),
+               "h_norm_mean": float(h.norm(dim=-1).mean())}
+        for score in ("d", "delta_d", "d_base"):
+            clean = draws_by[(score, "per_position_eps")].mean(axis=0)
+            prod = draws_by[(score, "per_position_eps")][0]   # one production round
+            row[f"rho_L_{score}_clean"] = float(spearmanr(L_clean, clean).statistic)
+            row[f"rho_L_{score}_production"] = float(spearmanr(L_prod, prod).statistic)
+            row[f"rho_{score}_s"] = float(spearmanr(clean, s_p).statistic)
+            row[f"{score}_mean"] = float(clean.mean())
+            row[f"{score}_sd"] = float(clean.std(ddof=1))
+            row[f"{score}_cv"] = float(clean.std(ddof=1) / abs(clean.mean()))
+        # is the differential a relabelling of the raw price, position by position?
+        row["rho_d_delta"] = float(spearmanr(
+            draws_by[("d", "per_position_eps")].mean(axis=0),
+            draws_by[("delta_d", "per_position_eps")].mean(axis=0)).statistic)
+        rows_4a.append(row)
+        print(f"  [{n + 1}/{len(seqs)}] L={L:3d} "
+              f"rho(L,d)={row['rho_L_d_clean']:+.3f} "
+              f"rho(L,Dd)={row['rho_L_delta_d_clean']:+.3f} "
+              f"rho(Dd,s)={row['rho_delta_d_s']:+.3f} "
+              f"rho(d,Dd)={row['rho_d_delta']:+.3f} "
+              f"Dd/d={row['delta_d_mean'] / row['d_mean']:+.3f} "
+              f"cv(Dd)={row['delta_d_cv']:.3f}", flush=True)
 
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     with open(out / f"check4a_{args.host}.csv", "w", newline="") as fh:
@@ -225,37 +264,57 @@ def main() -> None:
         return a.mean(), a.std(ddof=1), a.min(), a.max()
 
     print(f"\n==== 4a: one definition or two? per-protein Spearman, n={len(rows_4a)} ====")
-    print(f"{'pair':>28} {'mean':>7} {'sd':>6} {'min':>7} {'max':>7}")
-    for key, label in [("rho_L_d_clean", "L(h) vs d  (clean)"),
-                       ("rho_L_d_production", "L(h) vs d  (production)"),
-                       ("rho_d_s", "d vs s_p  (floor vs order)"),
-                       ("rho_L_s", "L(h) vs s_p")]:
+    print(f"{'pair':>34} {'mean':>7} {'sd':>6} {'min':>7} {'max':>7}")
+    keys_4a = [("rho_L_d_clean", "L(h) vs d        (clean)"),
+               ("rho_L_d_production", "L(h) vs d        (production)"),
+               ("rho_L_delta_d_clean", "L(h) vs delta_d  (clean)"),
+               ("rho_L_delta_d_production", "L(h) vs delta_d  (production)"),
+               ("rho_L_d_base_clean", "L(h) vs d_base   (clean)"),
+               ("rho_d_s", "d vs s_p  (floor vs order)"),
+               ("rho_delta_d_s", "delta_d vs s_p"),
+               ("rho_L_s", "L(h) vs s_p"),
+               ("rho_d_delta", "d vs delta_d  (same thing?)")]
+    for key, label in keys_4a:
         m, s, lo, hi = dist(key)
-        print(f"{label:>28} {m:+7.3f} {s:6.3f} {lo:+7.3f} {hi:+7.3f}")
+        print(f"{label:>34} {m:+7.3f} {s:6.3f} {lo:+7.3f} {hi:+7.3f}")
+
+    print(f"\n---- scale: is there anything for theta to cut? ----")
+    print(f"{'score':>10} {'mean':>9} {'between-pos sd':>15} {'CV':>7} {'/||h||':>8}")
+    for score in ("d", "d_base", "delta_d"):
+        print(f"{score:>10} {dist(score + '_mean')[0]:9.3f} {dist(score + '_sd')[0]:15.3f} "
+              f"{dist(score + '_cv')[0]:7.3f} "
+              f"{dist(score + '_mean')[0] / dist('h_norm_mean')[0]:8.3f}")
 
     # ---- 4c ------------------------------------------------------------------------
-    print(f"\n==== 4c: reliability of d_p (R=1 is production) ====")
-    print(f"{'variant':>20} {'R':>2} {'within_sd':>9} {'between_sd':>10} {'ICC':>6} "
-          f"{'rho':>6} " + " ".join(f"{'nk' + str(k):>7}" for k in K_GRID))
+    print(f"\n==== 4c: reliability (R=1 is production) ====")
+    print(f"{'score':>8} {'variant':>18} {'R':>2} {'within_sd':>9} {'between_sd':>10} "
+          f"{'ICC':>6} {'rho':>6} " + " ".join(f"{'nk' + str(k):>7}" for k in K_GRID))
     summary4c = {}
-    for var in ("per_position_eps", "shared_eps"):
-        for R in (1, 4):
-            sel = [r for r in rel_rows if r["variant"] == var and r["R"] == R]
-            if not sel:
-                continue
-            agg = {k: float(np.mean([r[k] for r in sel]))
-                   for k in sel[0] if isinstance(sel[0][k], float)}
-            summary4c[f"{var}/R{R}"] = agg
-            print(f"{var:>20} {R:>2} {agg['within_sd']:9.4f} {agg['between_sd']:10.4f} "
-                  f"{agg['icc']:6.3f} {agg['spearman_rep_rep']:6.3f} "
-                  + " ".join(f"{agg['norm_overlap_k' + str(k)]:7.3f}" for k in K_GRID))
-    print("   nk<k> = normalised top-k overlap on the HIGH-d tail (the ineligible end)")
+    for score in ("d", "delta_d"):
+        for var in ("per_position_eps", "shared_eps"):
+            for R in (1, 4):
+                sel = [r for r in rel_rows
+                       if r["score"] == score and r["variant"] == var and r["R"] == R]
+                if not sel:
+                    continue
+                agg = {k: float(np.mean([r[k] for r in sel]))
+                       for k in sel[0] if isinstance(sel[0][k], float)}
+                summary4c[f"{score}/{var}/R{R}"] = agg
+                print(f"{score:>8} {var:>18} {R:>2} {agg['within_sd']:9.4f} "
+                      f"{agg['between_sd']:10.4f} {agg['icc']:6.3f} "
+                      f"{agg['spearman_rep_rep']:6.3f} "
+                      + " ".join(f"{agg['norm_overlap_k' + str(k)]:7.3f}" for k in K_GRID))
+    print("   nk<k> = normalised top-k overlap on the HIGH tail (the ineligible end)")
+    print("   compare against §72.1's L(h_p): 0.231 (8M) / 0.202 (650M) at k=10%")
 
     (out / f"summary_{args.host}.json").write_text(json.dumps(
         {"host": args.host, "alpha": args.alpha, "sigma": args.sigma,
          "t_start": args.t_start, "n_seqs": len(seqs), "n_draws": args.n_draws,
-         "check4a": {k: dist(k)[0] for k in ("rho_L_d_clean", "rho_L_d_production",
-                                             "rho_d_s", "rho_L_s")},
+         "check4a": {k: dist(k)[0] for k, _ in keys_4a},
+         "scale": {s: {"mean": dist(s + "_mean")[0], "between_pos_sd": dist(s + "_sd")[0],
+                       "cv": dist(s + "_cv")[0],
+                       "rel_h": dist(s + "_mean")[0] / dist("h_norm_mean")[0]}
+                   for s in ("d", "d_base", "delta_d")},
          "check4c": summary4c}, indent=2))
     print(f"\n[feas] wrote {out}/summary_{args.host}.json")
 

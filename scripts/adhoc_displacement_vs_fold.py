@@ -61,6 +61,7 @@ from glp_plm.data.activation_extractor import ActivationExtractor  # noqa: E402
 from glp_plm.diffusion.scaler import Scaler  # noqa: E402
 from glp_plm.model.glp import GLPDenoiser  # noqa: E402
 from adhoc_feasible_set_checks import displacement  # noqa: E402
+from scipy.stats import kendalltau  # noqa: E402
 from run_steering import diffmean_clamp  # noqa: E402
 
 
@@ -122,95 +123,160 @@ def main() -> None:
         sigma = 1.0 if r["direction"] == "up" else -1.0
         # the row's OWN alpha: the scoring push has to price the edit that was made
         pushed = diffmean_clamp(v, h, r["alpha"] * sigma)
-        ds = []
+        ds, bs = [], []
         for _ in range(args.n_draws):
+            # common random numbers: ONE epsilon integrates both, so the difference is the
+            # price of the edit and not the corrector's own displacement (§73.4/§73.5)
             eps = torch.randn(h.shape, device=device, generator=g, dtype=h.dtype)
             ds.append(displacement(model, scaler, pushed, eps, args.t_start,
                                    args.num_steps))
+            bs.append(displacement(model, scaler, h, eps, args.t_start, args.num_steps))
         d = np.mean(ds, axis=0)
+        b = np.mean(bs, axis=0)
         r["d_mean"] = float(d.mean())
         r["d_max"] = float(d.max())
+        r["d_base_mean"] = float(b.mean())
+        r["delta_mean"] = float((d - b).mean())
+        r["delta_max"] = float((d - b).max())
         r["h_norm"] = float(h.norm(dim=-1).mean())
         r["d_rel"] = r["d_mean"] / r["h_norm"]
+        r["delta_rel"] = r["delta_mean"] / r["h_norm"]
         if (i + 1) % 500 == 0:
             print(f"  {i + 1}/{len(rows)}", flush=True)
 
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     fields = ["run", "sample_id", "round", "alpha", "direction", "corrected", "length",
-              "plddt", "ptm", "d_mean", "d_max", "h_norm", "d_rel"]
+              "plddt", "ptm", "d_mean", "d_max", "d_base_mean", "delta_mean", "delta_max",
+              "h_norm", "d_rel", "delta_rel"]
     with open(out / "displacement_vs_fold.csv", "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
         w.writeheader(); w.writerows(rows)
 
-    # ---- the three readings ---------------------------------------------------------
-    d = np.array([r["d_rel"] for r in rows])
+    # ---- the three readings, once per score -----------------------------------------
     p = np.array([r["plddt"] for r in rows])
     tm = np.array([r["ptm"] for r in rows])
     rnd = np.array([r["round"] for r in rows])
     corr = np.array([r["corrected"] for r in rows])
+    alpha = np.array([r["alpha"] for r in rows])
+    runname = np.array([r["run"] for r in rows])
 
-    print(f"\n==== 4b ====")
-    pooled = spearmanr(d, p)
-    print(f"pooled over everything   rho(d, pLDDT) = {pooled.statistic:+.3f} "
-          f"p={pooled.pvalue:.1e}   [round is a common cause -- not the test]")
-    print(f"pooled                   rho(d, pTM)   = {spearmanr(d, tm).statistic:+.3f}")
+    # CRN sanity: at alpha=0 the push is the identity, so with a shared epsilon the two
+    # integrations are the same computation and delta must be 0 to numerical precision.
+    z = np.abs(np.array([r["delta_mean"] for r in rows]))[alpha == 0.0]
+    print(f"\n[CRN check] alpha=0 rows: n={z.size} max|delta| = "
+          f"{(z.max() if z.size else float('nan')):.3e}   [must be ~0 -- same computation]")
 
-    # within round, across samples/arms/alphas
-    print(f"\n{'round':>6} {'n':>5} {'rho(d,pLDDT)':>13} {'p':>9} {'rho naive':>10} "
-          f"{'rho corr':>9}")
-    per_round = []
-    for q in sorted(set(rnd.tolist())):
-        m = rnd == q
-        if m.sum() < 20:
-            continue
-        s = spearmanr(d[m], p[m])
-        sn = spearmanr(d[m & ~corr], p[m & ~corr]).statistic
-        sc = spearmanr(d[m & corr], p[m & corr]).statistic
-        per_round.append({"round": int(q), "n": int(m.sum()), "rho": float(s.statistic),
-                          "p": float(s.pvalue), "rho_naive": float(sn),
-                          "rho_corrected": float(sc)})
-        print(f"{q:>6} {m.sum():>5} {s.statistic:+13.3f} {s.pvalue:9.1e} {sn:+10.3f} "
-              f"{sc:+9.3f}")
-    rho_wr = float(np.mean([x["rho"] for x in per_round]))
-    sign_ok = (all(x["rho_naive"] < 0 for x in per_round)
-               == all(x["rho_corrected"] < 0 for x in per_round))
-    print(f"\nmean within-round rho = {rho_wr:+.3f}; arms agree in sign: {sign_ok}")
+    def read(score: np.ndarray, mask: np.ndarray, label: str) -> dict:
+        d, pp, tt = score[mask], p[mask], tm[mask]
+        rr, cc, rn = rnd[mask], corr[mask], runname[mask]
+        print(f"\n==== 4b on {label}  (n={mask.sum()}) ====")
+        pooled = spearmanr(d, pp)
+        print(f"pooled over everything   rho = {pooled.statistic:+.3f} "
+              f"p={pooled.pvalue:.1e}   [round is a common cause -- not the test]")
+        print(f"pooled                   rho(pTM) = {spearmanr(d, tt).statistic:+.3f}")
+        print(f"\n{'round':>6} {'n':>5} {'rho(.,pLDDT)':>13} {'p':>9} {'rho naive':>10} "
+              f"{'rho corr':>9}")
+        per_round = []
+        for q in sorted(set(rr.tolist())):
+            m = rr == q
+            if m.sum() < 20:
+                continue
+            s = spearmanr(d[m], pp[m])
+            sn = spearmanr(d[m & ~cc], pp[m & ~cc]).statistic
+            sc = spearmanr(d[m & cc], pp[m & cc]).statistic
+            per_round.append({"round": int(q), "n": int(m.sum()),
+                              "rho": float(s.statistic), "p": float(s.pvalue),
+                              "rho_naive": float(sn), "rho_corrected": float(sc)})
+            print(f"{q:>6} {m.sum():>5} {s.statistic:+13.3f} {s.pvalue:9.1e} "
+                  f"{sn:+10.3f} {sc:+9.3f}")
+        rho_wr = float(np.mean([x["rho"] for x in per_round]))
+        sign_ok = (all(x["rho_naive"] < 0 for x in per_round)
+                   == all(x["rho_corrected"] < 0 for x in per_round))
+        print(f"\nmean within-round rho = {rho_wr:+.3f}; arms agree in sign: {sign_ok}")
 
-    # arm gap, raw vs matched on displacement (quintiles within run x round)
-    key = defaultdict(list)
-    for i, r in enumerate(rows):
-        key[(r["run"], r["round"])].append(i)
-    raw_gap, matched_gap = [], []
-    for idxs in key.values():
-        idxs = np.array(idxs)
-        dd, pp, cc = d[idxs], p[idxs], corr[idxs]
-        if cc.sum() < 5 or (~cc).sum() < 5:
-            continue
-        raw_gap.append(pp[cc].mean() - pp[~cc].mean())
-        edges = np.quantile(dd, [0.2, 0.4, 0.6, 0.8])
-        b = np.digitize(dd, edges)
-        gaps = [pp[(b == j) & cc].mean() - pp[(b == j) & ~cc].mean()
-                for j in range(5)
-                if ((b == j) & cc).sum() >= 2 and ((b == j) & ~cc).sum() >= 2]
-        if gaps:
-            matched_gap.append(float(np.mean(gaps)))
-    print(f"\ncorrected - naive pLDDT, mean over (run, round) cells:")
-    print(f"  raw                      {np.mean(raw_gap):+6.2f}  (n={len(raw_gap)})")
-    print(f"  matched on displacement  {np.mean(matched_gap):+6.2f}  (n={len(matched_gap)})"
-          "   [small => price stands in for fold across arms]")
+        key = defaultdict(list)
+        for i in range(mask.sum()):
+            key[(rn[i], rr[i])].append(i)
+        raw_gap, matched_gap = [], []
+        for idxs in key.values():
+            idxs = np.array(idxs)
+            dd, px, cx = d[idxs], pp[idxs], cc[idxs]
+            if cx.sum() < 5 or (~cx).sum() < 5:
+                continue
+            raw_gap.append(px[cx].mean() - px[~cx].mean())
+            edges = np.quantile(dd, [0.2, 0.4, 0.6, 0.8])
+            b = np.digitize(dd, edges)
+            gaps = [px[(b == j) & cx].mean() - px[(b == j) & ~cx].mean()
+                    for j in range(5)
+                    if ((b == j) & cx).sum() >= 2 and ((b == j) & ~cx).sum() >= 2]
+            if gaps:
+                matched_gap.append(float(np.mean(gaps)))
+        print(f"corrected - naive pLDDT, mean over (run, round) cells:")
+        print(f"  raw                      {np.mean(raw_gap):+6.2f}  (n={len(raw_gap)})")
+        print(f"  matched on this score    {np.mean(matched_gap):+6.2f}  "
+              f"(n={len(matched_gap)})   [small => price stands in for fold across arms]")
+        verdict = ("PASS" if abs(rho_wr) >= 0.20 and rho_wr < 0 and sign_ok
+                   else "PARTIAL" if rho_wr < 0 and sign_ok else "FAIL")
+        print(f"preregistered verdict ({label}): {verdict}")
+        return {"label": label, "n": int(mask.sum()),
+                "pooled_rho_plddt": float(pooled.statistic),
+                "pooled_rho_ptm": float(spearmanr(d, tt).statistic),
+                "per_round": per_round, "mean_within_round_rho": rho_wr,
+                "arms_agree_in_sign": bool(sign_ok),
+                "arm_gap_raw": float(np.mean(raw_gap)),
+                "arm_gap_matched": float(np.mean(matched_gap)),
+                "verdict": verdict}
 
-    verdict = ("PASS" if abs(rho_wr) >= 0.20 and rho_wr < 0 and sign_ok
-               else "PARTIAL" if rho_wr < 0 and sign_ok else "FAIL")
-    print(f"\npreregistered verdict: {verdict}")
+    d_rel = np.array([r["d_rel"] for r in rows])
+    delta_rel = np.array([r["delta_rel"] for r in rows])
+    all_rows = np.ones(len(rows), dtype=bool)
+    edited = alpha > 0.0          # alpha=0 carries no edit, so delta is 0 by construction
+    res = {"d_rel": read(d_rel, all_rows, "d_rel (raw price)"),
+           "delta_rel": read(delta_rel, edited, "delta_rel (price of the edit, CRN)"),
+           "d_rel_edited": read(d_rel, edited, "d_rel on the same alpha>0 rows")}
+
+    # ---- is it flat along the loop? --------------------------------------------------
+    # The stopping rule only fires if the score GROWS as the trajectory degrades. Measured
+    # within alpha (the push size sets the scale) and within arm, so the trend is the
+    # loop's, and against pLDDT's own fall over the same rounds.
+    print(f"\n==== flatness along the loop (within alpha x arm) ====")
+    flat = []
+    for a in sorted(set(alpha.tolist())):
+        for c in (False, True):
+            m = (alpha == a) & (corr == c)
+            if m.sum() < 100 or len(set(rnd[m].tolist())) < 3:
+                continue
+            r0 = sorted(set(rnd[m].tolist()))
+            first, last = r0[0], r0[-1]
+            cell = {"alpha": a, "corrected": bool(c), "n": int(m.sum())}
+            for name, s in (("d_rel", d_rel), ("delta_rel", delta_rel),
+                            ("plddt", p)):
+                f_, l_ = s[m & (rnd == first)].mean(), s[m & (rnd == last)].mean()
+                cell[f"{name}_first"] = float(f_)
+                cell[f"{name}_last"] = float(l_)
+                cell[f"{name}_pct_change"] = float((l_ - f_) / abs(f_) * 100.0) if f_ else np.nan
+                cell[f"{name}_tau_round"] = float(kendalltau(rnd[m], s[m]).statistic)
+            flat.append(cell)
+    print(f"{'alpha':>6} {'arm':>10} {'n':>5} | "
+          f"{'d r0':>7} {'d rlast':>8} {'d %':>7} {'tau':>6} | "
+          f"{'Dd r0':>8} {'Dd rlast':>9} {'Dd %':>8} {'tau':>6} | "
+          f"{'pLDDT r0':>9} {'rlast':>7} {'%':>7}")
+    for c in flat:
+        print(f"{c['alpha']:>6.2f} {'corrected' if c['corrected'] else 'naive':>10} "
+              f"{c['n']:>5} | "
+              f"{c['d_rel_first']:7.4f} {c['d_rel_last']:8.4f} "
+              f"{c['d_rel_pct_change']:+7.1f} {c['d_rel_tau_round']:+6.3f} | "
+              f"{c['delta_rel_first']:8.5f} {c['delta_rel_last']:9.5f} "
+              f"{c['delta_rel_pct_change']:+8.1f} {c['delta_rel_tau_round']:+6.3f} | "
+              f"{c['plddt_first']:9.1f} {c['plddt_last']:7.1f} "
+              f"{c['plddt_pct_change']:+7.1f}")
+    print("  a score a stopping rule can use must move WITH pLDDT, not stay flat while it "
+          "falls")
+
     (out / "check4b_summary.json").write_text(json.dumps(
         {"n_rows": len(rows), "runs": [Path(r).name for r in args.runs],
-         "pooled_rho_plddt": float(pooled.statistic),
-         "pooled_rho_ptm": float(spearmanr(d, tm).statistic),
-         "per_round": per_round, "mean_within_round_rho": rho_wr,
-         "arms_agree_in_sign": bool(sign_ok),
-         "arm_gap_raw": float(np.mean(raw_gap)),
-         "arm_gap_matched_on_displacement": float(np.mean(matched_gap)),
-         "verdict": verdict}, indent=2))
+         "crn_alpha0_max_abs_delta": float(z.max()) if z.size else None,
+         "scores": res, "flatness": flat}, indent=2))
     print(f"[4b] wrote {out}/check4b_summary.json")
 
 

@@ -5,7 +5,7 @@
 #SBATCH --partition=acc
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=40
-#SBATCH --time=00:30:00
+#SBATCH --time=01:45:00
 #SBATCH --output=%x-%j.out
 #SBATCH --error=%x-%j.err
 #
@@ -33,10 +33,14 @@ for HOST in ${GLP_HOSTS:-8m 650m}; do
     650m) CONFIG=configs/esm650m_1b_stream_d24_steer.yaml; TRAINED="$GLP_RUNS_ROOT/esm650m_1b_stream_d24"; CONTRAST="$C650M" ;;
   esac
   [ -f "$TRAINED/checkpoints/glp_final.pt" ] || { echo "no checkpoint at $TRAINED" >&2; exit 2; }
-  echo; echo "################ feasible-set checks 4a+4c / $HOST"
-  python scripts/adhoc_feasible_set_checks.py \
-    --config "$CONFIG" \
-    --ckpt "$TRAINED/checkpoints/glp_final.pt" \
-    --scaler "$TRAINED/checkpoints/rep_statistics.pt" \
-    --contrast "$CONTRAST" --host "$HOST" --out "$GLP_RUNS_ROOT/feasible_set_checks" "$@"
+  # alpha is not pooled (§73 rule): one out dir per alpha, so the two never overwrite
+  for A in ${GLP_ALPHAS:-5.0 1.0}; do
+    echo; echo "################ feasible-set checks 4a+4c / $HOST / alpha=$A"
+    python scripts/adhoc_feasible_set_checks.py \
+      --config "$CONFIG" \
+      --ckpt "$TRAINED/checkpoints/glp_final.pt" \
+      --scaler "$TRAINED/checkpoints/rep_statistics.pt" \
+      --contrast "$CONTRAST" --host "$HOST" --alpha "$A" \
+      --out "${GLP_OUT:-$GLP_RUNS_ROOT/feasible_set_checks_delta}/a$A" "$@"
+  done
 done
