@@ -68,8 +68,8 @@ def flow_matching_loss(
 
 @torch.no_grad()
 def per_sample_loss(model, scaler, acts_raw: torch.Tensor, n_repeats: int = 4,
-                    device: str = "cpu", generator: Optional[torch.Generator] = None
-                    ) -> torch.Tensor:
+                    device: str = "cpu", generator: Optional[torch.Generator] = None,
+                    shared_t: bool = False) -> torch.Tensor:
     """Per-sample flow-matching loss, averaged over `n_repeats` random (t, eps) draws.
     `acts_raw` is RAW (un-standardized); `scaler` is applied internally. Same primitives
     as `flow_matching_loss` above, just with reduction='none' + repeat-averaging — used
@@ -78,11 +78,28 @@ def per_sample_loss(model, scaler, acts_raw: torch.Tensor, n_repeats: int = 4,
 
     Promoted from scripts/run_steering.py's `diffusion_loss` (identical body) so both
     call sites share one implementation.
+
+    `shared_t` draws ONE timestep per repeat and broadcasts it over the batch instead of
+    one per position (docs/steering_history.md §72/§72.1). When this loss is used to RANK
+    the positions of a single protein, a per-position t scores each position at a different
+    point of the loss surface and the between-position signal is swamped: measured ICC 0.32
+    at the production `n_repeats=4`, with only ~0.20 of the selected set reproducible
+    (normalised top-k at the operating budget). One shared t removes that term -- the
+    positions are then compared at the SAME point of the surface -- and takes the
+    reproducible fraction to 0.34 (8M) / 0.54 (650M) for free, with Spearman +0.938 between
+    the two estimators' 160-draw means confirming it is the same ranking at lower variance
+    rather than a different one.
+
+    Only meaningful when the batch is one protein's positions, which is the selector's case;
+    it is NOT appropriate for averaging a loss over unrelated samples, so the default is
+    unchanged. The default path consumes `generator` exactly as before, so existing runs
+    reproduce byte-for-byte (`tests/test_shared_t_identity.py` guards this).
     """
     z0 = scaler.standardize(acts_raw.float().to(device))
     losses = []
     for _ in range(n_repeats):
-        t = sample_t(z0.shape[0], device=device, generator=generator)
+        t = (sample_t(1, device=device, generator=generator).expand(z0.shape[0])
+             if shared_t else sample_t(z0.shape[0], device=device, generator=generator))
         eps = torch.randn(z0.shape, device=device, generator=generator, dtype=z0.dtype)
         losses.append(_loss_at(model, z0, t, eps))
     return torch.stack(losses).mean(0).cpu()

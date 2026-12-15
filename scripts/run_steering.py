@@ -2313,6 +2313,17 @@ def main():
                          "needed).")
     ap.add_argument("--n-samples-diagnostic", type=int, default=2000)
     ap.add_argument("--n-repeats", type=int, default=4, help="diffusion-loss t/eps repeats")
+    ap.add_argument("--density-shared-t", action="store_true",
+                    help="draw ONE timestep per repeat and share it across the positions "
+                         "of a protein when ranking them by density "
+                         "(--mask-selection off_manifold/typical). §72: with a per-position "
+                         "t the selector runs at ICC 0.32 and only ~0.20 of the selected "
+                         "set is reproducible, because each position is scored at a "
+                         "different point of the loss surface; sharing t compares them at "
+                         "the same point and lifts that to 0.34 (8M) / 0.54 (650M) at no "
+                         "cost, Spearman +0.938 between the two estimators' 160-draw means "
+                         "(same ranking, lower variance). OFF by default: every existing "
+                         "run used the per-position estimator and must keep reproducing.")
 
     ap.add_argument("--n-sequences", type=int, default=None,
                     help="generated sequences per (alpha, corrected). Default: 100 for A "
@@ -3817,7 +3828,8 @@ def main():
                                 def density_fn(a):
                                     return fm.per_sample_loss(
                                         model, scaler, a, n_repeats=args.n_repeats,
-                                        device=device, generator=g_dens)
+                                        device=device, generator=g_dens,
+                                        shared_t=bool(args.density_shared_t))
 
                             def generate_once(_sel=select_fn, _s=_sites):
                                 _s.clear()
@@ -3836,7 +3848,8 @@ def main():
                                         # the default lambda=0, which costs no forward.
                                         density_fn=lambda a: fm.per_sample_loss(
                                             model, scaler, a, n_repeats=args.n_repeats,
-                                            device=device, generator=g_dens),
+                                            device=device, generator=g_dens,
+                                            shared_t=bool(args.density_shared_t)),
                                         density_lambda=float(args.beam_density_lambda),
                                         density_mode=args.beam_density_mode,
                                         # GPS-S (§53). Per-SUBSTITUTION, so unlike every
