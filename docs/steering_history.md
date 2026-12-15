@@ -6930,3 +6930,93 @@ the thing to measure before the arm table, not after.
 
 **Status: not launched.** Arms A–F, the theta calibration, and the 650M/charge/instability
 confirmations are all unstarted, per the stop condition.
+
+### §73.5 The differential price, measured — right definition, wrong estimator, same flat curve
+
+§73.4 ended with an untested repair: price the edit under common random numbers, so the
+corrector's own displacement cancels. Run 2026-12-15 (jobs 50177524 = 4a/4c on both hosts
+at alpha 5 and 1, 50179987 = 4b re-priced both ways). Every statistic of §73.1–§73.3,
+recomputed for three scores with ONE eps row integrating the pushed and the unpushed
+activation:
+
+    d_p       = ||C(E(h_p)) - E(h_p)||     the raw price (§73.1/§73.2)
+    d_base_p  = ||C(h_p) - h_p||           the corrector's own displacement
+    delta_d_p = d_p - d_base_p             the price of the edit
+
+**Wiring validated by construction.** At alpha=0 the push is the identity, so under a
+shared eps the two integrations are the same computation: `max|delta| = 0.000e+00` over
+3200 rows. The differencing is exact, not approximate.
+
+**4a — the redundancy was `d_base`, and removing it inverts the sign.** Per-protein
+Spearman against the 160-draw L, n=20:
+
+| rho(L, .) clean   | 8M a=5 | 8M a=1 | 650M a=5 | 650M a=1 |
+|-------------------|--------|--------|----------|----------|
+| vs d              | +0.426 | +0.252 | +0.641   | +0.777   |
+| vs d_base         | +0.285 | +0.285 | **+0.799** | **+0.799** |
+| vs delta_d        | +0.117 | -0.112 | **-0.537** | **-0.466** |
+
+§73.1's "at 650M the price is the loss again" was never about the edit: `rho(L, d_base)`
+is +0.799, HIGHER than `rho(L, d)`. SDEdit displaces atypical positions further, which is
+the entire correlation. Subtract it and the sign **inverts** — high-loss positions have a
+LOWER marginal price for the edit. `delta_d` is also not a relabelling of `d`:
+`rho(d, delta_d)` = +0.599 / -0.001 / -0.170 / -0.332 across the four cells. On 4a's own
+terms the feasible set is an independent axis, with a sign nothing predicted.
+
+**4c — and that is exactly why it is unreliable.** Normalised top-k on the high tail,
+R=1 = production (compare §72.1's L: 0.231 / 0.202):
+
+| nk10, R=1, per-position eps | 8M a=5 | 8M a=1 | 650M a=5 | 650M a=1 |
+|-----------------------------|--------|--------|----------|----------|
+| d                           | 0.087  | 0.030  | 0.234    | **0.337** |
+| delta_d                     | **0.130** | 0.034 | 0.182  | **0.098** |
+
+One fact, two readings. Where `d` looked reliable it was `d_base` carrying it, and
+`d_base` is the component that is not about the edit; strip it and 650M a=1 falls 0.337 ->
+0.098. At 8M the differential is modestly BETTER than the raw price (0.130 vs 0.087),
+still far under the loss. CRN cancels the shared eps but differencing two norms adds
+variance faster than it removes it (within_sd 1.04 -> 1.42 at 8M a=5). Shared eps + R=4
+reaches 0.369 (8M) / 0.451 (650M) — measurable at 4x the forward cost, not at the one draw
+per round the method would use.
+
+Scale, for what theta would cut: `delta_d/||h||` = 0.178 / 0.016 / 0.191 / 0.013. **At
+alpha=1 the price of the edit is ~1.5% of the activation norm** against the raw price's
+~30%: at the small dose there is no price to threshold, the quantity is the corrector.
+What the differential does buy is spread — CV 0.139 vs the raw price's 0.038 at 8M a=5.
+
+**The flatness is intrinsic, not an artifact of including `d_base`.** The question §73.4
+raised directly, measured within alpha x arm over the 9600 trajectory rows (round 0 -> 9):
+
+| alpha | arm       | d_rel %   | tau    | delta_rel % | tau    | pLDDT %   |
+|-------|-----------|-----------|--------|-------------|--------|-----------|
+| 0     | naive     | +0.2      | +0.010 | 0 (exact)   | --     | -13.3     |
+| 0     | corrected | +1.8      | +0.071 | 0 (exact)   | --     | -15.5     |
+| 1     | naive     | +0.7      | +0.018 | +3.5        | +0.027 | -12.5     |
+| 1     | corrected | +1.9      | +0.078 | +2.2        | +0.020 | -14.5     |
+| 5     | naive     | +3.5      | +0.070 | +6.5        | +0.055 | -15.8     |
+| 5     | corrected | +4.2      | +0.107 | +5.9        | +0.052 | -14.3     |
+
+**`delta_d` rises 2-7% over ten rounds while pLDDT falls 12-16%, in every cell.** The
+repair was the best available explanation for §73.4's flat curve and it does not explain
+it. A floor on the differential price is as nearly blind to the trajectory's collapse as a
+floor on the raw price.
+
+**4b, the gate, is weaker on the differential.** Mean within-round rho(., pLDDT) = **-0.086**
+for `delta_d` against `d`'s -0.157 on the SAME alpha>0 rows (so the comparison is not an
+artifact of dropping alpha=0); pooled -0.091, pTM -0.035; both arms same sign, so still
+PARTIAL by §73.3's preregistered rule, but further below the 0.20 bar. It is also
+arm-asymmetric in a way the raw price is not: by round 9 the naive arm reads -0.201 while
+the corrected arm reads **-0.048**, i.e. in the arm that actually runs the corrector the
+differential barely tracks fold at all. The arm gap matched on `delta_d` is -0.93 pLDDT
+against -1.04 raw (the raw price matched it to -0.63), so matching on the differential
+equalises the arms LESS than matching on the raw price.
+
+**Reading.** The differential is the correct definition of what the method meant by price,
+and it fails on the two things the method needs. It is not reliable at one draw per round
+at three of the four operating points, and it is flat along the loop, which was the
+original reason to doubt a theta floor. The two surviving routes are a shared-eps R=4
+price (nk10 0.37-0.45, 4x the forward cost on that step) and a within-protein quantile
+instead of a globally calibrated theta (§73.2: between-protein SD exceeds within-protein
+SD, so a global theta thresholds the protein) — neither free, neither measured against an
+arm. **Status: still not launched.** Arms A-F, the theta calibration, and the
+650M/charge/instability confirmations remain unstarted.
