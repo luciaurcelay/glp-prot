@@ -6700,3 +6700,72 @@ The task that prompted this also asked to replace a draft sentence calling the h
 SAE — and both files are currently **deleted in the working tree**, so nothing was edited.
 If the sentence exists in a draft kept outside the repo, §71.3's R²-minimum finding is the
 replacement to use, not a relative-depth claim.
+
+## §72 The `off_manifold` score is ~1/4 signal at production settings — and the missing part is the t draw, which is free (2026-12-15)
+
+Task 0, run before anything else on the selector axis. `--mask-selection off_manifold` ranks
+the L residues of a start protein by `per_sample_loss(h_p)`, and that is an **estimate**, not
+a quantity: `--n-repeats` draws of (t, eps), four by default, with `sample_t` drawing an
+independent **t per position** (`glp_plm/diffusion/flow_matching.py:86`, called via
+`density_fn`, `scripts/run_steering.py:3815`). So residue *i* is compared against residue *j*
+at two different points of the flow, and the loss depends on t far more strongly than on
+which residue it is. The repo already knew this **between two states** — `paired_loss_delta`
+shares the draw because "two independent `per_sample_loss` calls differ by ~sqrt(2) x the MC
+standard error … that noise decides the sign outright" — but nothing shared draws **across
+positions**, which is the comparison the selector actually makes.
+
+Measured by `scripts/adhoc_selector_snr.py` (`submit_adhoc_selector_snr.sh`), 20 natural
+held-out Exp-B starts, 160 independent draws per position, calling `fm._loss_at` directly so
+the statistic is byte-identical to production. Both hosts, **1B prior**. Outputs:
+`$GLP_RUNS_ROOT/selector_snr/{8m,650m}/selector_snr_summary.json`.
+
+ICC = between / (between + within) for one score; `rho(rep,rep)` = Spearman between two
+independent replicates of the whole score vector; `top10%` = overlap of their top-10% sets,
+against the T/L = 0.100 a pair of uniform draws gives.
+
+| host | variant | R | within_sd | between_sd | ICC | rho(rep,rep) | top10% |
+|---|---|---|---|---|---|---|---|
+| 8M   | per-position t | 1 | 0.314 | 0.104 | 0.112 | 0.104 | 0.168 |
+| 8M   | **per-position t** | **4** | **0.158** | **0.104** | **0.319** | **0.270** | **0.308** |
+| 8M   | per-position t | 16 | 0.080 | 0.104 | 0.626 | 0.573 | 0.516 |
+| 8M   | **shared t** | **4** | 0.149 | 0.101 | 0.333 | **0.476** | **0.412** |
+| 8M   | shared t | 16 | 0.075 | 0.100 | 0.626 | 0.750 | 0.617 |
+| 650M | **per-position t** | **4** | **0.146** | **0.104** | **0.327** | **0.248** | **0.282** |
+| 650M | per-position t | 16 | 0.073 | 0.104 | 0.623 | 0.533 | 0.471 |
+| 650M | **shared t** | **4** | 0.142 | 0.102 | 0.326 | **0.692** | **0.590** |
+| 650M | shared t | 1 | 0.287 | 0.102 | 0.121 | 0.489 | 0.424 |
+
+1. **Within-position noise exceeds between-position signal at the production setting.** 0.158
+   vs 0.104 SD at 8M, 0.146 vs 0.104 at 650M: **~68% of the variance in a production
+   per-residue score is the dice, not the residue.** Two independent replicates of the score
+   vector agree at rho = 0.270 / 0.248, and their top-10% sets — the only thing `off_manifold`
+   does differently from `random` — overlap 30.8% / 28.2% against a 10.0% floor, i.e. **~23% /
+   ~20% of the way from chance to identical.** The masked set is about a quarter signal.
+2. **Repeats are a poor lever.** ICC >= 0.9 needs **R* ~ 82 (8M) / 71 (650M)**, ~20x
+   production; R=16 still only reaches ICC 0.62.
+3. **The noise is the t draw, and removing it is free.** One scalar t shared across all L
+   positions leaves per-position variance untouched (ICC 0.333 vs 0.319 at 8M, 0.326 vs 0.327
+   at 650M — identical to the third decimal) while nearly doubling rank agreement at 8M (rho
+   0.476, top-10% 0.412; what per-position t needs R~11 for) and **tripling it at 650M** (rho
+   0.692 vs 0.248; shared t at **R=1** already nearly matches per-position t at R=16). Why
+   bigger at 650M is mechanical and worth stating: the per-position loss averages over d, so
+   at d=1280 the eps component concentrates more than at d=320, leaving t the dominant share.
+4. **The ICC/ranking dissociation is itself the diagnostic, and the reason ICC is the wrong
+   statistic for a selector.** Common-mode noise cancels in a *comparison* but not in a
+   per-position variance. A selector reads only the comparison. `paired_loss_delta`'s CRN
+   logic therefore belongs **across positions**, not only across two states.
+5. **It is the same ranking, not a cheaper different one.** The two variants' 160-draw means
+   correlate Spearman **+0.938 / +0.939** (min +0.883) — the guard this was run with, because
+   CRN buying agreement by measuring something else would look identical in rows 3.
+
+**What this does NOT say.** Attenuation biases a contrast **toward null**, so §28/§49's +0.046
+pTM at r30 is a **lower bound**, not an artifact — and `gain` runs through the same estimator
+yet is null at every round count (§49), so estimator noise is not a complete account of the
+selection axis being saturated. It does supply a live hypothesis for §56 (GPS-0's 650M
+failure is in the cell that *adds* the density selection, and 650M is where the production
+ranking is noisiest and CRN gains most) — a hypothesis, not a resolution.
+
+**Preregistered test, before it runs:** re-run GPS-0's r30 gravy cell with a shared t (or
+R=16) and the `off_manifold`-vs-`random` margin should **grow**. If it does not move, the
+ranking's surviving signal is not about foldability, and no amount of estimator cleanup will
+make the selection axis pay.
