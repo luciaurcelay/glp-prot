@@ -32,14 +32,25 @@ class _IdentityScaler:
 
 
 def _oracle(z, t):
-    """A velocity field that is wrong by a position-dependent amount.
+    """A velocity field whose error is position-dependent AND timestep-dependent.
 
-    The loss then has a real between-position signal (position i is penalised by i/L) plus
-    the t/eps noise, which is the structure §72 measured on the real prior.
+    Both parts are needed to reproduce §72's structure. The position term (i/L) is the
+    between-position signal a selector is trying to read. The timestep term is what makes
+    the ESTIMATOR matter at all: with a per-position t, each position is scored at a
+    different point of the surface, which adds a systematic offset that differs by position
+    and swamps the ranking; with one shared t every position takes the same offset and the
+    ranking survives.
+
+    A first version of this oracle ignored `t` (it returned the position bias alone), so
+    the loss did not depend on t and the two estimators were identical up to noise -- the
+    variance-reduction test then failed by a coin flip (rho 0.725 vs 0.734) while saying
+    nothing about the real prior. The toy has to contain the effect for the test to be
+    about anything.
     """
     L = z.shape[0]
     bias = torch.linspace(0.0, 1.0, L, device=z.device).unsqueeze(-1)
-    return z * 0.0 + bias
+    t_term = t.reshape(-1, *([1] * (z.ndim - 1))) * 3.0
+    return z * 0.0 + bias + t_term
 
 
 def _old_per_sample_loss(model, scaler, acts_raw, n_repeats, device, generator):

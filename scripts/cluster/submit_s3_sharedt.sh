@@ -46,18 +46,29 @@ case "$HOST" in
     CONFIG=configs/esm8m_1b_stream_d24_steer.yaml
     CONTRAST=/gpfs/projects/bsc70/bsc070332/glp-prot-runs/steering_crg/steering_diffmean_hydro_bidir_n40/gravy_contrast.json
     EVAL_DIR=/gpfs/scratch/bsc70/bsc070332/glp-prot-data/uniref50_100m/swissprot/processed
+    TRAINED="$GLP_RUNS_ROOT/esm8m_1b_stream_d24"
     NAME=hre_off_manifold_gravy_r10_f2.5_n20_8m1b_prior1b_sharedt
     ;;
   650m)
     CONFIG=configs/esm650m_1b_stream_d24_steer.yaml
     CONTRAST=/gpfs/projects/bsc70/bsc070332/glp-prot-runs/esm650m_100m_4096_d24_steer/steering_diffmean_hydro_650m_hydro_up_n40/gravy_contrast.json
     EVAL_DIR=/gpfs/scratch/bsc70/bsc070332/glp-prot-data/esm650m_pilot_l18/swissprot/processed
+    TRAINED="$GLP_RUNS_ROOT/esm650m_1b_stream_d24"
     NAME=hre_off_manifold_gravy_r10_f2.5_n20_650m1b_sharedt
     ;;
   *) echo "unknown host '$HOST' (expected 8m or 650m)" >&2; exit 2 ;;
 esac
 
-ARGS=(--property gravy --alphas 0,1,5 --directions up,down --max-heldout 20
+# The steer config's output_dir is the STEERING dir, which holds no checkpoints: --ckpt and
+# --scaler must name the 1B prior explicitly, together, or the pair can half-resolve to
+# another family's checkpoint (§64 -- it already faked an "8M prior 1B" family once).
+for f in glp_final.pt rep_statistics.pt; do
+  [ -f "$TRAINED/checkpoints/$f" ] || { echo "missing $TRAINED/checkpoints/$f" >&2; exit 2; }
+done
+
+ARGS=(--ckpt "$TRAINED/checkpoints/glp_final.pt"
+      --scaler "$TRAINED/checkpoints/rep_statistics.pt"
+      --property gravy --alphas 0,1,5 --directions up,down --max-heldout 20
       --n-rounds 10 --t-start 0.7 --temperature 1.0 --mask-fraction 0.025
       --mask-selection off_manifold --density-shared-t
       --contrast "$CONTRAST" --eval-dir "$EVAL_DIR" "$@")
