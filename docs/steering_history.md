@@ -7282,3 +7282,84 @@ Unlaunched and now unmotivated: step 4 (S1 as a score). Still open and still the
 ordering: **S2** (the displacement's direction, a scoring pass) and **S3** (`L` with
 shared-t in an arm, 1-2 cells) -- S3 remains the one candidate with a credential in the
 right job, and its fix has never been measured in an arm.
+
+## §76 S3 — `off_manifold` with shared-t, in an arm: the fix is real and it does not convert
+
+Run 2026-12-15 (jobs 50184143 = 8M, 50184700 = 650M, 50185471 = fold of both). The §72 fix
+is now in production as `--density-shared-t`, OFF by default, with
+`tests/test_shared_t_identity.py` pinning the default path byte-for-byte against the
+pre-flag body (including the generator's post-call state) and the launcher running that
+test before the cell.
+
+**The cell.** An exact re-run of a cell already on disk, so the estimator is the only
+difference: r10, mask-fraction 0.025, alphas 0/1/5, both arms, both directions, 20
+held-out starts, t_start 0.7, seed 0, gibbs, 1B prior, `--n-repeats 4` (production).
+f = 2.5% is where §72.1's reliability gap is widest (0.343 vs 0.200 at 8M; 0.542 vs 0.228
+at 650M) and the closest grid point to the ~3% operating budget. Parents:
+`..._off_manifold_gravy_r10_f2.5_n20_{8m1b_prior1b,650m1b}` and their `random` counterparts.
+
+**The flag did change the selection.** Across the 120 matched (init, alpha, arm) cells per
+host, **0% of final sequences are identical** to the per-position-t parent, at both hosts.
+Whatever follows is the estimator's doing, not a null operation.
+
+### §76.1 Efficacy (steering_attributable, never the raw gap)
+
+| host | alpha=5 corrected | parent | **shared-t** | random |
+|---|---|---|---|---|
+| 8M | attributable divergence | +0.4024 | **+0.5587** | +0.4630 |
+| 650M | attributable divergence | +0.2197 | **+0.2158** | +0.3714 |
+
+At 8M the fixed selector gains **+39% efficacy over its own parent** and, unlike the
+parent, lands above `random`. At 650M it is unchanged (0.216 vs 0.220) and `random` still
+dominates both by a wide margin. One cell, n=20/19 per direction: a direction, not a result.
+
+### §76.2 Foldability — null at both hosts
+
+Paired per (init, direction, alpha, arm); gated and ungated agree throughout (the gate
+fires on exactly one init, 2.5%, in every cell of every run, so it is one degenerate
+starting protein and not a treatment effect).
+
+| host | alpha | arm | contrast | delta pLDDT | +-SE | p |
+|---|---|---|---|---|---|---|
+| 8M | 1 | corrected | shared-t - random | **+3.29** | 1.63 | 0.026 |
+| 8M | 1 | corrected | shared-t - parent | +1.96 | 1.14 | 0.179 |
+| 8M | 5 | corrected | shared-t - parent | **-2.28** | 1.75 | 0.858 |
+| 8M | 5 | corrected | shared-t - random | -0.05 | 2.25 | 0.858 |
+| 650M | 0 | naive | shared-t - parent | +2.14 | 1.07 | **0.008** |
+| 650M | 5 | corrected | shared-t - parent | -0.70 | 1.30 | 0.590 |
+| 650M | 5 | corrected | shared-t - random | **-3.70** | 1.56 | 0.112 |
+
+Nothing passes §29's preregistered p<0.01 bar except **650M alpha=0 naive**, which is the
+cell with no steering at all -- a decoder-noise contrast, not a method result. Every other
+margin is under the 2.31 between-run SD (§62) or the wrong sign. pTM moves nowhere
+(-0.043..+0.022).
+
+**At the operating point the fix does not pay.** 8M alpha=5 corrected is -2.28 against its
+own parent while its efficacy is +39%: one axis moves, the other does not, which is exactly
+the §41 criterion failing. And **the 650M inversion does not resolve** -- shared-t is still
+-3.70 pLDDT against `random` there, the §56 penalty intact.
+
+### §76.3 Reading
+
+The estimator fix is real where it was measured (§72/§72.1: 0.20 -> 0.34/0.54 reproducible
+selection, Spearman +0.938 confirming the same ranking at lower variance) and it reaches
+the generation (0% identical sequences). It does not convert into either axis of
+`docs/figures/ablation_2x3.png` at this cell. Three readings, in decreasing confidence:
+
+1. **The selector's problem was never only its noise.** §42.1/§45 found all fifteen rules on
+   one cell of the landscape; §49 found `gain` null at every round count; §29 found the
+   selection half round-count-specific and reversing at r1. A 1.7-2.4x more reliable version
+   of one of those rules landing in the same place is consistent with the axis being
+   saturated for reasons that are not estimator variance.
+2. **The 8M efficacy direction is worth one confirmation and no more.** +39% at alpha=5 with
+   a pLDDT cost inside noise would be a trade-off, not a win, and §49 already measured
+   `off_manifold` as never differing from random on efficacy -- this cell disagrees with
+   that, which is itself a reason to replicate before believing either.
+3. **shared-t keeps its status as a measurement contribution, not a performance one.** It is
+   what makes a flow-matching prior usable as a per-position ranker at all (R* = 81.8/71.4
+   repeats otherwise needed for ICC >= 0.9, against production's 4). That claim stands on
+   §72/§72.1 and does not need this cell. Reporting it as a win here would be unsupported.
+
+**Status.** S3 measured and null on foldability at both hosts. S2 (the displacement's
+direction under shared eps) remains the only unrun candidate from §75. No arm of the
+feasible-set design was ever launched.
