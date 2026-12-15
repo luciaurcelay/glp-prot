@@ -6769,3 +6769,53 @@ ranking is noisiest and CRN gains most) — a hypothesis, not a resolution.
 R=16) and the `off_manifold`-vs-`random` margin should **grow**. If it does not move, the
 ranking's surviving signal is not about foldability, and no amount of estimator cleanup will
 make the selection axis pay.
+
+### §72.1 Amendment — the same question at the SET level, at the k the rule operates at (2026-12-15)
+
+§72 measured replicate agreement as Spearman rho over all L residues. `off_manifold` does
+not use all L: it masks the T **highest-loss** ones, and the main cell's T=4 of L~134 is
+~**3%**, not the 10% §72 happened to report. A score can rank acceptably overall and still
+have an unstable tail. `scripts/adhoc_selector_topk_overlap.py` (one job, both hosts,
+`submit_adhoc_selector_topk.sh`) computes the set-level version on the same 20 proteins,
+same 160 draws, same production R=4; data `docs/data/topk_overlap_reliability.csv`, figure
+`docs/figures/topk_overlap_reliability.png`.
+
+Normalised = (observed - chance) / (1 - chance), chance = T/L, computed **within each
+protein** and then averaged — pooling residues across proteins would let both replicates
+agree that protein A outscores protein B, which is information the rule never uses.
+
+| k | 8M per-position t | 8M shared t | 650M per-position t | 650M shared t |
+|---|---|---|---|---|
+| 1%    | 0.211 | 0.270 | 0.262 | 0.592 |
+| **2.5%** (~the operating T) | **0.200** | **0.343** | **0.228** | **0.542** |
+| 5%    | 0.220 | 0.333 | 0.215 | 0.527 |
+| 10%   | 0.231 | 0.346 | 0.202 | 0.545 |
+| 20%   | 0.219 | 0.356 | 0.192 | 0.558 |
+
+1. **§72's 31% / 28% were already per-protein, not pooled** — this reproduces them exactly
+   (overlap 0.308 / 0.282 at k=10%). No correction is needed. The normalised form of those
+   is 0.231 / 0.202, which is where "about a quarter signal" comes from.
+2. **The tail is not worse than the bulk.** Normalised overlap is flat in k for both
+   estimators at both hosts (8M production: 0.211 / 0.200 / 0.220 / 0.231 / 0.219). The
+   worry that motivated this step — that the loss is most compressed where the rule reads
+   it — is **not** borne out, so §72's global rho was not hiding a worse tail. It was
+   nevertheless the wrong statistic to quote for a selection rule; these are the right ones.
+3. **At the operating k the two hosts land in different bands.** 650M shared-t is **0.542**,
+   a majority-signal selected set; 8M shared-t is **0.343**, improved (1.7x over production's
+   0.200) but still minority. The inversion of §72's production ordering is preserved and
+   sharpened: 650M is the noisier host at production (0.228) and the cleaner one under CRN.
+4. **Shared t picks the same residues, not different ones.** The set-level form of §72's
+   +0.938 guard: the two estimators' 160-draw means select 0.724 / 0.767 of the same top-T
+   set (normalised) at k=2.5%, rising to ~0.83 at k=20%. That number is itself capped by
+   each estimator's residual noise at 160 draws, so it is a **lower bound** on their
+   agreement.
+
+**What this licenses.** §72's preregistered margin-growth test has a basis at 650M (0.542 is
+in the "expect a real margin change" band) and limited power at 8M (0.343). It does **not**
+fall in the "unmoved" band at either host, so the test is interpretable rather than
+cancelled. Note where that points: 650M is where GPS-0 failed (§56) and is also where the
+production ranking is noisiest and CRN gains most — a sharper version of §72's hypothesis,
+still a hypothesis.
+
+**Not done, deliberately:** no `--density-shared-t` flag, no steering cell. This step was
+scoped to the reliability numbers.
