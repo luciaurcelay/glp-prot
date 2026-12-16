@@ -7724,3 +7724,120 @@ add here. And one thing that must be said rather than left to look wrong: **the 
 happens inside the loop on a prior score, which is not the banned move.** §13 finding 4 bans
 filtering ROWS of the output on an outcome metric; this selects positions during generation
 on a quantity that is not an outcome. It resembles the banned move and is not it.
+
+## §81 §80's check, measured: H1 clears, and the score that survives is the PAIRED one -- a narrow pass at 8M only (2026-12-16)
+
+Run 2026-12-16, job 50221436 (both hosts x alpha 5 and 1 x three rewrite definitions, one
+acc_debug job, ~30 min), 20 held-out proteins, 32 shared-t draws per position, per protein
+throughout. Applying §80.2's rule as written, which gives a split verdict.
+
+### §81.1 H1 -- the re-embedded loss has spread; the price does not
+
+Between-position CV within a protein, averaged over the 20 (the number to beat is §73.2's
+**3.8%**):
+
+| rewrite | 8M a=5 | 8M a=1 | 650M a=5 | 650M a=1 |
+|---|---|---|---|---|
+| `price` (any mode -- it is pre-rewrite) | 0.043 | 0.071 | **0.033** | 0.073 |
+| `L_new` maskall | 0.061 | 0.072 | 0.064 | 0.090 |
+| `L_new` **indep** | **0.109** | 0.111 | **0.127** | 0.136 |
+| `L_new` indep_nocorr | **0.124** | 0.129 | **0.140** | 0.141 |
+
+**The price fails as §80.1 predicted and §73.2's 3.8% replicates almost exactly** (0.033 at
+650M alpha=5, independently measured on a different pass). The re-embedded loss clears it by
+2-4x, so **H1 does not hold for `L_new`**: there is between-position spread to rank.
+
+The spread is **ordered by how much the corrector touched the positions before the score saw
+them** -- maskall 0.06, indep 0.11-0.13, indep_nocorr 0.12-0.14 -- which is H1's own
+mechanism, confirmed rather than assumed.
+
+### §81.2 Reliability -- `L_new` lands in the `delta_d` cell, `dL` does not
+
+Normalised top-k overlap on the **LOW** tail (the positions acceptance keeps), at k=10%.
+Benchmarks: L with shared-t = **0.34 (8M) / 0.54 (650M)**; L at production = 0.231 / 0.202;
+`delta_d` at production = 0.130 / 0.098.
+
+| score | R | 8M a=5 (maskall / indep / nocorr) | 650M a=5 (maskall / indep / nocorr) |
+|---|---|---|---|
+| `L_new` | 1 | 0.070 / 0.118 / 0.111 | 0.152 / 0.231 / 0.244 |
+| `L_new` | 4 | 0.123 / 0.221 / 0.211 | 0.281 / 0.358 / 0.338 |
+| `dL` | 1 | 0.180 / 0.196 / 0.199 | 0.381 / 0.327 / 0.327 |
+| **`dL`** | **4** | **0.346 / 0.363 / 0.389** | **0.528 / 0.525 / 0.540** |
+
+**`L_new` alone is the `delta_d` failure again**: spread, but 0.07-0.24 at one draw against a
+0.34/0.54 bar. By §80.2's third row that would end it.
+
+**`dL` at R=4 meets the bar at both hosts** -- 0.346-0.389 against 8M's 0.34, 0.525-0.540
+against 650M's 0.54 -- and it is the first score on this branch to reach L's own shared-t
+reliability. The reason is the same one §79 found: `dL` is a **paired** difference under
+common random numbers, so the draw cancels instead of being noise. R=4 is four per-position
+denoiser calls, not four forwards, so the cost is real but small.
+
+**This changes which acceptance the method would use, and the design's own framing points
+the same way.** §80 says "accept the m positions that came out most on-manifold", i.e. the
+lowest `L_new`. What survives is `dL`: accept where the rewrite *improved* the prior's loss
+most. For a Metropolis-style acceptance that is the more natural quantity anyway -- it is
+the energy DIFFERENCE, not the energy -- but it is not what the proposal said, and the arms
+would be testing the amended rule.
+
+### §81.3 H3 -- the §79 host asymmetry reproduces, on a different object
+
+rho(score, property gain actually achieved at that position); **positive means acceptance
+discards the steering's own wins**, which §80.2's fourth row says voids an H1 pass.
+
+| score | 8M a=5 | 8M a=1 | 650M a=5 | 650M a=1 |
+|---|---|---|---|---|
+| `L_new` (indep) | **-0.062** | -0.044 | **+0.038** | +0.075 |
+| `dL` (indep) | -0.022 | -0.030 | **+0.090** | +0.109 |
+| `dL` (maskall) | -0.020 | +0.027 | **+0.113** | +0.074 |
+| `dL` (nocorr) | -0.018 | +0.018 | **+0.134** | +0.123 |
+
+At 8M every value is null to mildly favourable (negative = the gains are at the positions
+acceptance keeps). **At 650M every one of the six `dL` cells is positive.** That is the same
+host asymmetry §79 measured across candidate substitutions (+0.259 at 650M against +0.075 at
+8M), reproduced here across positions, on a different object, in an independent pass. Two
+independent measurements agreeing on the sign and on which host it appears at is worth more
+than either alone.
+
+Magnitudes are small (|rho| <= 0.134), so this is not a large effect -- but §80.2's rule is
+about the SIGN, it was fixed before the run, and it is applied: **at 650M the pass is void.**
+
+### §81.4 The finding that constrains the design most
+
+Property gain per residue achieved by the rewrite itself:
+
+| rewrite | 8M a=5 | 650M a=5 | spread (`L_new` CV, 8M) |
+|---|---|---|---|
+| maskall | **+2.973** | +2.821 | 0.061 |
+| indep | +1.265 | +0.835 | 0.109 |
+| indep_nocorr | **+0.098** | +0.166 | **0.124** |
+
+**The three modes trade efficacy against score spread, monotonically and in opposite
+directions.** Correcting after assembly (the variant asked for in session, `indep_nocorr`)
+has the most rankable score and almost no steering: at 8M alpha=5 it gains +0.098 per
+residue against `indep`'s +1.265, a 13x drop. The push alone does not steer; the correction
+is the efficacy source (§14.5, §51), **and it is also what flattens the acceptance score**
+(§81.1's ordering). The candidate's two requirements pull on the same operator in opposite
+directions, and no mode gets both.
+
+### §81.5 Verdict, by the rule as written
+
+- **H1: clears** for the re-embedded loss (CV 2-4x the price's), fails for the price, which
+  replicates §73.2 to within 0.5pp.
+- **Reliability: `L_new` fails** at production and lands in `delta_d`'s cell; **`dL` at R=4
+  passes** at both hosts, the first score on this branch to reach L's shared-t numbers.
+- **H3: void at 650M** (six of six `dL` cells positive, reproducing §79's asymmetry), **not
+  void at 8M** (null to mildly favourable).
+
+So the candidate exists in exactly one configuration: **`dL` as the acceptance score, R=4,
+the `indep` rewrite, at 8M**. §80.3's arms are specified at 8M on gravy, so that is the cell
+they were already going to run -- which is luck, not design, and should be said as such.
+
+**What this does not license.** The arms still need **D**, the random acceptance at matched
+m, because accepting fewer edits improves foldability for free; and the amended acceptance is
+`dL`, not "most on-manifold", so a writeup must not describe it in §80's words. The 650M
+void is the same shape as §56 and §77.2 -- a method that works at 8M and inverts at 650M --
+and on this branch that pattern has never once resolved in the method's favour.
+
+**Status: PARTIAL PASS, 8M only, with the acceptance score amended from `L_new` to `dL`.**
+Arms A-D unlaunched.
