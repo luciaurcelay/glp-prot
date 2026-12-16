@@ -7363,3 +7363,159 @@ the generation (0% identical sequences). It does not convert into either axis of
 **Status.** S3 measured and null on foldability at both hosts. S2 (the displacement's
 direction under shared eps) remains the only unrun candidate from §75. No arm of the
 feasible-set design was ever launched.
+
+## §77 §76's cell read at MATCHED EFFICACY: the fix is not a cost at 8M, and the 650M inversion sharpens (2026-12-16)
+
+Free re-read of the three runs per host already on disk, no GPU:
+`scripts/adhoc_s3_matched_efficacy.py`.
+
+**Why the re-read.** §76 reported the two axes at fixed alpha: efficacy at alpha=5 and
+pLDDT per alpha. But shared-t steers **39% harder at the same alpha**, so its fold numbers
+were being read at a larger perturbation than its parent's. alpha is an input; efficacy is
+what the two rules differ on. §38.3/§39.1 already settled that the defensible comparison on
+this branch is foldability **at a given property change**, and §76 did not contain it.
+
+**Method.** Each (rule, arm, host) has three alphas -- 0, 1, 5 -- hence a three-point curve
+in (attributable efficacy, pLDDT), with alpha=0 pinned at efficacy 0 by construction (every
+row differenced against its own arm's alpha=0 row on the same init, §13 finding 1; `down`
+sign-flipped). The curve is linearly interpolated and read at targets of 50 / 75 / 99.9% of
+the **lowest reach among the three rules**, so no rule is extrapolated. Intervals: coherent
+bootstrap over the 39 (gated) / 40 (ungated) paired (init, direction) cells, one resample
+applied to all three rules at once. Gated and ungated agree throughout; the gated numbers
+are quoted.
+
+### §77.1 8M corrected -- the alpha=5 cost disappears
+
+Curves (efficacy / pLDDT at alpha 0, 1, 5):
+
+| rule | a=0 | a=1 | a=5 | reach |
+|---|---|---|---|---|
+| parent (per-position t) | 0 / 68.53 | +0.067 / 67.82 | +0.201 / 68.22 | +0.201 |
+| **shared-t** | 0 / 70.56 | +0.053 / 69.83 | **+0.279** / 65.89 | **+0.279** |
+| random | 0 / 68.43 | +0.036 / 66.30 | +0.230 / 66.03 | +0.230 |
+
+At matched efficacy, pLDDT, 95% CI:
+
+| target | shared-t - parent | shared-t - random | parent - random |
+|---|---|---|---|
+| 0.101 | **+1.06** [-0.80, +3.02] | +2.70 [+0.02, +5.78] | +1.64 [-1.28, +5.14] |
+| 0.151 | **+0.06** [-1.89, +1.77] | +1.94 [-0.84, +5.09] | +1.88 [-0.92, +5.32] |
+| 0.201 | **-0.92** [-3.49, +1.35] | +1.18 [-2.12, +4.81] | +2.06 [-1.07, +5.81] |
+
+pTM moves nowhere: shared-t - parent is -0.01 / -0.01 / -0.02, shared-t - random +0.01 at
+every target.
+
+**§76's -2.28 pLDDT at alpha=5 is a perturbation-size artifact.** Matched on efficacy the
+same contrast is +1.06 / +0.06 / -0.92 with every interval covering zero. The amended
+reading of the cell is "one axis moves, the other is **null**", not "the other is paid for".
+That is a different verdict from §76.2's and it replaces it **for 8M only**.
+
+It does **not** make shared-t a win, and §76.3 reading 2 stands unchanged: the +39%
+efficacy is one cell that disagrees with §49, and it needs a replication before it is
+believed. What changed is only the price attached to it.
+
+The margin against `random` is positive at all three targets, but **the parent's is too**
+(+1.64 / +1.88 / +2.06) and every one of the six values is under the 2.31 pLDDT between-run
+SD (§62). That margin is the density rule's, not the estimator's.
+
+### §77.2 650M corrected -- random dominates on BOTH axes
+
+| rule | a=0 | a=1 | a=5 | reach |
+|---|---|---|---|---|
+| parent | 0 / 68.36 | +0.024 / 69.44 | +0.111 / 66.59 | +0.111 |
+| shared-t | 0 / 69.76 | +0.016 / 70.33 | +0.109 / 65.98 | +0.109 |
+| **random** | 0 / 71.18 | +0.099 / 70.19 | **+0.187** / 69.70 | **+0.187** |
+
+| target | shared-t - parent | shared-t - random | parent - random |
+|---|---|---|---|
+| 0.054 | +0.10 [-2.70, +2.69] | -2.21 [-5.94, +1.01] | -2.30 [-5.02, +0.53] |
+| 0.081 | -0.31 [-2.95, +2.19] | -2.95 [-6.57, +0.42] | -2.61 [-5.35, +0.02] |
+| 0.108 | -0.60 [-3.26, +2.07] | **-3.45** [-7.02, **-0.29**] | **-2.80** [-5.55, **-0.35**] |
+
+**The inversion does not resolve under matched efficacy; it gets worse.** At 650M `random`
+reaches MORE efficacy and MORE foldability than either density rule -- simultaneous
+dominance on both axes, which no 8M cell shows -- so there is no trade-off reading
+available here at all. pTM agrees: parent - random is -0.03 / -0.04 / -0.04 with the
+interval excluding zero at **all three** targets, making this one of the few cells on this
+branch where pLDDT and pTM say the same thing about this operator (contrast §19.2, §56).
+
+shared-t - parent is within +-0.6 pLDDT and 0.00 pTM at every target: at 650M the estimator
+fix neither helps nor hurts.
+
+### §77.3 The caveat that limits all of it
+
+With alphas 0 / 1 / 5 the segment carrying the top target is 1->5, so the highest target is
+a **linear read of a curve known not to be linear in alpha**. The script prints each rule's
+three raw points beside every interpolated value for exactly this reason, and refuses a
+target above a rule's reach instead of extrapolating. The lowest target (0.101 at 8M, 0.054
+at 650M) sits mid-segment and is the least model-dependent of the three; the ordering of the
+verdicts is the same at all three in both hosts.
+
+**Status.** §76.2's foldability verdict is **amended at 8M** (cost -> null at matched
+efficacy) and **strengthened at 650M** (the §56 penalty survives the re-read and now carries
+pTM with it). Nothing here touches the selection axis's saturation or GPS-0's §49 standing.
+
+## §78 PREREGISTRATION -- ACCEPT/REJECT: the prior as a decoder acceptance rule (2026-12-16, written before any numbers)
+
+Every rule the selection axis has carried predicts **where** to edit, and §76/§77 close the
+last open question on that axis without moving it. Accept/reject is the one live candidate
+that is not on it: it proposes no site, it scores a substitution **after** it has been made,
+by re-embedding the edited sequence and reading the prior's loss. The decoder proposes; the
+prior accepts or rejects.
+
+**Why it is not just a sixteenth rule, and the connection that raises its value.** §52
+located the beam decoder's efficacy ceiling in its **acceptance**: edits are accepted by
+`ΔPLL`, which vetoes precisely the extreme substitutions the pushed marginals propose, and
+that is why the beam steers ~9x less than Gibbs. §52's own preregistered unblocking
+condition (b) was "a beam whose acceptance is not `ΔPLL` alone, since that objective is what
+caps the efficacy". **Accepting by the prior instead of by the host is literally that
+condition.** So the two surviving candidates on this branch -- the feasible set (§73) and
+GPS-D's missing acceptance (§52, §44) -- converge on the same measurement, which is the
+argument for running this check before GPS-D rather than after.
+
+**The structural reason it is worth measuring at all after §72/§73 both failed on noise.**
+Those two rules compare *positions*, which differ in length-normalisation, identity and
+context, and each position is scored on its own (t, eps) draw. The candidates at ONE site
+are the same protein at the same length one substitution apart, so **one (t, eps) row scores
+all of them** -- common random numbers, the estimator `paired_loss_delta` exists for. The
+noise that put `off_manifold` at ~0.20 signal (§72.1) and `d_p` at 0.087 (§73.2) is *shared*
+here and cancels in the contrast. Whether that is enough is the measurement, not an
+assumption.
+
+### §78.1 The three gates, and the stop condition
+
+`scripts/adhoc_accept_reject_checks.py`, launched by
+`scripts/cluster/submit_adhoc_accept_reject.sh`. Both hosts, 1B prior, gravy, alpha 5 and 1,
+t_start 0.7, the same 20 held-out proteins as §72/§73, 8 interior sites per protein sampled
+**uniformly** (accept/reject is not a site rule; drawing sites from a selector would entangle
+the two axes this check exists to keep apart), 19 candidate substitutions per site, 16 draws.
+`ΔPLL` comes from `_steered_marginal_matrix` under the production push + correction, so it
+is the acceptance the real decoder uses, not a proxy.
+
+- **A1 -- is there anything to accept ON?** Between-candidate SD of the prior's score at a
+  site against the **CRN-paired** noise SD (the unpaired single-draw SD is printed beside
+  it to show what the pairing buys). **PASS needs SNR = between/paired > 1.** This is the
+  stop condition: A1 failing ends the design, as §73.2's concentration finding should have
+  ended the feasible set before its arm table was written.
+- **A2 -- is it the host again?** Per-site Spearman(loss, `ΔPLL`) over the candidates.
+  §21.5 measured -0.589 between loss and pseudo-perplexity at the sequence level, so
+  near-redundancy is the expected failure, not a remote one. An acceptance that reproduces
+  `ΔPLL`'s ranking cannot lift `ΔPLL`'s ceiling by construction.
+- **A3 -- does it admit what `ΔPLL` vetoes?** Normalised overlap between the prior's accept
+  set (lowest loss, k = 3/5/8 of 19) and `ΔPLL`'s, the share of the prior's accept set drawn
+  from `ΔPLL`'s bottom half, and the property gain each set carries
+  (`sigma*(w[a] - w[x_k])` from the registry's own `substitution_weights`, exact and free
+  for a compositional property). **PASS needs a DIFFERENT set (overlap near chance) AND
+  `gain_prior > gain_host`.**
+- **The null A3 must also clear: rho(loss, property gain).** If the prior simply prefers
+  hydrophobic residues then "accept by the prior" is "accept by the property" and the prior
+  is decorative -- §53's warning about mu, in a new place. A high positive rho there voids
+  an A3 pass whatever the overlap says.
+
+Also recorded, because it is §52's premise in this cell's own numbers rather than on faith:
+**rho(`ΔPLL`, property gain)** -- the claim that the host vetoes what the push wants.
+
+**Scope.** Dispersion, redundancy and disagreement only. Nothing in this check can say
+accept/reject helps, and no arm follows from it automatically. Absolute loss stays banned
+as a quality metric (§19.3); what is used here is a **within-site paired ranking**, which is
+the one use that ban leaves open.
