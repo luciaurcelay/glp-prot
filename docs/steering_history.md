@@ -7841,3 +7841,74 @@ and on this branch that pattern has never once resolved in the method's favour.
 
 **Status: PARTIAL PASS, 8M only, with the acceptance score amended from `L_new` to `dL`.**
 Arms A-D unlaunched.
+
+## §82 AMENDMENT to §80/§81 -- the axis that decides is foldability, and §81 does not touch it (2026-12-16, raised in session)
+
+§81 applied §80.2's rule and reported a partial pass. The rule is about the acceptance
+score's **existence**: dispersion, reliability, and whether the ranking discards the
+steering's own wins. **None of its gates is the foldability axis, and foldability is the
+candidate's entire motivation.** §63.2 measured push-all-L as +0.102 ΔGRAVY at a cost of
+**-3.12 pLDDT**; the acceptance exists to recover those -3.12. §81's check -- one round, no
+multi-round generation, no folding -- could not see it, and nothing in §81 should be read as
+bearing on it.
+
+**H3's sign was over-read, in the direction §77 had just warned about.** §80.2 fixed a
+positive rho(score, gain) as voiding the pass, and §81 applied that as written. But a
+positive rho is the **price side of a trade-off, not a verdict**: it says the acceptance
+costs efficacy, and under §41 the question is whether the foldability it buys exceeds what it
+costs. §77 is this exact mistake in the other direction -- reading an axis at fixed input
+rather than at matched efficacy inverted S3's verdict a day earlier. So:
+
+- **§81.3's "void at 650M" is withdrawn as a verdict** and kept as a measurement: at 650M the
+  acceptance would discard some of the steering's wins (rho +0.09 to +0.13), which is a cost
+  to be weighed, not a stop.
+- §81's other two findings stand as measured: `L_new` is unreliable at one draw, `dL` at R=4
+  reaches L's shared-t bar, and the three rewrite modes trade efficacy against score spread
+  monotonically (§81.4, which is a trade-off statement and is unaffected).
+
+### §82.1 A three-way cell mismatch that has to be fixed before anything is built
+
+| what | where it lives |
+|---|---|
+| the motivation (+0.102 ΔGRAVY / **-3.12 pLDDT**) | **650M** host + 1B prior, R8xT4, **alpha=5 only** (§63.2) |
+| H3's unfavourable sign | **650M** (§81.3) |
+| §80.3's arms A-D, as specified | **8M** |
+
+The push-all cells (`..._sall2`) exist in the 650M family and **nowhere else** -- there is no
+8M push-all reference on disk. So arms at 8M would measure a candidate whose motivating cost
+has never been established at that host, against a cell B that does not exist there. §80.3's
+"8M, gravy, corrected arm" is wrong for this candidate and should be read as 650M.
+
+### §82.2 And the motivation itself is a fixed-alpha number
+
+§63.2's square is **alpha=5 only**. The -3.12 pLDDT is therefore read at one input, which is
+precisely the reading §77 showed can inverse a verdict: S3's -2.28 pLDDT at alpha=5 became
++1.06 / +0.06 / -0.92 at matched efficacy, every interval covering zero. Push-all-L both
+steers more AND folds worse than the masked default, so it is a textbook trade rather than a
+cost -- and it cannot be read as one, because the masked arm tops out at +0.126 at its own
+alpha=5 and never brackets push-all's +0.228. **The masked and push-all arms do not overlap
+in efficacy on the grid that exists**, which is the §4-of-the-brief bracketing failure again
+(memory: matched-efficacy bracketing), and its known fix is the alpha axis.
+
+**So the step before the arms is not an arm.** Put the push-all scope on the seven-alpha grid
+at 650M -- the grid `random` and `off_manifold` already have there (`..._a7`) -- and read
+§63.2's -3.12 at matched efficacy. Two outcomes, both decisive and neither requiring the
+acceptance step to be built:
+
+- the -3.12 survives matched efficacy -> there is a real foldability deficit for acceptance
+  to recover, and arms C/D are worth their cost;
+- it does not -> push-all is a trade, not a cost, the candidate's motivation dissolves, and
+  no acceptance mechanism is needed to fix a cost that was a perturbation size.
+
+### §82.3 What the arms must then report, if they run
+
+Both axes, never one (§41). **D (random acceptance at matched m) is not optional**: accepting
+fewer edits improves foldability for free, so C-vs-B is uninterpretable and only C-vs-D
+isolates the prior's aim -- the same matched-budget discipline the branch applies to
+selection (§59's dose control). And C-vs-B must be read at **matched efficacy**, not matched
+budget, since accepting m of L is a smaller perturbation than accepting all L and will fold
+better for that reason alone.
+
+**Status: §81's verdict is narrowed to what it measured (the score exists, as `dL` at R=4).
+The decision now belongs to a foldability reading that does not exist yet, and the cheapest
+route to it is the alpha grid on the REFERENCE, not the arms.**
