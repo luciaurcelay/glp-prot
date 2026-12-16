@@ -7519,3 +7519,92 @@ Also recorded, because it is §52's premise in this cell's own numbers rather th
 accept/reject helps, and no arm follows from it automatically. Absolute loss stays banned
 as a quality metric (§19.3); what is used here is a **within-site paired ranking**, which is
 the one use that ban leaves open.
+
+## §79 ACCEPT/REJECT measured: the prior ranks substitutions, agrees mildly with the host, and prefers the ones the steering does not want -- DISCARDED (2026-12-16)
+
+Run 2026-12-16, job 50219760 (both hosts x alpha 5 and 1, one acc_debug job, ~17 min):
+`scripts/adhoc_accept_reject_checks.py` under §78's gates, 160 sites on 20 held-out
+proteins per host, 19 candidate substitutions per site, 16 draws, 1B prior, gravy, up.
+
+**An internal consistency check first, because it is also a scope statement.** Every column
+that depends only on the prior is byte-identical between alpha=5 and alpha=1. That is
+correct and it is what the method is: the candidate's score is the prior's loss on the
+**re-embedded edited sequence**, which never sees the push. Only the `ΔPLL`-dependent
+columns move with alpha. So accept/reject is alpha-free by construction -- an advantage over
+every rule on the selection axis, and the reason its failure below is not a dose artifact.
+
+### §79.1 The three gates
+
+`sharedt` variant, site-level score (the one the rule would use), with the per-site
+distribution behind each mean:
+
+| gate | 8M | 650M |
+|---|---|---|
+| **A1** SNR = between-candidate / CRN-paired noise | **0.72** (median 0.64, 15% of sites > 1) | **1.28** (median 1.16, 64% > 1) |
+| between-candidate SD | 0.0515 | 0.0272 |
+| CRN-paired noise SD | 0.0705 | 0.0214 |
+| unpaired single-draw SD | 0.2332 | 0.2704 |
+| **A2** rho(loss, `ΔPLL`) | **-0.308** (86% of sites negative) | **-0.221** (69%) |
+| **A3 null** rho(loss, property gain) | +0.075 (54%) | **+0.259** (72%) |
+| **A3** gain(prior accept) - gain(host accept), k=5 | **-0.264**, p=0.18 | **-0.993**, p=8.2e-08 |
+| rho(`ΔPLL`, property gain) -- §52's premise | **-0.016** | **-0.000** |
+
+**A1 is host-dependent and fails where the method would be cheapest.** At 8M the spread
+between the 19 candidates at a site (0.0515) is *smaller* than the error bar on a
+candidate-vs-candidate contrast (0.0705), at only 15% of sites above 1. At 650M it clears,
+at 64% of sites. Note what the pairing bought: 0.2332 -> 0.0705 at 8M, a 3.3x noise
+reduction that §72/§73 could not have, because there the compared objects were different
+positions and could not share a draw. **It is still not enough at 8M.** CRN was the
+structural argument for running this check at all (§78), and it works -- it is just not
+large enough to lift a quantity this concentrated.
+
+**A2 passes on magnitude and that is the wrong thing to be glad about.** |rho| = 0.22-0.31
+is well under §21.5's -0.589, so the prior is not `ΔPLL` relabelled. But the sign says
+*mild agreement*: low loss goes with high `ΔPLL`, at 86% / 69% of sites. The share of the
+prior's accept set drawn from the host's vetoed half is 0.32-0.34 against a chance of 0.50 --
+the prior accepts **less** of what the host vetoes than a coin would. An acceptance that
+agrees with `ΔPLL` weakly cannot lift `ΔPLL`'s ceiling; it can only blur it.
+
+**A3 fails, in the direction opposite to the preregistered pass, and significantly at
+650M.** The prior's accept set carries *less* property gain than the host's at every k and
+both hosts (k=3: +0.216 vs +0.817 at 8M; **-0.763 vs +0.600** at 650M), and at 650M it is
+below the all-candidate mean of +0.400 outright, with rho(loss, gain) = +0.259 at 72% of
+sites. **The prior ranks the substitutions the steering wants as more off-manifold.**
+Accepting by the prior would make a beam steer *less*, which is the exact opposite of §52's
+unblocking condition (b).
+
+### §79.2 §52's premise does not appear in this measurement
+
+rho(`ΔPLL`, property gain) is **-0.016 / -0.000** across hosts and alphas: in the steered,
+corrected marginal matrix the host shows no rank-level preference against the substitutions
+the push wants. §52's mechanism -- "`ΔPLL` vetoes the extreme substitutions the pushed
+marginals propose" -- is not visible here.
+
+**This does not refute §52 and must not be quoted as doing so.** Two reasons, both
+structural: the veto could act through the *level* of `ΔPLL` (all hydrophobic substitutions
+being low-probability in absolute terms, so the beam's global top-B never reaches them)
+rather than through its ranking *within* a site, which is the only thing measured here; and
+this is a one-step measurement on natural starting proteins, not a state 30 edits into a
+beam trajectory. What it does establish is that the within-site rank veto is not the
+mechanism, so a per-site acceptance swap cannot be the fix.
+
+### §79.3 One tension worth leaving open
+
+The prior's loss penalises hydrophobic substitutions on a re-embedded sequence (+0.259 at
+650M), while the SDEdit correction's own drift *adds* hydrophobic residues (§13 finding 1:
+Leu +5.9pp, Val +5.4pp at alpha=0). Those are two different objects -- a ranking of
+re-embedded sequences against a compositional bias in the operator's output -- and §19.3
+already measured that only ~5% of the activation-space gap survives re-embedding. Still,
+they point opposite ways on the same amino acids, and nothing here explains it. Not a
+contradiction to resolve in this section; a thing to check if either number is ever used
+for anything.
+
+**Status: DISCARDED** under §78.1's stop condition. No host passes all three gates; the one
+that passes A1 fails A3 significantly, and the failure direction is the same at both hosts.
+No arm, no beam variant, no build. GPS-D's acceptance remains unsolved and is **not**
+solvable this way; §52's condition (b) stands open with one less candidate.
+
+What survives as a positive measurement: **CRN across candidates at a site is a 3.3x noise
+reduction** over the per-candidate draw, which is the largest estimator improvement measured
+on this branch (§72's shared-t was 1.7-2.4x) and is available to any future per-substitution
+quantity. Like shared-t (§76.3) it is a measurement contribution and not a performance one.
