@@ -131,6 +131,10 @@ LABEL_OFFSET = {
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--metric", default="plddt", choices=["plddt", "ptm"])
+    ap.add_argument("--alpha", type=float, default=5.0,
+                    help="which dose the landscape is read at. 5.0 (default) reproduces "
+                         "every published verdict; 1.0 is Huang et al.'s own setting and "
+                         "§51 forbids assuming the two agree (§83 step 0)")
     ap.add_argument("--out", default="docs/figures/selector_landscape.png")
     ap.add_argument("--boot", type=int, default=4000)
     ap.add_argument("--seed", type=int, default=0)
@@ -142,13 +146,13 @@ def main() -> None:
         if d is None:
             print(f"[landscape] MISSING {label}: {run_dir}")
             continue
-        arms[label], fams[label] = per_init(d), fam
+        arms[label], fams[label] = per_init(d, args.alpha), fam
 
     shared, means, draws = bootstrap(arms, args.metric, args.boot, args.seed)
     base = "random"
 
     # ---- the table -------------------------------------------------------------------
-    print(f"\n=== gravy, cell {CELL}, corrected arm, {args.metric}")
+    print(f"\n=== gravy, cell {CELL}, corrected arm, {args.metric}, alpha={args.alpha}")
     print(f"=== n={len(shared)} paired inits, {args.boot} coherent resamples")
     print(f"{'rule':24s} {'efficacy':>22s} {args.metric:>22s} "
           f"{'d(eff) vs random':>24s} {f'd({args.metric}) vs random':>26s}")

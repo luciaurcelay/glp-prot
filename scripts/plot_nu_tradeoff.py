@@ -106,12 +106,21 @@ def load(run_dir: str) -> pd.DataFrame | None:
     return d[d["corrected"]]
 
 
-def per_init(d: pd.DataFrame) -> pd.DataFrame:
-    """One row per (direction, init): signed attributable efficacy + absolute pLDDT/pTM."""
+def per_init(d: pd.DataFrame, alpha: float = 5.0) -> pd.DataFrame:
+    """One row per (direction, init): signed attributable efficacy + absolute pLDDT/pTM.
+
+    `alpha` selects WHICH steered row is read; the alpha=0 row it is differenced against is
+    fixed, because that is the arm's own anchor at every dose. The default 5.0 reproduces
+    every figure and verdict that predates the argument byte-for-byte. It is a parameter
+    because §51 measured the correction's foldability effect CHANGING SIGN with alpha, and
+    rule 2 forbids pooling over it -- so an alpha=5 verdict is an alpha=5 verdict, and
+    whether it holds at Huang et al.'s own default of 1.0 is a separate question with the
+    data already on disk (§83 step 0).
+    """
     out = []
     for direction, sign in (("up", 1.0), ("down", -1.0)):
         s = d[d["direction"] == direction]
-        a5 = s[s["alpha"] == 5.0].set_index("init_sequence_id")
+        a5 = s[s["alpha"] == alpha].set_index("init_sequence_id")
         a0 = s[s["alpha"] == 0.0].set_index("init_sequence_id")
         for init in a5.index.intersection(a0.index):
             out.append({

@@ -7912,3 +7912,106 @@ better for that reason alone.
 **Status: §81's verdict is narrowed to what it measured (the score exists, as `dL` at R=4).
 The decision now belongs to a foldability reading that does not exist yet, and the cheapest
 route to it is the alpha grid on the REFERENCE, not the arms.**
+
+## §83 The Huang-regime cell -- step 0, free, and it re-specifies the cell (2026-12-16)
+
+Proposed in session, to be written up as "§82"; that number went to the foldability
+amendment an hour earlier, so the campaign lives here. Step 0 asked one question and
+answering it needed no GPU: the twenty landscape runs all hold alpha = 0, 1 and 5 and are
+all folded, so the fifteen-rule landscape can be re-read at any of them for free.
+`plot_nu_tradeoff.per_init` now takes `alpha` (default 5.0, which reproduces every
+published verdict byte-for-byte -- verified against §42.1's own numbers: relatedness
+-6.330, GPS-L -3.190, off_manifold +0.666) and `plot_selector_landscape.py` takes
+`--alpha`.
+
+**Standing caveat on everything in §83.1-§83.3: this grid is at the retired 500M prior.**
+The re-read is exactly as valid as the alpha=5 verdict it amends and no more; it is here to
+test the campaign's premise at zero cost, not to be quoted as a result.
+
+### §83.1 The landscape does not pool alpha -- the suspicion is unfounded for this figure
+
+`per_init` reads the alpha=5 row and differences it against the same init's alpha=0 row,
+per direction, and nothing else enters. So the fifteen-rule verdict is an **alpha=5
+verdict**, correctly labelled, not a pooled one. (§38.4's flagged p=4.9e-09 is a different
+script and is untouched by this.)
+
+### §83.2 At raw alpha=1 the selection axis has nothing to select for
+
+Corrected arm, same cell, n=39 paired inits, 4000 coherent resamples:
+
+| | efficacy | d(eff) vs random |
+|---|---|---|
+| gain (nu=0) | +0.042 [-0.019, +0.103] | -0.015 [-0.112, +0.081] |
+| off_manifold | +0.054 [-0.005, +0.116] | -0.002 [-0.071, +0.065] |
+| relatedness | +0.028 [-0.033, +0.085] | -0.028 [-0.121, +0.061] |
+| **random** | **+0.056** [-0.009, +0.126] | -- |
+| (the other twelve) | -0.002 to +0.090 | all intervals cover zero |
+
+**Every rule's efficacy interval covers zero, random's included, and not one rule differs
+from random.** Against alpha=5, where `gain` reaches +0.323 and random +0.200. At this dose
+on this cell there is no property movement for a site rule to shift, which is the campaign's
+own Step 3 row three -- "alpha=1 and alpha=0 within noise at this B, also a result" --
+already true on data that was on disk, at B=24%.
+
+### §83.3 The alpha=1 foldability pattern is the REFERENCE CELL, not the rules
+
+At alpha=1 all fifteen rules sit **above** random on pLDDT by +1.5 to +7.7, thirteen with
+intervals excluding zero, and the same on pTM (+0.025 to +0.082). Read naively that is
+"every rule buys foldability at Huang's dose". It is not, and the tell is in the table:
+
+- there is **no efficacy difference to pay for it** (§83.2: no rule differs from random), so
+  fifteen different rules -- including `relatedness` and GPS-L, which are the two worst
+  cells at alpha=5 -- would all have to be buying foldability through fifteen different
+  mechanisms at once;
+- the sign **reverses** for exactly those two (relatedness -6.33 -> +1.51, GPS-L -3.19 ->
+  +2.97), which is what a moved reference looks like, not what a dose response looks like;
+- **random's own alpha=1 pLDDT (64.96) is BELOW its alpha=5 (67.41)**, and no dose effect
+  explains folding worse at a smaller perturbation;
+- the gap is ~2.5 pLDDT, and §62 measured one cell swinging **2.9 pLDDT across seeds**.
+
+Fifteen rules beating one reference by a common margin with no mechanism is a statement
+about the reference. **Do not report §83.3 as a foldability finding**; it is recorded so
+that the next reader of the alpha=1 landscape does not rediscover it as one.
+
+### §83.4 The campaign's dose is not gentle, and at 8M it does not run
+
+The design specifies **alpha = 1 in relative units** and describes the cell as "a very
+gentle intervention". Relative mode rescales the vector by `mean_act_norm / vector_norm`
+(`run_steering.py:3022`). At 650M that factor is **269.66 / 27.30 = 9.88**, so:
+
+> **relative alpha=1 at 650M is raw alpha ~= 9.9 -- about twice the raw alpha=5 that sits at
+> the top of every grid on this branch.**
+
+The code's own comment says as much ("alpha=1 adds a vector as long as ||h|| itself").
+So the cell as specified probes the **over-steering** end, not Huang et al.'s gentle one,
+and it is the opposite end of the regime the campaign means to open. Note also that
+"relative alpha=1 is Huang's alpha=1" is an assumption: their alpha multiplies *their*
+difference-of-means vector, whose norm depends on their contrast build, so neither of our
+two modes is automatically theirs.
+
+Practical blocker alongside it: **the 8M gravy contrast has no `mean_act_norm`**, so
+`--alpha-mode relative` hard-errors there ("rebuild the contrast with --restart"). Any
+relative-dose cell at 8M needs a contrast rebuild first, and a rebuilt contrast is a
+different vector unless `--restart` reproduces it.
+
+### §83.5 What step 0 leaves of the campaign
+
+Its two premises separate cleanly, and they do not survive equally:
+
+- **the alpha premise** ("every verdict was measured at alpha=5 and §51 forbids assuming it
+  holds elsewhere") is now tested at raw alpha=1 and comes back as §83.2: not a different
+  verdict, **no verdict at all**, because nothing steers. A dose between 1 and 5 is
+  untested, and relative alpha=1 is above 5 rather than below it.
+- **the budget premise** ("at B=4.5% which six residues determines the whole gain, and
+  nothing has been measured there") is **untouched by step 0** and remains the real question.
+  §60.3's counter-argument also still stands: `off_manifold`'s foldability advantage GROWS
+  with budget at 8M (+0.13 to +2.21 at 32 edits, +6.28 at 64), so property leverage and
+  foldability leverage pull opposite ways in B and the net at low B is genuinely unknown.
+
+**So the cell to run is the low-B one, at a dose that actually steers.** Which dose that is
+is the open specification: raw alpha=5 keeps it comparable with every existing cell;
+relative 0.506 is the same perturbation expressed in the units the campaign asked for; and
+relative 1.0 is a new, larger regime that is worth a cell for its own reasons but is not the
+one the design argues for.
+
+**Status: step 0 done, no GPU spent. Step 1 unlaunched pending the dose specification.**
