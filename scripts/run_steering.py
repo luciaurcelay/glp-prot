@@ -634,6 +634,7 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
                           sel_nu: float = 0.0,
                           sel_prescreen: Optional[float] = None,
                           degen_fn: Optional[Callable[[int], None]] = None,
+                          kfin_fn: Optional[Callable[[int, int], None]] = None,
                           corr_selection: str = "all",
                           n_correct: Optional[int] = None,
                           steer_scope: str = "masked",
@@ -789,6 +790,66 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
             # descending for off_manifold (highest loss first), ascending for typical
             keys = -dens if selection == "off_manifold" else dens
             order = torch.argsort(keys[cand])[:kk].cpu()
+        elif (selection == "intersection" and score_vec is not None
+              and density_fn is not None):
+            # §83: the positions BOTH parents call bad — a CONJUNCTION on the selected
+            # set, not a sum on the scores. `composite` (sel_lambda) and `gain`+nu are the
+            # sum shapes and both were discarded against the chord between their parents
+            # (§39.1, §40); GPS-2 was the filter shape (§43). This is the set-intersection
+            # shape, and the reason it is worth a cell at low T rather than at the
+            # fifteen-rule grid's T=10% is §74 check 6: the expansion loop below stops at
+            # k_final = 9.6% of L (8M) / 17.4% (650M) at T=1%, against 33.6% / 24.7% at
+            # T=10%, so at a small budget the kept positions sit in genuinely narrow joint
+            # tails instead of in positions both parents merely call mediocre.
+            #
+            # NOT the same rule as `interaction` despite the near-collision in the name:
+            # that one is a contrast of the push x repair square (GAIN_RULES), scored per
+            # position from the decoder's marginals. This one takes two existing rankings
+            # and intersects their top-k sets.
+            #
+            # BADNESS POLARITY, which is where this rule is easy to get silently wrong:
+            # the two parents are worst at OPPOSITE ends of their own scores —
+            # relatedness is worst at LOW cosine to the steering vector, the prior's loss
+            # is worst at HIGH value. Converting both to "higher = worse" before any
+            # top-k is what makes the intersection the set of jointly-bad positions; take
+            # the top-k of the raw scores and one of the two contributes its BEST
+            # residues, which is a rule nobody designed.
+            with torch.no_grad():
+                _, h_clean = steerer.forward(tokens, attn, override=None)
+            reps = h_clean[0, 1:L + 1, :].float()
+            sims = F.cosine_similarity(reps, score_vec.to(reps.device).float().expand_as(reps),
+                                       dim=-1)
+            dens = density_fn(h_clean[0, 1:L + 1, :]).to(cand.device).float()
+            bad_rel = (-sims).to(cand.device).float()[cand]
+            bad_den = dens[cand]
+            n_c = cand.numel()
+            # Ranks within the candidate pool, 0 = worst residue on that axis.
+            rank_rel = torch.empty(n_c, dtype=torch.long)
+            rank_rel[torch.argsort(-bad_rel, stable=True).cpu()] = torch.arange(n_c)
+            rank_den = torch.empty(n_c, dtype=torch.long)
+            rank_den[torch.argsort(-bad_den, stable=True).cpu()] = torch.arange(n_c)
+            # The expansion loop, in closed form. A position is in
+            # top_k(A) & top_k(B) exactly when max(rank_A, rank_B) < k, so growing k until
+            # the intersection holds T members and taking its members IS taking the T
+            # smallest max-ranks, and k_final is the T-th smallest max-rank plus one. Done
+            # this way rather than as a literal `while` loop for two reasons: it cannot
+            # run off the end (the loop's `k < L` guard can exit with fewer than T members
+            # and the spec does not say what to do then — here there are always at least T
+            # because max-rank is a total preorder on the whole pool), and the ORDER the
+            # members come out in is the order they entered, which is the only tie-break
+            # the loop itself defines. Slicing the intersection in one parent's order, as
+            # "(top_k(A) & top_k(B))[:T]" literally reads, would make the rule asymmetric
+            # in its two parents at exactly the T=2 where that choice decides everything.
+            entry = torch.maximum(rank_rel, rank_den)
+            order = torch.argsort(entry, stable=True)[:kk]
+            # Free diagnostic, and it is what says whether the rule had anything to do:
+            # k_final ~ T means the two parents agree on this protein and the intersection
+            # adds nothing to either; k_final ~ L/2 means they contradict and the selected
+            # pair is near-arbitrary. §74 check 5 measured rho(L, s_p) = +0.317 at 650M,
+            # positive in 17 of 20 proteins, so the parents are NOT independent axes at
+            # this host — an argument against this rule, recorded before it ran.
+            if kfin_fn is not None:
+                kfin_fn(round_idx, int(entry[order].max().item()) + 1)
         elif selection in PRICE_RULES and price_fn is not None:
             # GPS-L (§55): rank by what the EDIT COSTS in typicality, which is a different
             # quantity from where the activation already sits. `price_fn` returns the
@@ -1683,6 +1744,12 @@ SITE_COLUMNS: List[str] = ["sites_edits", "sites_unique", "sites_coverage",
                            #: actually a uniform control before comparing them to anything.
                            "sel_degenerate_rounds"]
 
+#: §83's intersection diagnostic, carried as its OWN list rather than appended to
+#: SITE_COLUMNS: that list is written for every Gibbs run, so adding a column there would
+#: change the schema of every past cell and trip the append guard in `main` on any resume.
+#: Added only when the rule is in use, like MAHA_COLUMNS.
+INTERSECTION_COLUMNS: List[str] = ["sel_k_final_mean", "sel_k_final_max"]
+
 
 #: Selection rules that score the EDIT rather than the residue, by reading the decoder's
 #: conditional distribution out of `_steered_marginal_matrix`. They are three contrasts of
@@ -2406,7 +2473,8 @@ def main():
     ap.add_argument("--mask-selection",
                     choices=["random", "relatedness", "confidence", "off_manifold",
                              "typical", "composite", "gain", "repair",
-                             "interaction", "edit_price", "edit_price_hi"],
+                             "interaction", "edit_price", "edit_price_hi",
+                             "intersection"],
                     default="random",
                     help="[B] how each round picks positions to mutate. 'random': a uniform "
                          "mask_fraction subset (what this repo has always done). "
@@ -2437,7 +2505,16 @@ def main():
                          "the same quantity as off_manifold/typical, which score where the "
                          "residue already is. Both fall back to a uniform draw at alpha=0, "
                          "where the delta is structurally zero (recorded in "
-                         "sel_degenerate_rounds).")
+                         "sel_degenerate_rounds). "
+                         "'intersection' (§83): the positions BOTH 'relatedness' and "
+                         "'off_manifold' call bad, as a set intersection of their top-k "
+                         "with k grown until T members survive — the conjunction shape, "
+                         "where 'composite' is the sum and --mask-prescreen the filter. "
+                         "Both parents are converted to badness first (relatedness is "
+                         "worst at LOW cosine, the loss at HIGH value). Logs "
+                         "sel_k_final_mean/max: k_final~T means the parents agree and the "
+                         "rule adds nothing, k_final~L/2 means they contradict. Not to be "
+                         "confused with 'interaction', which is a push x repair contrast.")
     ap.add_argument("--mask-prescreen", type=float, default=None,
                     help="[--mask-selection gain/repair/interaction] GPS-2 (§42.2): keep "
                          "only the top-m candidates by the prior's density BEFORE running "
@@ -2784,6 +2861,20 @@ def main():
                      f"runs.")
         if args.mask_prescreen <= 0:
             ap.error("--mask-prescreen must be positive: a fraction in (0,1] or a count.")
+    # §83's joint rule needs BOTH parents' signals, and both of its guards are silent
+    # failures rather than crashes: without a steering vector (Exp A) or under the beam
+    # decoder the `elif` in the loop is unsatisfied and selection falls through to the
+    # random branch, so the cell would look like an `intersection` run in summary.json
+    # while being a third uniform control. Refused here for the same reason as `gain`'s
+    # property guard above.
+    if args.mask_selection == "intersection":
+        if is_a:
+            ap.error("--mask-selection intersection needs a steering vector for its "
+                     "relatedness half, and Exp A has none.")
+        if args.decoder != "gibbs":
+            ap.error(f"--mask-selection intersection is a masking rule for the Gibbs "
+                     f"decoder and this run uses --decoder {args.decoder!r}, which picks "
+                     f"its own edit sites; it would be silently ignored.")
     if args.selection_nu and args.mask_selection not in GAIN_RULES:
         ap.error(f"--selection-nu is only read by {sorted(GAIN_RULES)}, and this run uses "
                  f"{args.mask_selection!r}; it would be silently ignored.")
@@ -3410,6 +3501,8 @@ def main():
                           + (CANDIDATE_COLUMNS if args.n_candidates > 1 else [])
                           + (STOP_COLUMNS if args.stop_criterion != "none" else [])
                           + (SITE_COLUMNS if args.decoder == "gibbs" else [])
+                          + (INTERSECTION_COLUMNS
+                             if args.mask_selection == "intersection" else [])
                           + ["sequence"])
 
         mode = "a" if existing else "w"
@@ -3818,6 +3911,14 @@ def main():
                             def _record_ranks(round_idx, r_prop, r_dens, _r=_ranks):
                                 _r.append((r_prop, r_dens))
 
+                            # §83's k_final, one per round: how far the intersection's
+                            # expansion loop had to reach before T positions survived in
+                            # both parents' top-k. Only `intersection` calls this.
+                            _kfin: List[int] = []
+
+                            def _record_kfin(round_idx, k_final, _k=_kfin):
+                                _k.append(int(k_final))
+
                             if args.density_source == "mahalanobis":
                                 # Per-position distance under the fitted covariance.
                                 # Returned on CPU like per_sample_loss, so the selector
@@ -3917,6 +4018,7 @@ def main():
                                     sel_lambda=args.selection_lambda,
                                     rank_fn=_record_ranks,
                                     degen_fn=_record_degen,
+                                    kfin_fn=_record_kfin,
                                     corr_selection=args.correct_selection,
                                     # §63/§63.1 ran five cells BEFORE this line existed.
                                     # `--steer-scope` was parsed (:2710), validated
@@ -3998,6 +4100,14 @@ def main():
                             # CSV — the exact failure the comment above describes.
                             if args.mask_selection in GAIN_RULES | PRICE_RULES:
                                 site_cols["sel_degenerate_rounds"] = len(_degen)
+                            # §83: written for every intersection row, so "the parents
+                            # agreed on this protein" and "this column does not apply to
+                            # this rule" cannot look the same. Mean AND max, because one
+                            # contradicting round is what makes a cell's selected pair
+                            # near-arbitrary and a mean over R rounds hides it.
+                            if _kfin:
+                                site_cols["sel_k_final_mean"] = sum(_kfin) / len(_kfin)
+                                site_cols["sel_k_final_max"] = max(_kfin)
 
                             stop_cols = {}
                             if args.stop_criterion != "none":
