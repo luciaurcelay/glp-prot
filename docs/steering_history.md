@@ -8015,3 +8015,117 @@ relative 1.0 is a new, larger regime that is worth a cell for its own reasons bu
 one the design argues for.
 
 **Status: step 0 done, no GPU spent. Step 1 unlaunched pending the dose specification.**
+
+## §84 The Huang-regime cell -- step 1 measured at B = 4.5%, and the leverage is real in the wrong arm (2026-12-16)
+
+The campaign's step 1 (§83), run as specified except for the dose: raw alpha 0,5 rather
+than relative 1, because §83.4 measured relative 1 at 650M to be raw alpha ~ 9.9, twice
+the top of every grid on this branch, and §83.2 measured raw alpha=1 to steer nothing at
+all. Raw alpha=5 is the choice that leaves **B as the only thing that moves** against the
+B ~ 24% cells, which is the contrast the design argues for.
+
+The cell: ESM-2-650M, 1B prior, gravy, R=3 x T=2, `--mask-without-replacement`,
+`--density-shared-t`, alphas 0 and 5, both arms, both directions, 20 starts per direction,
+every generation folded. Four rules: `random`, `relatedness`, `off_manifold`,
+**`intersection`** (built for this cell -- see the commit; it is the conjunction shape,
+where `composite` was the sum and `--mask-prescreen` the filter). Jobs 50226937
+(generation, 17m29s) and 50228287 (folding, 27m42s). Analysis:
+`scripts/adhoc_lowb_site_rules.py`.
+
+**B is measured, not nominal: 4.5% in all eight cells, with `sites_edits == sites_unique`**,
+so `--mask-without-replacement` took and every rule spent its six residues on six distinct
+positions. L-bar = 137.
+
+### §84.1 The result, both arms, gated (ungated agrees to ~0.002 efficacy and ~0.1 pLDDT)
+
+|                        | efficacy | pLDDT | pTM |
+|---|---|---|---|
+| random \| naive        | -0.021 | 72.51 | 0.466 |
+| relatedness \| naive   | +0.017 | 70.63 | 0.452 |
+| off_manifold \| naive  | +0.032 | 71.78 | 0.450 |
+| intersection \| naive  | +0.036 | 71.74 | 0.472 |
+| random \| corrected    | +0.021 | 73.62 | 0.483 |
+| relatedness \| corrected | +0.045 | 71.61 | 0.464 |
+| off_manifold \| corrected | +0.021 | 70.47 | 0.443 |
+| intersection \| corrected | +0.050 | 71.76 | 0.477 |
+
+Paired against `random` within arm, coherent bootstrap over the 39 shared inits:
+
+| contrast | efficacy | pLDDT | pTM |
+|---|---|---|---|
+| relatedness - random (naive)  | **+0.038** [+0.003, +0.075] | -1.73 [-4.57, +0.29] | -0.013 |
+| off_manifold - random (naive) | **+0.054** [+0.020, +0.090] | -0.70 [-2.50, +0.89] | -0.015 |
+| intersection - random (naive) | **+0.057** [+0.024, +0.093] | -0.68 [-3.07, +1.26] | +0.006 |
+| relatedness - random (corrected)  | +0.023 [-0.008, +0.056] | **-1.86** [-4.53, -0.21] | -0.018 |
+| off_manifold - random (corrected) | -0.001 [-0.034, +0.033] | **-3.05** [-6.03, -0.94] | **-0.040** [-0.073, -0.014] |
+| intersection - random (corrected) | +0.028 [-0.008, +0.067] | **-1.76** [-4.10, -0.03] | -0.006 |
+
+### §84.2 The leverage exists at low budget, and it is in the arm without the prior
+
+**In the naive arm all three site rules separate from `random` on efficacy**, every
+interval excluding zero, and no foldability margin that comes with it: all three pLDDT
+deltas fall **below §62's 2.31 between-run SD** and all three intervals cover zero, as do
+all three on pTM. That is the first cell on this branch where a site rule beats a uniform
+draw on the property axis at all -- §49 measured `gain` null against random at r1/r10/r30
+and the fifteen-rule landscape put every rule on one cell, all of it at B ~ 24%. The
+design's own first row of step 3 is therefore **satisfied, at low budget, in the naive
+arm**.
+
+**In the corrected arm not one rule differs from `random` on efficacy**, and all three
+cost pLDDT. So the two sources of the property gain are **substitutes at this budget, not
+complements**: whatever the site rule buys is what the correction was already buying, and
+adding the second to the first returns nothing. §46 forbids calling GPS-0's two halves
+additive; at B = 4.5% they are not even disjoint.
+
+Two things keep this from being a method:
+
+- **Part of the naive margin is that `random` does not steer there.** -0.021 at alpha=5
+  naive, pointing the wrong way. A rule that recovers a null control to +0.03 is a
+  different claim from a rule that improves a working one.
+- **The absolute size.** +0.05 attributable dGRAVY against +0.32 for `gain` at B ~ 24%:
+  a 5x smaller budget bought a ~6x smaller gain. The property-vs-B curve at this host
+  **scales, it does not bend** -- no rule reaches the B ~ 24% gain at B = 4.5%, and the
+  one-dimensional estimand the design asks for ("does any rule reach a given gain at lower
+  B") answers **no** at the only gain both budgets can be compared at.
+
+### §84.3 GPS-0's 650M foldability cost reproduces at one fifth of the budget
+
+`off_manifold` + corrected against `random` + corrected is the §56 contrast, and it comes
+out **-3.05 pLDDT [-6.03, -0.94] and -0.040 pTM [-0.073, -0.014]**, both excluding zero,
+pLDDT above the seed line. §56 measured -3.69 pLDDT and -0.037 pTM for the same contrast at
+B ~ 24%. **Nearly the same number at 19% of the edit budget.** The efficacy delta here is
+-0.001 [-0.034, +0.033], i.e. exactly null, so this is the one place in this cell where
+§41 licenses reading matched-budget foldability as a cost rather than as perturbation size.
+
+That is evidence against the hope recorded in the GPS-0 dose chain that the 650M failure is
+budget-dependent: at the smallest budget Huang et al. report, the density selection still
+costs the corrected arm about three points of pLDDT and it is still the only contrast
+significant on both metrics at that host. It does not refute budget-dependence elsewhere on
+the grid -- this is one cell -- but it removes "run it at their budget" as the fix.
+
+### §84.4 The intersection had almost nothing to do, and was the best rule anyway
+
+`k_final` (mean over rounds, per protein): **18.1 of L = 137, i.e. 13% of the sequence,
+with a max of 67 (49%)**. To find two positions that both parents call bad, the expansion
+loop has to reach an eighth of the protein. That replicates §74 check 6 (9.6% at 8M / 17.4%
+at 650M at T=1%) in a live run, and it means the selected pair is much closer to
+"arbitrary among the jointly-mediocre" than to "the joint tail". The rule that steers most
+in both arms is the rule whose own diagnostic says it barely acted -- which is an argument
+that what separates these rules from `random` at low B is **not the specific residues**,
+and the next thing to test on this axis is a rule-free one (any non-uniform concentration
+at all), not a sixteenth score.
+
+### §84.5 Verdict against step 3's table
+
+Row one (a rule reaches the target at lower B) -- **no**, on the estimand as written.
+Row two (all rules land together, closing the axis across the regime) -- **no**, and this
+is the only place the campaign changed the picture: the rules do NOT land together at low
+budget in the naive arm. Row three (nothing clears the noise at their operating point) --
+**partly**: it is true of the dose (§83.2, raw alpha=1) and false of the budget, where
+effects are small but real.
+
+So the selection axis is **not closed across the regime**, which is weaker than the current
+claim and in the awkward direction: what opens at low budget opens only where the prior is
+absent, and closes again as soon as the correction is switched on. Status: step 1 done,
+both stages. The optional B ~ 17% secondary is unrun and is now the one cell that would say
+whether §84.2's substitution is a low-budget phenomenon or the whole curve.
