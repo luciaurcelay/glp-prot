@@ -8129,3 +8129,87 @@ claim and in the awkward direction: what opens at low budget opens only where th
 absent, and closes again as soon as the correction is switched on. Status: step 1 done,
 both stages. The optional B ~ 17% secondary is unrun and is now the one cell that would say
 whether §84.2's substitution is a low-budget phenomenon or the whole curve.
+
+## §85 The B ~ 17% secondary -- two points on the property-vs-B curve, and the site axis has no power there (2026-12-16)
+
+§84's optional secondary, run as specified: the same cell at R=6 x T=4, everything else
+identical (650M, 1B prior, gravy, raw alphas 0 and 5, no revisiting, `--density-shared-t`,
+both arms, both directions, 20 starts, all folded). Jobs 50229203 (generation, 23m04s) and
+50229951 (folding, 28m09s). Measured budget **18.1%**, `sites_edits == sites_unique` again.
+
+### §85.1 No rule separates from random at this budget, in either arm
+
+All six efficacy intervals cover zero (naive: +0.008 / +0.054 / +0.032 for relatedness /
+off_manifold / intersection; corrected: +0.029 / +0.015 / +0.001). **Do not read this as
+the low-B separation vanishing**, which is the §77 mistake in a new costume:
+
+| contrast | B = 4.5% | B = 18.1% |
+|---|---|---|
+| off_manifold - random (naive), efficacy | +0.054 [+0.020, +0.090] * | +0.054 [-0.026, +0.134] |
+
+**The point estimate is identical to three decimals and the interval is 2.4x wider.** What
+changed is the measurement, not the effect: at B = 18% every arm steers ~6x harder, the
+between-protein spread grows with the gain, and a +0.05 difference stops being resolvable
+because it is no longer the whole effect. The honest statement is that **this cell has no
+power to resolve the site axis at B = 18%**, not that the axis closes there. A cell that
+would settle it needs either more starts or the matched-efficacy reading, not another rule.
+
+### §85.2 The curve the campaign set out to measure, for the reference arm
+
+Two budgets, `random` + corrected, the cell every rule is differenced against:
+
+| B | attributable efficacy | pLDDT | pTM |
+|---|---|---|---|
+| 4.5% | +0.021 | 73.62 | 0.483 |
+| 18.1% | +0.126 | 69.87 | 0.430 |
+
+**4x the budget buys 6x the property and costs 3.75 pLDDT / 0.053 pTM.** That is the
+property-vs-B curve on this branch's own objective ("minimise B subject to dproperty >=
+target"), and it is super-linear in the property -- the opposite of what a saturating curve
+would do, and the reason a low-B operating point is not free. Against §62's 2.31 seed SD
+the 3.75 is above the line; the efficacy ratio is nowhere near it.
+
+The correction's gain scales with B (+0.021 -> +0.126) while the site rules' margin does
+not (+0.054 at both). On this evidence the two axes are not the same kind of knob: **the
+correction is budget-elastic and the site rule is not.**
+
+### §85.3 off_manifold's foldability cost moves the other way with B, and pTM is where it shows
+
+| contrast | B = 4.5% | B = 18.1% |
+|---|---|---|
+| off_manifold - random (corrected), pLDDT | **-3.05** [-6.03, -0.94] * | -2.33 [-5.96, +0.62] |
+| off_manifold - random (naive), pTM | -0.015 [-0.040, +0.005] | **-0.070** [-0.106, -0.039] * |
+
+Two different statements and both matter:
+
+- The §56 contrast (corrected arm, pLDDT) is **bigger at the smaller budget** and loses
+  its interval at the larger one. Together with §84.3 that is the point: GPS-0's 650M
+  failure is not something a smaller edit budget repairs -- if anything it is sharpest
+  there.
+- At B = 18% the damage appears on **pTM in the NAIVE arm**: off_manifold folds at 0.369
+  against random's 0.439, -0.070 [-0.106, -0.039], the only contrast in this cell
+  significant on any foldability metric. Its efficacy interval covers zero (+0.054
+  [-0.026, +0.134]), so §41's licence to read matched-budget foldability as a cost is
+  satisfied on the interval and violated on the point estimate. Quote it as a cost with
+  that caveat attached, never bare.
+
+This is also the mirror of §60.3 at the other host. There, `off_manifold`'s foldability
+**advantage** grew with budget at 8M (+0.13 at 32 edits, +6.28 at 64). Here its
+**disadvantage** shrinks with budget at 650M. Same direction of change in B, opposite sign
+of the level -- which is the §70-era finding that the site-rule ordering inverts between
+the two hosts, now visible on the budget axis as well.
+
+### §85.4 Where the campaign ends
+
+Both steps and the secondary are done, five jobs, no result requiring another. The
+selection axis is **not closed across the regime** (§84.2) and **not shown to be open
+either** at the budget where Huang et al. actually report their main result (§85.1) --
+because at that budget this design cannot resolve the size of effect the low-budget cell
+found. The two unresolved items the campaign leaves, in order:
+
+1. The naive-arm separation at B = 4.5% is real, small, and in the arm with no prior in
+   it. Whether it survives against a **non-uniform-but-rule-free control** -- any
+   concentration of the budget, random with a clumping constraint -- is the test §84.4's
+   k_final argues for, and it is one more generation cell.
+2. The matched-efficacy reading at B = 18%, which needs the alpha axis rather than another
+   rule, and is what §85.1 says is missing rather than another budget.
