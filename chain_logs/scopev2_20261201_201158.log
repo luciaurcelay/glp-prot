@@ -1,0 +1,43 @@
+[2026-12-01 20:11:58] preflight ok: config, contrast, checkpoint, scaler, helper, masked refs (3-alpha + a7), THE FIX
+[2026-12-01 20:11:58] ################ cell sall2 -> steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_650m1b_sall2  [scope=all sel=all]
+[2026-12-01 20:12:00] gen/sall2 -> job 49584793
+[2026-12-01 20:41:07] job 49584793 finished: COMPLETED
+[2026-12-01 20:41:08]   gate G1: steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_650m1b=[7d92619ffab8 240]  steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_650m1b_sall2=[7af9b6630617 240]
+[2026-12-01 20:41:08]   gate G1 ok: the cells differ, so the flag bit
+[2026-12-01 20:41:08] ################ cell rnd4v2 -> steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_crnd4_650m1b_rnd4v2  [scope=all sel=random]
+[2026-12-01 20:41:08] gen/rnd4v2 -> job 49586350
+[2026-12-01 20:58:12] job 49586350 finished: COMPLETED
+[2026-12-01 20:58:12]   gate G2: steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_650m1b_sall2=[7af9b6630617 240]  steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_crnd4_650m1b_rnd4v2=[7d3ecff851d2 240]
+[2026-12-01 20:58:12]   gate G2 ok: the cells differ, so the flag bit
+[2026-12-01 20:58:12] ################ cell prnd4v2 -> steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_crnd4_650m1b_prnd4v2  [scope=probe sel=random]
+[2026-12-01 20:58:12] gen/prnd4v2 -> job 49587199
+[2026-12-01 21:57:34] job 49587199 finished: COMPLETED
+[2026-12-01 21:57:35]   gate G3: steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_crnd4_650m1b_rnd4v2=[7d3ecff851d2 240]  steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_crnd4_650m1b_prnd4v2=[860bd905a6a4 240]
+[2026-12-01 21:57:35]   gate G3 ok: the cells differ, so the flag bit
+[2026-12-01 21:57:35] ################ cell off4v2 -> steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_coff4_650m1b_off4v2  [scope=all sel=off_manifold]
+[2026-12-01 21:57:35] gen/off4v2 -> job 49589257
+[2026-12-01 22:19:44] job 49589257 finished: COMPLETED
+[2026-12-01 22:19:44] ################ cell poff4v2 -> steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_coff4_650m1b_poff4v2  [scope=probe sel=off_manifold]
+[2026-12-01 22:19:44] gen/poff4v2 -> job 49590246
+[2026-12-01 22:39:50] job 49590246 finished: COMPLETED
+[2026-12-01 22:39:50] ################ folding 5 cells in two allocations
+[2026-12-01 22:39:50] fold/a -> job 49591000
+[2026-12-01 23:20:03] job 49591000 finished: COMPLETED
+[2026-12-01 23:20:03] fold/b -> job 49592978
+[2026-12-01 23:41:10] job 49592978 finished: COMPLETED
+[2026-12-01 23:41:10] ################ inventory (want rows=240, folded=240 per cell)
+[2026-12-01 23:41:10]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_650m1b_sall2: rows=240 folded=240  [asked for: all all None]  seq=[7af9b6630617 240]
+[2026-12-01 23:41:10]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_crnd4_650m1b_rnd4v2: rows=240 folded=240  [asked for: all random 4]  seq=[7d3ecff851d2 240]
+[2026-12-01 23:41:10]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_crnd4_650m1b_prnd4v2: rows=240 folded=240  [asked for: probe random 4]  seq=[860bd905a6a4 240]
+[2026-12-01 23:41:11]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_coff4_650m1b_off4v2: rows=240 folded=240  [asked for: all off_manifold 4]  seq=[53834ad835e3 240]
+[2026-12-01 23:41:11]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_coff4_650m1b_poff4v2: rows=240 folded=240  [asked for: probe off_manifold 4]  seq=[f923305175e6 240]
+[2026-12-01 23:41:11] ################ hash matrix (all must be distinct, and distinct from masked)
+[2026-12-01 23:41:11]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_650m1b: [7d92619ffab8 240]
+[2026-12-01 23:41:11]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_650m1b_a7: [f6b854f58918 560]
+[2026-12-01 23:41:11]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_650m1b_sall2: [7af9b6630617 240]
+[2026-12-01 23:41:11]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_crnd4_650m1b_rnd4v2: [7d3ecff851d2 240]
+[2026-12-01 23:41:11]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_crnd4_650m1b_prnd4v2: [860bd905a6a4 240]
+[2026-12-01 23:41:11]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_coff4_650m1b_off4v2: [53834ad835e3 240]
+[2026-12-01 23:41:11]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_coff4_650m1b_poff4v2: [f923305175e6 240]
+[2026-12-01 23:41:11] ALL DONE -- no analysis script covers the scope axis; read the four corners by hand
+[2026-12-01 23:41:11] against _650m1b_a7 (push masked) and the 3-alpha masked cell. Notebook §63/§63.1.

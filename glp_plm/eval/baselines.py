@@ -122,12 +122,19 @@ def raw_mlp_to_memmap(sequences: List[str], out_path, layer: int = 4,
 
 
 def raw_mlp_cached_bank(processed: Path, split_shards: List[int], layer: int, model_name: str,
-                        device: str, cache: Path, d_ff: int = 1280):
+                        device: str, cache: Path):
     """Compute (once) and cache the ESM FFN-intermediate bank for a split, on disk.
 
     Shared by run_probing.py (residue-level candidates) and probe_continuous.py
     (protein-pooled candidates) — both read the same per-residue cache.
+
+    `d_ff` (FFN intermediate width) must come from the model config, not a fixed
+    constant: it's 1280 for ESM-2-8M but 5120 for ESM-2-650M, and a stale hardcoded
+    default here previously mis-sized a pre-existing 650M cache on read (silent
+    ~4x row-count error, only caught downstream by an unrelated shape assertion).
     """
+    from transformers import AutoConfig
+    d_ff = AutoConfig.from_pretrained(model_name).intermediate_size
     cache = Path(cache)
     if cache.exists():
         n = cache.stat().st_size // (d_ff * np.dtype("float16").itemsize)

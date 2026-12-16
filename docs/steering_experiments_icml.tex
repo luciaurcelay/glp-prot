@@ -1,0 +1,81 @@
+\subsection{How far can a property be moved?}
+\label{sec:steer-gain}
+
+\paragraph{Hyperparameters.} The edit budget is fixed across cells: $T{=}10\%$ of $L$ residues per round, drawn without replacement, over $R{=}10$ rounds, so every cell rewrites $B{=}99\%$ of the protein ($96$--$100\%$ over the length range) and no position twice. We select $40$ starting proteins per direction (up and down) under both arms (naive vs corrected) at each of $6$ values of steering strength ($\alpha$) spanning $0.032$--$0.642$ in
+relative units, plus an $\alpha{=}0$ anchor. Steering replaces each activation
+$h$ by $h + \alpha\,\overline{\|h\|}\,v/\|v\|$ and rescales the result back to
+$\|h\|$, so $\alpha$ is the length of the added vector as a fraction of a
+typical activation's, and the edit rotates $h$ toward the contrast direction
+without changing its norm. So that the three scales are comparable, steering results are
+reported in pool SD: units of the property's standard deviation across the
+natural proteins the contrasts were built from ($0.46$ GRAVY units, $0.060$
+charge per residue, $15.7$ index points).
+Figure~\ref{fig:steer-effect-arms} shows the three properties steered at both hosts.
+
+% B is MEASURED, not derived: the sites_coverage column of each run. Without
+% replacement, mean 99.2% (min 96.0, max 100.0; exactly 100% for 60% of the starts),
+% 139.1 edits over 139.1 unique positions -- none twice. It is not 100% because
+% run_steering.py:719 takes k = max(1, round(mask_fraction*L)), an integer, so 10k
+% reaches L only when the rounding goes up: L=136 -> round(13.6)=14, 140 >= 136, full;
+% L=132 -> 13, 130 < 132, two residues untouched; the 96.0% floor is L=125 (banker's
+% rounding sends 12.5 to 12). Starts are L=100-199, median 136. With replacement the
+% same column reads 65.2% (56.6-74.1), 140.4 edits over 91.4 unique positions.
+% DIVERGENCE = mean(delta up) - mean(delta down) within an arm, each differenced
+% against that arm's own alpha=0, in pool SD. This is the wedge the figure shades, and
+% it is NOT the corrected-vs-naive gap within one direction -- the two were mixed in an
+% earlier draft. 8M norep by alpha (.032 .064 .128 .257 .385 .642):
+%   gravy       naive -0.28 -0.19 +0.06 +0.28 +0.56 +2.31 | corr +0.62 +0.72 +1.13 +2.44 +3.94 +5.59
+%   charge      naive -0.12 +0.28 +0.26 +0.69 +1.96 +4.64 | corr +0.59 +0.88 +1.60 +2.66 +4.51 +7.45
+%   instability naive +0.15 -0.05 -0.35 +0.40 +0.45 +1.13 | corr +0.19 +0.19 +0.74 +1.11 +2.24 +3.18
+% Corrected overtakes naive's TOP-of-grid divergence at alpha 0.257 (gravy), 0.385
+% (instability), 0.642 (charge -- i.e. not before the end: naive catches up).
+% 650M norep tops: corr 4.79 / 3.93 / 1.61 vs naive 1.33 / 0.45 / 0.70.
+% chain_rel_r10_1b_sched.sh, 12 runs x 1120 rows, complete 2026-12-09. Prior verified
+% from each job's --ckpt in launches.jsonl (12/12 at {esm8m,esm650m}_1b_stream_d24).
+% Sustained onset of the PAIRED corrected-vs-naive contrast (first alpha reaching p<0.05
+% and staying): gravy 0.257/0.128 up/down at 8M, 0.257/0.257 at 650M; charge 0.128 up at
+% 8M, 0.257/0.385 at 650M; instability 0.385 both directions at 8M.
+
+Without the correction, the two steering directions stay together over most of
+the grid: the divergence between them --- the shaded wedge in
+Figure~\ref{fig:steer-effect-arms} --- is under $0.7$ pool SD on all three
+properties up to $\alpha{=}0.257$, and opens only at the largest perturbations.
+With the correction the wedge opens from the smallest $\alpha$ and grows
+monotonically, reaching $5.6$, $7.5$ and $3.2$ pool SD on hydrophobicity, charge
+and instability at the top of the grid against the naive arm's $2.3$, $4.6$ and
+$1.1$. The pattern holds for all three properties, which share no mechanism
+among them. The correction therefore reaches a given divergence at a smaller
+perturbation: on hydrophobicity and instability it matches at $\alpha{=}0.257$
+and $\alpha{=}0.385$ what the naive arm reaches only at $\alpha{=}0.642$. Charge
+is the exception, the one property where the naive arm catches up by the end of
+the grid. Per-property divergences at every $\alpha$ are in
+Appendix~\ref{app:steer-estimand}.
+
+% 12 paired contrasts (2 hosts x 3 properties x 2 directions) at the top of the grid:
+% 10/12 exclude zero. The two that do not are 8M charge DOWN (the null control of the
+% drift analysis below) and 650M instability UP (+3.94 index points, p=0.34, paired SD
+% 18.9, so n=163 starts/direction would be needed for 80% power against today's 38).
+The ordering reproduces at ESM-2-650M, where the corrected wedge reaches $4.8$,
+$3.9$ and $1.6$ pool SD against the naive arm's $1.3$, $0.5$ and $0.7$. Ten of the twelve host\,$\times$\,property\,$\times$\,direction cells
+exclude zero; the two that do not are charge steered down at 8M, the expected
+null, and instability steered up at 650M, which is underpowered rather than
+absent. Two caveats bound how far the host
+comparison goes. The diffusion start time was held fixed across hosts, so it does
+not confound the comparison; and $\alpha$ is expressed in units of mean$\|h\|$ at
+both hosts, so the shared grid is a matched perturbation. Neither applies
+to the operating point carried into Section~\ref{sec:steer-gps}, read at the top
+of each run's grid in raw $\alpha$: any cross-host statement there rests on the
+matched-efficacy reading of Section~\ref{sec:steer-budget} rather than on
+matched $\alpha$.
+
+The $\alpha{=}0$ column measures what the loop does with the edit switched off.
+% At R=10 the naive arm is flat at both hosts: all six intervals cover zero. The
+% corrected offsets are +1.37 / +0.37 pool SD on gravy at 8M / 650M, -0.64 / -0.29 on
+% instability, and null on charge (+0.04 / -0.03) -- one bias, three projections.
+At this budget only the corrected arm moves the properties there: the naive arm
+is flat at both hosts, and the correction adds an offset that does not cancel
+between starting sets and falls unevenly on the three scales. It shrinks with the budget and is near-absent
+at a tenth of the rewriting. Every number above is differenced against its own
+$\alpha{=}0$ run (Appendix~\ref{app:steer-drift}).
+\todo{regenerate the offset table from this grid; the appendix numbers are
+from the 8M/500M run at $R{=}30$.}

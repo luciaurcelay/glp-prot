@@ -1,0 +1,12 @@
+[chain] 2026-11-10 00:26 bench job 48845928
+[chain] 2026-11-10 00:55 bench left queue:  COMPLETED   00:21:37 
+[chain] starting drain for esm650m_1b_stream_d24
+[drain] 00:55 submitted 48847276 for esm650m_1b_stream_d24
+[drain] WARNING: 48847276 ended FAILED (checkpoint stall count: 0)
+[drain] 03:06 submitted 48851663 for esm650m_1b_stream_d24
+[drain] WARNING: 48851663 ended FAILED (checkpoint stall count: 0)
+[drain] 05:07 submitted 48855693 for esm650m_1b_stream_d24
+[drain] WARNING: 48855693 ended FAILED (checkpoint stall count: 0)
+[drain] 07:06 submitted 48859372 for esm650m_1b_stream_d24
+[drain] WARNING: 48859372 ended FAILED (checkpoint stall count: 0)
+[drain] 09:06 submitted 48863310 for esm650m_1b_stream_d24

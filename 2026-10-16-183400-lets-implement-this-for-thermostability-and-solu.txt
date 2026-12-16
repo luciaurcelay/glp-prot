@@ -1,0 +1,3030 @@
+ ▐▛███▛█   Claude Code v2.1.300
+▝▜██████▀  Opus 5 · Claude Pro
+ ▝▝   ▝▝   /gpfs/home/bsc/bsc070332/projects/glp-prot
+
+
+❯ let's implement this for thermostability and solubility; fetch the predictors 
+  and let's use them for benchmarking                                           
+  [22] Sameer Khurana, Reda Rawi, Khalid Kunji, Gwo-Yu Chuang, Halima Bensmail, 
+  and Raghvendra Mall.                                                          
+  DeepSol: a deep learning framework for sequence-based protein solubility      
+  prediction. Bioinformatics, 34                                                
+  (15):2605–2613, 2018. doi: 10.1093/bioinformatics/bty166.                     
+  [23] Anna Jarzab, Nils Kurzawa, Thomas Hopf, et al. Meltome atlas—thermal     
+  proteome stability across the                                                 
+  tree of life. Nature Methods, 17(5):495–503, 2020. doi:                       
+  10.1038/s41592-020-0801-4.                                                    
+
+● Opus 5.5's safeguards stopped the response above · continuing once 
+  with that noted
+
+● Opus 5.5's safeguards flagged this session. You may be seeing this for the first time: Opus 5.5 is more capable and has stronger safeguards as a result, which can sometimes flag biology-research-adjacent work. We're improving these safeguards to reduce the amount of incorrectly flagged messages. Opus 5 is answering instead, or you can edit and retry with Opus 5.5. Send feedback with /feedback or learn more
+
+  Details: `[bio]`
+  ⎿  Tip: You can configure model switch behavior in /config
+
+● Let me look at the property registry before deciding how predictors plug in.
+
+  Searched for 1 pattern, ran 2 shell commands (ctrl+o to expand)
+
+● Thermostability and solubility already exist in the registry
+  (glp_plm/eval/steering_properties.py:88-110) — but as composition proxies:
+  IVYWREL fraction and the hydrophobicity-orthogonalized SWI residual. So what's
+  actually missing is exactly what you're asking for: external
+  predictors/measurements to benchmark those proxies against. Let me check the
+  ground state first.
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+● Network is live here, and there's no prior work on either reference — the two
+  proxies were added to the registry but never validated against measured data.
+  Let me find what's actually fetchable.
+
+● Web Search("DeepSol protein solubility dataset download github sameerkhurana
+            DSOL_rv0.2")
+  ⎿  Did 1 search in 7s
+
+● Web Search("FLIP meltome mixed_split.csv download Tm dataset J-SNACKKB")
+  ⎿  Did 2 searches in 7s
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Everything needed is reachable and small (~126 MB total), well under the "ask
+  first" threshold:
+
+  ┌─────────────┬───────────────────────────┬──────┬────────────────────────┐
+  │  Reference  │           File            │ Size │        Gives us        │
+  ├─────────────┼───────────────────────────┼──────┼────────────────────────┤
+  │ Meltome     │                           │ 29   │ mixed_split.csv:       │
+  │ Atlas via   │ splits/meltome/splits.zip │ MB   │ sequence + measured Tm │
+  │ FLIP        │                           │      │  (°C) + train/test     │
+  ├─────────────┼───────────────────────────┼──────┼────────────────────────┤
+  │             │ Zenodo                    │ 97   │ 71k sequences, binary  │
+  │ DeepSol     │ DSOL_rv0.2-v0.3.zip       │ MB   │ solubility labels +    │
+  │             │                           │      │ their models           │
+  └─────────────┴───────────────────────────┴──────┴────────────────────────┘
+
+  Let me check where reference data belongs here before pulling them down.
+
+  Read 1 file, listed 1 directory, ran 2 shell commands (ctrl+o to expand)
+
+● Reference data belongs on $GLP_DATA_ROOT (scratch — regenerable by
+  re-download; projects is currently over its group quota). Fetching both into
+  their own isolated directories:
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● Both datasets match their published counts (DeepSol 62478/6942/1999; meltome
+  mixed 27951 rows). Now the benchmark. Let me match repo conventions:
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● All deps present. Writing the loader module and the benchmark CLI:
+
+● Write(glp_plm/eval/property_benchmarks.py)
+  ⎿  Wrote 212 lines to glp_plm/eval/property_benchmarks.py
+       1 """External measured-property benchmarks for the steerable-prope
+       2 
+       3 Three of the five registered properties (`gravy`, `charge`, `ins
+       4 *definitions*: Kyte-Doolittle mean, Henderson-Hasselbalch charge
+       5 There is nothing to validate — the number is the property, by co
+         nstruction.
+       7 The other two are **proxies for a measurable quantity**, and tha
+         t is a different kind of
+       9 
+         ng temperature.
+     … +283 lines (ctrl+o to expand)
+
+● Write(scripts/fetch_property_benchmarks.sh)
+  ⎿  Wrote 59 lines to scripts/fetch_property_benchmarks.sh
+       1 #!/usr/bin/env bash
+         idated against.
+       3 #
+          benchmark's
+         train/test).
+       6 #               Jarzab et al., Nat Methods 17:495-503 (2020).
+         478/6942/1999).
+       8 #               Khurana et al., Bioinformatics 34(15):2605-2613 
+       9 #
+         ,deepsol_raw}: scratch,
+     … +70 lines (ctrl+o to expand)
+
+● Write(scripts/benchmark_property_proxies.py)
+  ⎿  Wrote 256 lines to scripts/benchmark_property_proxies.py
+       1 #!/usr/bin/env python
+          against measured data?
+       3 
+         easurement
+       5 (`glp_plm/eval/property_benchmarks.py` says why that needs check
+       6 experiment cannot check it). This script scores two published, m
+         easured, held-out
+       8 
+       9     rows    = the five registry properties, plus sequence length
+         (Meltome/FLIP test split)
+     … +333 lines (ctrl+o to expand)
+
+● Update(scripts/benchmark_property_proxies.py)
+  ⎿  Added 2 lines, removed 2 lines
+      197          lines.append(f"    (* = strongest control; null = {nul
+           l})")
+      198          cmp_ = r.get("proxy_vs_best_control")
+      199          if cmp_:
+      200 -            lines.append(f"    paired bootstrap, |{under_test}
+          -| - |{r['best_control']}|"                                    
+      201 -                         f" is not what this is: it is the sig
+          -ned difference")                                              
+      200 +            lines.append(f"    paired bootstrap of signed {r['
+          +metric']}: "                                                  
+      201 +                         f"{under_test} - {r['best_control']}"
+          +)                                                             
+      202              lines.append(f"    delta={cmp_['delta']:+.4f}  95%
+            CI "
+      203                           f"[{cmp_['ci_lo']:+.4f}, {cmp_['ci_hi
+           ']:+.4f}]  "
+      204                           f"p={cmp_['p_two_sided']:.2g}  ({cmp_
+           ['n_boot_valid']} resamples)")
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● It runs, but the headline comparison it printed is wrong and I need to fix it
+  before reporting anything: it differenced signed metrics, so thermostability 
+  (+0.210) vs length (−0.191) came out as "+0.40, p=0.002" — which is an
+  artifact of length predicting with the opposite sign, not a win. The control
+  has to be oriented first.
+
+● Update(scripts/benchmark_property_proxies.py)
+  ⎿  Added 28 lines, removed 9 lines
+      139  
+      140  
+      141  def evaluate(bench: Benchmark, n_boot: int, max_len: int, seed
+           : int = 0) -> dict:
+      142 -    """Metric per row, plus the paired proxy-vs-best-control c
+          -omparison."""                                                 
+      142 +    """Metric per row, plus the paired proxy-vs-best-control c
+          +omparison.                                                    
+      143 +                                                              
+      144 +    **Every predictor is ORIENTED before it is compared.** A c
+          +ontrol whose metric sits on                                   
+      145 +    the far side of the null predicts the measurement just as 
+          +well as one on the near                                       
+      146 +    side -- rho=-0.19 against melting temperature is a predict
+          +or with a sign, not a                                         
+      147 +    non-predictor. Negating its score turns `rho` into `-rho` 
+          +and `AUC` into `1-AUC`, so                                    
+      148 +    orienting is exactly "use this predictor the right way rou
+          +nd". Without it the                                           
+      149 +    difference `proxy - control` silently adds the two magnitu
+          +des together and manufactures                                 
+      150 +    a large, significant win for the proxy whenever the contro
+          +l happens to be inversely                                     
+      151 +    related (measured: it reported +0.40 where the true gap is
+          + +0.019).                                                     
+      152 +                                                              
+      153 +    The orientation is chosen on the full sample and then held
+          + FIXED across resamples. That                                 
+      154 +    gives the control its best sign -- i.e. it is conservative
+          + for the claim under test,                                    
+      155 +    which is the direction an honest check should err in. Re-c
+          +hoosing it per resample would                                 
+      156 +    let the control's sign be fitted to each resample and bias
+          + the difference upward.                                       
+      157 +    """                                                       
+      158      metric, metric_label = _metric(bench.task)
+      159      targets, rows = score_matrix(bench, max_len)
+      160      null = _null(bench.task)
+      161  
+      147 -    per_row = {name: metric(targets, vals) for name, vals in r
+          -ows.items()}                                                  
+      148 -    # Controls = everything except the property this reference
+          - is ground truth for.                                         
+      149 -    # Ranked by DISTANCE FROM THE NULL, not by signed value: a
+          - control that predicts                                        
+      150 -    # melting temperature at rho=-0.45 is a strong predictor w
+          -ith a sign, and treating it                                   
+      151 -    # as weaker than one at +0.20 would hand the proxy an easy
+          - win.                                                         
+      152 -    controls = {k: v for k, v in per_row.items() if k != bench
+          -.property_key}                                                
+      153 -    finite = {k: v for k, v in controls.items() if np.isfinite
+          -(v)}                                                          
+      154 -    best_control = max(finite, key=lambda k: abs(finite[k] - n
+          -ull)) if finite else None                                     
+      162 +    signed = {name: metric(targets, vals) for name, vals in ro
+          +ws.items()}                                                   
+      163 +    oriented_rows = {name: (vals if (not np.isfinite(signed[na
+          +me]) or signed[name] >= null)                                 
+      164 +                            else -vals)                       
+      165 +                     for name, vals in rows.items()}          
+      166 +    oriented = {name: (v if (not np.isfinite(v) or v >= null) 
+          +else 2 * null - v)                                            
+      167 +                for name, v in signed.items()}                
+      168  
+      169 +    # Controls = everything except the property this reference
+          + is ground truth for,                                         
+      170 +    # ranked by ORIENTED strength.                            
+      171 +    finite = {k: v for k, v in oriented.items()               
+      172 +              if k != bench.property_key and np.isfinite(v)}  
+      173 +    best_control = max(finite, key=lambda k: finite[k]) if fin
+          +ite else None                                                 
+      174 +                                                              
+      175      out = {
+      176          "reference": bench.name,
+      177          "citation": bench.citation,
+
+● Update(scripts/benchmark_property_proxies.py)
+  ⎿  Added 4 lines, removed 2 lines
+      184          "n_dropped_duplicate": bench.n_dropped_duplicate,
+      185          "max_len_filter": max_len or None,
+      186          "null_value": null,
+      187 -        "scores": per_row,                                    
+      187 +        "scores": signed,                                     
+      188 +        "scores_oriented": oriented,                          
+      189          "best_control": best_control,
+      190      }
+      191      if best_control is not None:
+      192          out["proxy_vs_best_control"] = paired_bootstrap(
+      192 -            targets, rows[bench.property_key], rows[best_contr
+          -ol], bench.task, n_boot, seed)                                
+      193 +            targets, oriented_rows[bench.property_key], orient
+          +ed_rows[best_control],                                        
+      194 +            bench.task, n_boot, seed)                         
+      195      if bench.name.startswith("deepsol"):
+      196          out["published_reference_model"] = DEEPSOL_PUBLISHED
+      197      return out
+
+● Update(scripts/benchmark_property_proxies.py)
+  ⎿  Added 7 lines, removed 5 lines
+      209                       + (f"; max_len={r['max_len_filter']}" if 
+           r["max_len_filter"] else ""))
+      210          null = r["null_value"]
+      211          under_test = r["property_under_test"]
+      212 -        lines.append(f"    {'property':<18}{r['metric']:>14}  
+          - |{'dev from null':>14}")                                     
+      212 +        oriented = r["scores_oriented"]                       
+      213 +        lines.append(f"    {'property':<18}{r['metric']:>14}  
+          + |{'oriented':>12}")                                          
+      214          for name, val in sorted(r["scores"].items(),
+      214 -                                key=lambda kv: -abs(kv[1] - nu
+          -ll) if np.isfinite(kv[1]) else 0):                            
+      215 +                                key=lambda kv: -oriented.get(k
+          +v[0], 0.0)):                                                  
+      216              tag = "  <- under test" if name == under_test else
+            ""
+      217              star = "*" if name == r["best_control"] else " "
+      217 -            lines.append(f"   {star}{name:<18}{val:>14.4f}   |
+          -{abs(val - null):>14.4f}{tag}")                               
+      218 -        lines.append(f"    (* = strongest control; null = {nul
+          -l})")                                                         
+      218 +            lines.append(f"   {star}{name:<18}{val:>14.4f}   |
+          +{oriented[name]:>12.4f}{tag}")                                
+      219 +        lines.append(f"    (* = strongest control; null = {nul
+          +l}; 'oriented' = the same "                                   
+      220 +                     f"predictor used the right way round)")  
+      221          cmp_ = r.get("proxy_vs_best_control")
+      222          if cmp_:
+      221 -            lines.append(f"    paired bootstrap of signed {r['
+          -metric']}: "                                                  
+      223 +            lines.append(f"    paired bootstrap of ORIENTED {r
+          +['metric']}: "                                                
+      224                           f"{under_test} - {r['best_control']}"
+           )
+      225              lines.append(f"    delta={cmp_['delta']:+.4f}  95%
+            CI "
+      226                           f"[{cmp_['ci_lo']:+.4f}, {cmp_['ci_hi
+           ']:+.4f}]  "
+
+  Read 1 file, ran 1 shell command (ctrl+o to expand)
+● Both results are in, and one of them is a problem. Quick orthogonality check
+  before I write it up — does raw (non-orthogonalized) SWI do better?
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Raw SWI is no better (0.556 vs 0.564) — so the orthogonalization isn't what
+  cost the signal; the SWI family itself is weak on DeepSol's test set. That
+  exonerates the registry's design choice. Let me write this into the notebook
+  and commit.
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+● Now the notebook entry:
+
+● Bash(cat >> docs/steering_history.md <<'EOF'…)
+  ⎿   m InterPLM
+      D docs/paper_draft.tex
+      M docs/steering_history.md
+     … +19 lines (ctrl+o to expand)
+  ⎿  Updated docs/steering_history.md (+83 -0)
+      2092    reference and price it at ~90x Mahalanobis), App. G (32-con
+            dition factorial concluding
+      2093    generator-side repair is property-specific — the direct cou
+            nter-argument to our editing
+      2094    claim).
+      2095 +                                                             
+      2096 +## §20 The two proxy properties, benchmarked against measured
+           + data (2026-10-16)                                           
+      2097 +                                                             
+      2098 +`thermostability` and `solubility` were added to the registry
+           + as compositional                                            
+      2099 +one-liners — IVYWREL fraction (Zeldovich) and the hydrophobic
+           +ity-orthogonalized SWI                                       
+      2100 +residual (Bhandari) — and were never run. They differ in kind
+           + from the first three:                                       
+      2101 +GRAVY, charge and instability *are* their definitions, so the
+           +re is nothing to validate,                                   
+      2102 +whereas these two are **proxies for a laboratory measurement*
+           +* and can simply be wrong.                                   
+      2103 +                                                             
+      2104 +Steering cannot detect that. Steering a compositional axis an
+           +d then scoring the result                                    
+      2105 +with the same compositional formula is circular: it reports a
+           + large effect whether or not                                 
+      2106 +the sequences got more thermostable. So before any Exp B run 
+           +on either, both were scored                                  
+      2107 +against published measured references.                       
+      2108 +                                                             
+      2109 +**Fetched** (`scripts/fetch_property_benchmarks.sh`, ~126 MB,
+           + into                                                        
+      2110 +`$GLP_DATA_ROOT/benchmarks/`):                               
+      2111 +                                                             
+      2112 +- **Meltome Atlas** melting temperatures (Jarzab et al. 2020)
+           + via **FLIP**'s `meltome`                                    
+      2113 +  splits — `mixed_split.csv` test side, MMseqs2-clustered at 
+           +20% identity, n=3,127 after                                  
+      2114 +  dropping 7 non-canonical sequences.                        
+      2115 +- **DeepSol**'s binary soluble/insoluble benchmark (Khurana e
+           +t al. 2018, Zenodo                                           
+      2116 +  1162886) — the canonical `test_src`/`test_tgt` pair, n=1,99
+           +9, 0 dropped. DeepSol's own                                  
+      2117 +  model scores 0.771 accuracy / 0.779 AUC on it.             
+      2118 +                                                             
+      2119 +Loaders live in `glp_plm/eval/property_benchmarks.py`; the be
+           +nchmark is                                                   
+      2120 +`scripts/benchmark_property_proxies.py`. Nothing is fitted an
+           +d only held-out splits are                                   
+      2121 +read, so no number here can be inflated by leakage.          
+      2122 +                                                             
+      2123 +### §20.1 Headline: thermostability is weak-but-real, solubil
+           +ity is not validated                                         
+      2124 +                                                             
+      2125 +All five registry properties plus **sequence length** are sco
+           +red on both references —                                     
+      2126 +length because it is the classic confound of both tasks and a
+           + proxy that cannot beat                                      
+      2127 +`len(seq)` is not measuring chemistry.                       
+      2128 +                                                             
+      2129 +| reference | property under test | its metric | best control
+           + | paired delta (95% CI) | p |                               
+      2130 +|---|---|---|---|---|---|                                    
+      2131 +| Meltome test, all lengths | thermostability | ρ = **0.210**
+           + | length (ρ = −0.191) | +0.019 [−0.025, +0.062] | 0.39 |    
+     … 46 more lines (ctrl+o to expand)
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Fetched, implemented, benchmarked, committed as 96e34f7. The result is
+  consequential, so here it is before I go further.
+
+  What I built
+  - scripts/fetch_property_benchmarks.sh — pulls Meltome Atlas Tm (via FLIP's
+    20%-identity-clustered meltome splits) and DeepSol's binary benchmark, ~126
+    MB into $GLP_DATA_ROOT/benchmarks/. Data files only; nothing executed from
+    the archives.
+  - glp_plm/eval/property_benchmarks.py — loaders, held-out splits only,
+    reporting dropped non-canonical/duplicate counts rather than silently
+    filtering.
+  - scripts/benchmark_property_proxies.py — scores all five registry properties
+    plus sequence length on both references, with a paired bootstrap on the
+    difference.
+
+  The numbers (runs/property_benchmarks{,_len400}/proxy_benchmark.json)
+
+  ┌─────────────┬─────────────────┬───────────┬───────────┬─────────┬───────┐
+  │  reference  │   under test    │  metric   │   best    │ paired  │   p   │
+  │             │                 │           │  control  │  delta  │       │
+  ├─────────────┼─────────────────┼───────────┼───────────┼─────────┼───────┤
+  │ Meltome,    │ thermostability │ ρ=0.210   │ length    │ +0.019  │ 0.39  │
+  │ all lengths │                 │           │ (−0.191)  │         │       │
+  ├─────────────┼─────────────────┼───────────┼───────────┼─────────┼───────┤
+  │ Meltome,    │ thermostability │ ρ=0.276   │ GRAVY     │ +0.093  │ 0.004 │
+  │ ≤400 aa     │                 │           │ (0.183)   │         │       │
+  ├─────────────┼─────────────────┼───────────┼───────────┼─────────┼───────┤
+  │ DeepSol,    │ solubility      │ AUC=0.564 │ length    │ +0.001  │ 0.93  │
+  │ all lengths │                 │           │ (0.437)   │         │       │
+  ├─────────────┼─────────────────┼───────────┼───────────┼─────────┼───────┤
+  │ DeepSol,    │ solubility      │ AUC=0.562 │ length    │ −0.007  │ 0.73  │
+  │ ≤400 aa     │                 │           │ (0.432)   │         │       │
+  └─────────────┴─────────────────┴───────────┴───────────┴─────────┴───────┘
+
+  - Thermostability holds up in the 100–200 aa band we actually generate in —
+    IVYWREL beats GRAVY significantly there, which is what makes it not
+    relabelled hydrophobicity. Across unrestricted lengths it only ties
+    len(seq), so the band has to be quoted.
+  - Solubility does not. The SWI residual is statistically indistinguishable
+    from sequence length on measured solubility, against DeepSol's own 0.779.
+    Raw published SWI is no better (0.556), so the orthogonalization isn't the
+    culprit — the single-number SWI family is.
+
+  Two things I'd flag: I had a real bug mid-way — the first version differenced
+  signed metrics and reported thermostability beating length by +0.40, p=0.0025,
+  which was length's ρ=−0.19 being added to the proxy's magnitude. Fixed by
+  orienting predictors (§20.3). And both references measure natural proteins, so
+  these numbers license the proxies on natural-like sequences, not on steered
+  generations off-manifold.
+
+  That last gap is the decision point:
+
+● User declined to answer questions
+  ⎿  · Both fetched references are datasets, not runnable predictors — DeepSol's
+     own model needs SCRATCH predicted-structure features plus a 2017 Theano 
+     stack, which is painful and still wouldn't score off-manifold generations 
+     well. How do you want the oracle handled? (Train ESM-2 heads on both train 
+     splits (Recommended) / Skip the oracle; run Exp B on thermostability only /
+     Wrestle the original published predictors)
+     · Given solubility is not validated as a readout, what should happen to it?
+     (Keep it, rename the reported axis (Recommended) / Hold it out of Exp B 
+     entirely / Replace the proxy definition)
+
+● Of course — what would you like to clarify before I put those choices to you
+  again?
+
+  A few things I can expand on if they're the sticking point:
+
+  - What "oracle" means here — why I think the readout for Exp B has to come
+    from something other than the formula we steer, and what the ESM-2-head
+    option would concretely involve (which splits, roughly how much GPU time,
+    what gets reported).
+  - How bad the solubility result actually is — whether AUC 0.564 vs length's
+    0.563 should kill the property outright or just change how it's labelled in
+    the paper.
+  - The thermostability caveat — whether restricting to ≤400 aa is a legitimate
+    scoping decision or looks like picking the band where the number is better.
+  - Scope/cost — if you'd rather not spend GPU time on a predictor at all right
+    now, or conversely want it as its own proper stage with a SLURM launcher.
+  - Something upstream — e.g. if you had a different benchmarking design in mind
+    than "score the proxies against measured labels," or wanted these datasets
+    used for something else entirely (training targets, concept labels for
+    probing rather than steering readouts).
+
+  Tell me which of those is off, or what you were actually picturing, and I'll
+  reframe.
+
+✻ Worked for 13m 16s · done 4:43 PM
+
+❯ do what they did :                                                            
+  Off-Manifold Collapse in Guided Protein Language                              
+  Models                                                                        
+  Shuibai Zhang∗,1 Xinchi Liu∗,1 Fred Zhangzhi Peng2 Zhihan Yang3               
+  Shutong Wu1 Yingzi Ma1 Jiawei Zhang1                                          
+  1University of Wisconsin–Madison 2Duke University 3Cornell University         
+  Abstract                                                                      
+  Protein language models are widely used priors for protein sequence design,   
+  and                                                                           
+  a growing body of work controls them at inference time as an alternative to   
+  finetuning. Such guidance faces a dilemma: mild enough to preserve natural    
+  activation                                                                    
+  statistics, it barely moves the property; strong enough to move it, the       
+  generations                                                                   
+  become progressively harder to fold. We show the failure has a specific and   
+  cheaply                                                                       
+  detectable signature, an off-manifold collapse of the model’s own             
+  representations.                                                              
+  Guided activations fall toward a region statistically indistinguishable from  
+  random                                                                        
+  amino-acid input, and the sequences degenerate to low complexity, yet the     
+  property                                                                      
+  oracle being optimized can still score these generations as a success. The    
+  optimized                                                                     
+  oracle can therefore fail to witness the collapse and, for solubility, can    
+  actively                                                                      
+  reward it, whereas structure and composition expose the failure. Because the  
+  failure                                                                       
+  is already visible in a finished candidate, we detect it at the output rather 
+  than modify                                                                   
+  the generator. We introduce a cheap density prior over natural protein        
+  activations                                                                   
+  and keep only the candidates that remain typical under it, a training-free    
+  post-hoc                                                                      
+  step we call Mahalanobis filtering. At matched guidance settings it improves  
+  both the property score and the structural plausibility of the sequences it   
+  keeps                                                                         
+  at negligible cost, without touching the generator, and transfers across      
+  different                                                                     
+  guidance methods. We release the activation statistic at https://huggingface. 
+  co/Shuibai12138/off-manifold-collapse-plm.                                    
+  1 Introduction                                                                
+  Pretrained protein language models (PLMs) such as ESM-2 (1), ESM3 (2), ProGen 
+  (3), and ProtGPT2 (4) are widely used priors for protein sequence design,     
+  and a growing body of work controls                                           
+  them at inference time rather than by fine-tuning: some follow the gradient   
+  of a trained property                                                         
+  model through the generator (5; 6; 7; 8), others reshape the token            
+  distribution at decoding (9; 10), and                                         
+  activation steering edits the hidden states themselves. Steering is among the 
+  most attractive of these:                                                     
+  transplanted from the control of large language models (11), it adds a        
+  direction computed from highand low-property reference sequences to the       
+  residual stream during masked decoding and obtains                            
+  sequenc                                                                       
+  ──── (624 lines hidden) ───────────────────────────────────────────────────── 
+  s regimes, not agreement of within-pool selections; exact NLL is ≈90× slower  
+  (3 s vs. 34 ms                                                                
+  per sequence).                                                                
+  11                                                                            
+  10                                                                            
+  2 10                                                                          
+  3                                                                             
+  compute per sequence (ms, log scale)                                          
+  Mahalanobis                                                                   
+  2                                                                             
+  (ours)                                                                        
+  GLP flow residual                                                             
+  pseudo-perplexity (650M)                                                      
+  pseudo-perplexity (3B)                                                        
+  34 ms                                                                         
+  283 ms (8×)                                                                   
+  472 ms (14×)                                                                  
+  1512 ms (44×)                                                                 
+  Figure 5: Per-sequence wall-clock cost of four naturalness metrics on ESM-2   
+  activations (L≈200,                                                           
+  A100 40GB). Mahalanobis is the only one that needs no model beyond the ESM-2  
+  already loaded for                                                            
+  generation: one forward pass of the finished sequence and a 10 KB dot         
+  product.                                                                      
+  G Why selection rather than generator-side repair                             
+  We tested whether steering could instead be repaired during generation using  
+  a 32-condition factorial                                                      
+  (n=128 each): raw or collapse-orthogonalized vectors, additive or             
+  bounded-clamp edits, four layer                                               
+  scopes, and two KL-calibrated strengths. Table 9 reports representative       
+  conditions, each evaluated                                                    
+  with and without the same post-hoc filter.                                    
+  Table 9: Representative repair conditions from the 32-condition factorial,    
+  steering vs. steering+filter                                                  
+  (k=1, n=128). Solubility is a probability, thermostability is Tm (            
+  ◦C).                                                                          
+  Setting prop. +flt pLDDT +flt acc.                                            
+  Solubility (oracle probability)                                               
+  prior (unguided) 0.263 0.335 0.662 0.728 52%                                  
+  steer L17 0.341 0.373 0.635 0.701 51%                                         
+  raw-clamp L17–20 (KL.03) 0.312 0.401 0.658 0.721 52%                          
+  steer all-layer (additive) 0.656 0.749 0.446 0.498 11%                        
+  Thermostability (Tm,                                                          
+  ◦C)                                                                           
+  prior (unguided) 55.3 56.4 0.707 0.758 55%                                    
+  raw-clamp L17 (KL.03) 55.5 56.7 0.705 0.757 55%                               
+  raw-clamp all-layer (KL.10) 64.1 65.6 0.713 0.762 49%                         
+  naive additive all-layer 44.8 44.8 0.482 0.482 99%                            
+  A bounded all-layer clamp works for thermostability, raising Tm while         
+  preserving pLDDT, but no                                                      
+  structure-safe repair comparably moves solubility. Generator-side repair is   
+  therefore possible but                                                        
+  property-specific, requiring its direction, scope and strength to be retuned. 
+  The post-hoc selector is                                                      
+  the more transferable intervention because it attaches unchanged to these     
+  variants, ordinary steering,                                                  
+  gradient guidance and unguided generation.                                    
+  H Scope and limitations                                                       
+  Mahalanobis filtering selects rather than projects: it helps only when a      
+  guided pool retains a viable                                                  
+  tail and cannot manufacture a candidate the generator did not produce. Its    
+  one-sided rule targets                                                        
+  inward collapse, not outward or composition-driven failures such as the       
+  homopolymer in Figure 1.                                                      
+  All results use one ESM-2 lineage, retrained property oracles, and open-loop  
+  ESMFold pLDDT; no                                                             
+  wet-lab validation is provided.                                               
+  12                                                                            
+
+● Now it's unambiguous — Zhang et al. §A "Oracles": their own retrains of the
+  published recipe, frozen ESM-2 650M mean-pooled + MLP head, DeepSol for
+  solubility (their test acc 0.651) and Meltome median Tm for thermostability
+  (their test Spearman 0.687). That's exactly the oracle I was asking about, so
+  I'll build it to their recipe. Let me check what embedding machinery already
+  exists.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● scripts/fit_mahalanobis.py already exists — Zhang's statistic is partly
+  replicated here. Let me see what embedding machinery to reuse rather than
+  duplicate.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Good — ActivationExtractor (which routes through InterPLM's embedder,
+  guardrail #1) plus mean-over-residues is the established pattern here, and
+  extract_many + offsets is the batched precedent. First, the loaders need
+  Zhang's median Tm aggregation:
+
+● Update(glp_plm/eval/property_benchmarks.py)
+  ⎿  Added 41 lines, removed 16 lines
+       93          return len(self.sequences)
+       94  
+       95  
+       96 -def _clean(pairs: Sequence[Tuple[str, float]]) -> Tuple[List[s
+          -tr], List[float], int, int]:                                  
+       97 -    """Keep canonical-only sequences, de-duplicate, and report
+          - both losses.                                                 
+       96 +def _clean(pairs: Sequence[Tuple[str, float]], aggregate: str 
+          += "median"                                                    
+       97 +           ) -> Tuple[List[str], List[float], int, int]:      
+       98 +    """Keep canonical-only sequences, collapse repeats of a se
+          +quence, report both losses.                                   
+       99  
+       99 -    De-duplication is by sequence: the meltome measures the sa
+          -me protein in several runs                                    
+      100 -    and cell lines, so the same sequence can appear with diffe
+          -rent melting points. Left                                     
+      101 -    in, those rows would inflate n (every significance stateme
+          -nt treats rows as                                             
+      102 -    independent) and would weight whichever proteins happened 
+          -to be assayed most. We keep                                   
+      103 -    the first occurrence rather than averaging, so the retaine
+          -d value is a single measured                                  
+      104 -    number rather than a mean across incomparable experimental
+          - conditions.                                                  
+      100 +    De-duplication is by sequence: the meltome measures the sa
+          +me protein in several runs,                                   
+      101 +    channels and cell lines, so one sequence can carry several
+          + melting points. Left in,                                     
+      102 +    those rows would inflate n (every significance statement t
+          +reats rows as independent)                                    
+      103 +    and would weight whichever proteins happened to be assayed
+          + most.                                                        
+      104 +                                                              
+      105 +    `aggregate` picks what the retained value is:             
+      106 +                                                              
+      107 +    - "median" (default): the median over that sequence's rows
+          +. This is the published                                       
+      108 +      recipe we are replicating -- Zhang et al. (arXiv:2608.18
+          +597 App. A) train their Tm                                    
+      109 +      oracle on "Meltome median Tm" -- and the median rather t
+          +han the mean is what makes                                    
+      110 +      it robust to the occasional wild run the FLIP README war
+          +ns about ("can be higher or                                   
+      111 +      lower due to experimental weirdness").                  
+      112 +    - "first": keep the first occurrence, i.e. one actually-me
+          +asured number rather than a                                   
+      113 +      statistic across experimental conditions that are not st
+          +rictly comparable.                                            
+      114 +                                                              
+      115 +    Both are defensible and they differ only where a sequence 
+          +repeats. On the meltome                                       
+      116 +    *test* split there are no repeats at all, so the choice do
+          +es not touch the proxy                                        
+      117 +    benchmark in docs/steering_history.md §20 -- it matters fo
+          +r the training splits, which                                  
+      118 +    is where the oracle recipe needs it.                      
+      119      """
+      106 -    seen: Dict[str, None] = {}                                
+      107 -    seqs: List[str] = []                                      
+      108 -    targets: List[float] = []                                 
+      120 +    if aggregate not in ("median", "first"):                  
+      121 +        raise ValueError(f"aggregate must be 'median' or 'firs
+          +t', got {aggregate!r}")                                       
+      122 +    order: List[str] = []                                     
+      123 +    groups: Dict[str, List[float]] = {}                       
+      124      n_noncanon = 0
+      125      n_dup = 0
+      126      for raw, value in pairs:
+     ...
+      128          if not seq or not set(seq) <= CANONICAL_AA:
+      129              n_noncanon += 1
+      130              continue
+      116 -        if seq in seen:                                       
+      131 +        if seq in groups:                                     
+      132              n_dup += 1
+      133 +            groups[seq].append(float(value))                  
+      134              continue
+      119 -        seen[seq] = None                                      
+      120 -        seqs.append(seq)                                      
+      121 -        targets.append(float(value))                          
+      122 -    return seqs, targets, n_noncanon, n_dup                   
+      135 +        order.append(seq)                                     
+      136 +        groups[seq] = [float(value)]                          
+      137  
+      138 +    targets: List[float] = []                                 
+      139 +    for seq in order:                                         
+      140 +        vals = groups[seq]                                    
+      141 +        if aggregate == "first" or len(vals) == 1:            
+      142 +            targets.append(vals[0])                           
+      143 +        else:                                                 
+      144 +            s = sorted(vals)                                  
+      145 +            mid = len(s) // 2                                 
+      146 +            targets.append(s[mid] if len(s) % 2 else 0.5 * (s[
+          +mid - 1] + s[mid]))                                           
+      147 +    return order, targets, n_noncanon, n_dup                  
+      148  
+      149 +                                                              
+      150  # ------------------------------------------------------------
+           --------------- #
+      151  #  Meltome Atlas (via FLIP) — melting temperature
+      152  # ------------------------------------------------------------
+           --------------- #
+
+● Bash(python - <<'EOF'
+      import re,pathlib…)
+  ⎿  ok
+     96:def _clean(pairs: Sequence[Tuple[str, float]], aggregate: str = "me
+     dian"
+     … +10 lines (ctrl+o to expand)
+  ⎿  Updated glp_plm/eval/property_benchmarks.py (+11 -4)
+      159  
+      160  
+      161  def load_meltome(root: Optional[str] = None, *, split: str = "
+           mixed_split",
+      162 -                 subset: str = "test") -> Benchmark:          
+      162 +                 subset: str = "test", aggregate: str = "media
+          +n") -> Benchmark:                                             
+      163      """FLIP's meltome split as (sequence, melting temperature 
+           in C).
+      164  
+      165      `subset` is FLIP's own `set` column ("test", "train", or "
+           all"). Default "test": the
+     ...
+      181              if not target:
+      182                  continue
+      183              pairs.append((row.get("sequence", ""), float(targe
+           t)))
+      184 -    seqs, targets, n_nc, n_dup = _clean(pairs)                
+      184 +    seqs, targets, n_nc, n_dup = _clean(pairs, aggregate)     
+      185      return Benchmark(name=f"meltome/{split}:{subset}", propert
+           y_key="thermostability",
+      186                       task="regression", target_label="melting 
+           temperature (C)",
+      187                       sequences=tuple(seqs), targets=tuple(targ
+           ets),
+     ...
+      207      return hits[0] if hits else base / "data"
+      208  
+      209  
+      210 -def load_deepsol(root: Optional[str] = None, *, subset: str = 
+          -"test") -> Benchmark:                                         
+      210 +def load_deepsol(root: Optional[str] = None, *, subset: str = 
+          +"test",                                                       
+      211 +                 aggregate: str = "median") -> Benchmark:     
+      212      """DeepSol's `<subset>_src`/`<subset>_tgt` pair as (sequen
+           ce, soluble 0/1).
+      213  
+      214      One sequence per line in `_src`, one label per line in `_t
+           gt`, aligned by line number;
+     ...
+      227          raise ValueError(f"{src.name} has {len(seq_lines)} row
+           s but {tgt.name} has "
+      228                           f"{len(lab_lines)} — refusing to alig
+           n them by truncation")
+      229      pairs = [(s, float(l)) for s, l in zip(seq_lines, lab_line
+           s) if s and l]
+      229 -    seqs, targets, n_nc, n_dup = _clean(pairs)                
+      230 +    # A repeated sequence with conflicting 0/1 labels medians 
+          +to 0.5, which is not a                                        
+      231 +    # label; drop those rather than rounding a contradiction i
+          +nto a class.                                                  
+      232 +    seqs, targets, n_nc, n_dup = _clean(pairs, aggregate)     
+      233 +    keep = [i for i, t in enumerate(targets) if t in (0.0, 1.0
+          +)]                                                            
+      234 +    n_dup += len(targets) - len(keep)                         
+      235 +    seqs = [seqs[i] for i in keep]                            
+      236 +    targets = [targets[i] for i in keep]                      
+      237      return Benchmark(name=f"deepsol:{subset}", property_key="s
+           olubility",
+      238                       task="binary", target_label="soluble (1) 
+           vs insoluble (0)",
+      239                       sequences=tuple(seqs), targets=tuple(targ
+           ets),
+
+● Now the oracle module, to Zhang et al.'s recipe:
+
+● Write(glp_plm/eval/property_oracles.py)
+  ⎿  Wrote 361 lines to glp_plm/eval/property_oracles.py
+       1 """Learned property oracles: frozen ESM-2 650M mean-pooled featu
+       2 
+          Collapse in Guided
+       4 Protein Language Models* (arXiv:2608.18597, App. A "Oracles"), w
+       5 of the published predictors because neither original checkpoint 
+       6 
+         hed recipe, a frozen
+       8      ESM-2 650M mean-pooled feature extractor with an MLP head..
+       9      on DeepSol and reaches test accuracy 0.651; thermostability
+      10      median Tm and reaches test Spearman 0.687."
+     … +472 lines (ctrl+o to expand)
+
+● Now the training CLI and the SLURM launcher:
+
+● Write(scripts/train_property_oracles.py)
+  ⎿  Wrote 209 lines to scripts/train_property_oracles.py
+      1 #!/usr/bin/env python
+         arXiv:2608.18597 App. A).
+      3 
+        y on DeepSol's binary
+      5 splits; thermostability on FLIP's meltome `mixed_split` median Tm
+      6 test accuracy 0.651 and test Spearman 0.687 -- `glp_plm/eval/prop
+        erty_oracles.py` explains
+        e* 0.687 here would be
+      8 cause for suspicion rather than celebration (their Tm oracle had 
+      9 our split is clustered at 20% identity).
+     … +265 lines (ctrl+o to expand)
+
+  Read 1 file (ctrl+o to expand)
+
+● Bash(python - <<'EOF'
+      import pathlib…)
+  ⎿  ok
+     --- compile check
+     ok scripts/train_property_oracles.py
+     … +2 lines (ctrl+o to expand)
+  ⎿  Updated scripts/train_property_oracles.py (+9 -0)
+      135      ap.add_argument("--batch-tokens", type=int, default=16384)
+      136      ap.add_argument("--limit-train", type=int, default=0,
+      137                      help="cap train rows for a smoke test (0 =
+            all)")
+      138 +    ap.add_argument("--limit-eval", type=int, default=0,      
+      139 +                    help="cap val/test rows too (smoke test on
+          +ly -- a capped test number "                                  
+      140 +                         "is not comparable to the papers')") 
+      141      ap.add_argument("--hidden", default="512,128")
+      142      ap.add_argument("--dropout", type=float, default=0.1)
+      143      ap.add_argument("--lr", type=float, default=1e-3)
+     ...
+      169              seqs, y = splits["train"]
+      170              splits["train"] = (seqs[:args.limit_train], y[:arg
+           s.limit_train])
+      171              print(f"  [smoke] train capped to {len(splits['tra
+           in'][0])} rows")
+      172 +        if args.limit_eval:                                   
+      173 +            for k in ("val", "test"):                         
+      174 +                seqs, y = splits[k]                           
+      175 +                splits[k] = (seqs[:args.limit_eval], y[:args.l
+          +imit_eval])                                                   
+      176 +            print(f"  [smoke] val/test capped to {args.limit_e
+          +val} rows -- "                                                
+      177 +                  "NOT a comparable test figure")             
+      178  
+      179          feats = {k: features_for(task, k, v[0], cache, model_n
+           ame=args.model_name,
+      180                                   layer=args.layer, device=devi
+           ce,
+  ⎿  Created scripts/cluster/submit_train_property_oracles.sh (+45 -0)
+       1 +#!/bin/bash                                                    
+       2 +#SBATCH --job-name=glp-prop-oracles                            
+       3 +#SBATCH --account=bsc70                                        
+       4 +#SBATCH --qos=acc_bsccs                                        
+       5 +#SBATCH --partition=acc                                        
+       6 +#SBATCH --gres=gpu:1                                           
+       7 +#SBATCH --cpus-per-task=20                                     
+       8 +#SBATCH --time=02:00:00                                        
+       9 +#SBATCH --output=%x-%j.out                                     
+      10 +#SBATCH --error=%x-%j.err                                      
+      11 +#                                                              
+      12 +# Train the two learned property oracles (Zhang et al. arXiv:26
+         +08.18597 App. A recipe):                                       
+      13 +# frozen ESM-2 650M mean-pooled features + an MLP head, on Deep
+         +Sol (binary solubility)                                        
+      14 +# and FLIP/meltome median Tm (thermostability regression).     
+      15 +#                                                              
+      16 +# Why these exist: the registry's `solubility` and `thermostabi
+         +lity` scores are                                               
+      17 +# compositional one-liners, so steering a compositional axis an
+         +d scoring it with the same                                     
+      18 +# formula is circular -- and the measured-data benchmark (docs/
+         +steering_history.md §20)                                       
+      19 +# showed the solubility proxy is indistinguishable from len(seq
+         +). These oracles read a                                        
+      20 +# learned representation instead, so they are an independent re
+         +adout.                                                         
+      21 +#                                                              
+      22 +# NOT a referee of success on their own. The paper's headline i
+         +s that a collapsed                                             
+      23 +# glycine homopolymer scores 0.99 on the solubility oracle whil
+         +e pLDDT falls to 0.35.                                         
+      24 +# Always report an oracle score next to pLDDT/pTM, the degenera
+         +cy gate, and a typicality                                      
+      25 +# statistic.                                                   
+      26 +#                                                              
+      27 +# Cost: ~100k sequences through 650M (one forward pass each, no
+         + grad) dominates; the heads                                    
+      28 +# train in seconds. Features are cached to <out>/features/*.npy
+         +, so a re-run that only                                        
+      29 +# changes the head is nearly free.                             
+      30 +#                                                              
+      31 +# Prerequisites:                                               
+      32 +#   scripts/fetch_property_benchmarks.sh     (login node -- com
+         +pute nodes are offline)                                        
+      33 +#   ESM-2 650M in the HF cache               (already present; 
+         +prefetch_weights.sh otherwise)                                 
+      34 +#                                                              
+      35 +# Submit from the repo root:                                   
+      36 +#   sbatch scripts/cluster/submit_train_property_oracles.sh    
+      37 +#   sbatch scripts/cluster/submit_train_property_oracles.sh --l
+         +ayer 17                                                        
+      38 +#   sbatch scripts/cluster/submit_train_property_oracles.sh --t
+         +asks solubility                                                
+      39 +                                                               
+      40 +set -euo pipefail                                              
+     … 5 more lines (ctrl+o to expand)
+
+● Smoke test on CPU first (tiny caps) to catch wiring bugs before spending GPU
+  time:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Login node OOM-killed it (650M on CPU) — that's the documented login-node
+  constraint, not a code bug. Submitting a short smoke job to a GPU first:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+❯ deepsol:                                                                      
+  Zenodo home                                                                   
+  Communities                                                                   
+  My dashboard                                                                  
+  Published January 30, 2018 | Version v0.3                                     
+  Software  Open                                                                
+  DeepSol: A Deep Learning Framework for Sequence-Based Protein Solubility      
+  Prediction                                                                    
+  Authors/Creators                                                              
+  Sameer Khurana1                                                               
+                                                                                
+  Raghevndra Mall2                                                              
+  Description                                                                   
+  deep protein solubility prediction                                            
+                                                                                
+  Files                                                                         
+  sameerkhurana10/DSOL_rv0.2-v0.3.zip                                           
+                                                                                
+  Files (97.5 MB)                                                               
+  Name    Size                                                                  
+  sameerkhurana10/DSOL_rv0.2-v0.3.zip                                           
+  md5:e80151d771adc58c76699ae511601ade     97.5 MB                              
+  Additional details                                                            
+  Related works                                                                 
+  Is supplement to                                                              
+  https://github.com/sameerkhurana10/DSOL_rv0.2/tree/v0.3 (URL)                 
+  Citations1                                                                    
+  Show only:                                                                    
+  Search for citation ...                                                       
+  DeepSol: a deep learning framework for sequence-based protein solubility      
+  pred...                                                                       
+  Sameer, Khurana et al. (DOI: 10.1093/bioinformatics/bty166)                   
+  2018    pmciddoipmid                                                          
+  Page size: 10                                                                 
+  5K                                                                            
+   Views                                                                        
+  1K                                                                            
+   Downloads                                                                    
+   Show more details                                                            
+  Versions                                                                      
+  Version v0.3                                                                  
+  10.5281/zenodo.1162886                                                        
+  Jan 30, 2018                                                                  
+  Version v0.2                                                                  
+  10.5281/zenodo.1162883                                                        
+  Jan 30, 2018                                                                  
+  Version v0.2                                                                  
+  10.5281/zenodo.1162655                                                        
+  Jan 30, 2018                                                                  
+  View all 3 versions                                                           
+  Cite all versions? You can cite all versions by using the DOI                 
+  10.5281/zenodo.1162654. This DOI represents all versions, and will always     
+  resolve to the latest one. Read more.                                         
+                                                                                
+  External resources                                                            
+  Available in                                                                  
+                                                                                
+  sameerkhurana10/DSOL_rv0.2                                                    
+  Release: v0.3                                                                 
+                                                                                
+  Indexed in                                                                    
+                                                                                
+  OpenAIRE                                                                      
+  Details                                                                       
+  DOI                                                                           
+  10.5281/zenodo.1162886                                                        
+  Resource type                                                                 
+  Software                                                                      
+  Publisher                                                                     
+  Zenodo                                                                        
+  Rights                                                                        
+  License                                                                       
+  Other (Open)                                                                  
+  Citation                                                                      
+  Sameer Khurana, & Raghevndra Mall. (2018). DeepSol: A Deep Learning Framework 
+  for Sequence-Based Protein Solubility Prediction (Version v0.3) [Computer     
+  software]. Zenodo. https://doi.org/10.5281/zenodo.1162886                     
+  Style                                                                         
+  APA                                                                           
+  Export                                                                        
+  JSON                                                                          
+  Technical metadata                                                            
+  Created January 30, 2018                                                      
+  Modified January 25, 2020                                                     
+  About                                                                         
+  About                                                                         
+  Policies                                                                      
+  Infrastructure                                                                
+  Principles                                                                    
+  Projects                                                                      
+  Roadmap                                                                       
+  Contact                                                                       
+  Blog                                                                          
+  Blog                                                                          
+  Support                                                                       
+  Help                                                                          
+  FAQ                                                                           
+  Developers                                                                    
+  REST API                                                                      
+  OAI-PMH                                                                       
+  Contribute                                                                    
+   GitHub                                                                       
+   Donate                                                                       
+  Funded by                                                                     
+                                                                                
+  Powered by CERN Data Centre & InvenioRDM                                      
+                                                                                
+  Status Privacy policy Cookie policy Terms of Use                              
+   This site uses cookies. Find out more on how we use cookies                  
+  DeepSol’s best performing models and results are publicly deposited at        
+  https://doi.org/10.5281/zenodo.1162886 (Khurana and Mall, 2018).              
+
+● Good catch — the deposit is "best performing models and results", not just
+  data. Let me look at what's actually in it, since that could let us use the
+  published predictor rather than only a retrain.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The three pretrained models are in there — and critically, deepsol1 is the 
+  sequence-only variant (deepsol2/3 add the SCRATCH-derived biological
+  features). That makes the published predictor potentially runnable on raw
+  sequence. Let me check what it is:
+  Ran 2 shell commands (ctrl+o to expand)
+
+● DeepSol1 is single-input (sequence only), Keras 2.0.4 / Theano backend,
+  integer-encoded to length 1200. Let me read its encoding and check what stack
+  we have:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● DeepSol1 is: embedding(64) → 14 parallel Conv1D branches (kernels 2–15) →
+  global max-pool → FC(64) → sigmoid. Sequence-only, so it's runnable — the only
+  hard part is reproducing their exact integer encoding. Let me find it:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● preprocess_dsol1.py:145 uses Keras's char-level Tokenizer (frequency-ordered
+  vocab) with start_char=1, oov_char=2. Their own preprocessed pickle would give
+  the exact encoding rather than me guessing it:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Blocked from unpickling their 2017 data file — fair, pickle is arbitrary code
+  execution and I shouldn't force it. The encoding is reproducible by pure
+  computation instead (Keras char-level Tokenizer is frequency-ordered), so
+  that's the safe route. First let me check on the main job:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Now the published-model route. Dumping DeepSol1's exact architecture and
+  weight layout from the HDF5:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Everything is recoverable: vocab 23 = pad(0) + start(1) + oov(2) + 20 residues
+  at 3–22, and 7×64 + 7×128 = 1344 matches dense_1. Let me confirm the index
+  offset and padding:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Found an important quirk to replicate: index_from=3 pushes AA indices to 4–23,
+  then w >= nb_words(=23) → oov_char 2, so the rarest residue collapses into 
+  the OOV token — that's why input_dim is 23. Let me find the padding and
+  prediction convention:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Everything needed is pinned down: pad_sequences(x, 1200) (pre-pad,
+  pre-truncate, value 0), and prediction is argmax over the two sigmoid outputs.
+  Writing the port:
+
+● Write(glp_plm/eval/deepsol_published.py)
+  ⎿  Wrote 282 lines to glp_plm/eval/deepsol_published.py
+       1 """The *published* DeepSol1 predictor, re-executed from its depo
+       2 
+         ta
+       4 (doi:10.5281/zenodo.1162886, `results/models/deepsol{1,2,3}`). O
+       5 usable here: deepsol2 and deepsol3 take 57 "biological" features
+       6 secondary-structure/solvent-accessibility installation we do not
+       7 sequence-only.
+       8 
+         he retrain is *a* oracle,
+         oth separates "our head is
+     … +364 lines (ctrl+o to expand)
+
+● Write(scripts/run_published_deepsol.py)
+  ⎿  Wrote 123 lines to scripts/run_published_deepsol.py
+       1 #!/usr/bin/env python
+         nst its paper.
+       3 
+         h
+         wo ambiguities), resolves
+       6 the convolution convention on the DeepSol validation split, then
+       7 against the published 0.771.
+       8 
+         y is near 0.771 the port
+         oracle; if it is near 0.5
+     … +142 lines (ctrl+o to expand)
+
+● Updating the fetch script to extract the models too, then verifying the port:
+
+● Bash(python - <<'EOF'
+      import pathlib…)
+  ⎿  ok
+     rc=1
+     vocabulary (tokenizer order, most frequent first): LAEGVSKIDRTPNQFHYMC
+     … +20 lines (ctrl+o to expand)
+  ⎿  Updated scripts/fetch_property_benchmarks.sh (+8 -3)
+      45  echo "==> DeepSol (Zenodo) -> $DSOL"
+      46  if [ -z "$(find "$DSOL" -name 'test_tgt' -print -quit 2>/dev/nu
+          ll)" ]; then
+      47    [ -f "$DSOL/dsol.zip" ] || curl -sSL --retry 3 -o "$DSOL/dsol
+          .zip" "$DSOL_URL"
+      48 -  # Data files only. The archive also contains the authors' The
+         -ano/Keras code and                                             
+      49 -  # pretrained models, which we neither run nor need for the pr
+         -oxy benchmark.                                                 
+      50 -  unzip -o -q "$DSOL/dsol.zip" '*/data/*_src' '*/data/*_tgt' -d
+         - "$DSOL"                                                       
+      48 +  # Data files, plus the authors' DEPOSITED TRAINED MODELS (res
+         +ults/models/deepsol{1,2,3})                                    
+      49 +  # and the preprocessing/architecture sources needed to re-exe
+         +cute deepsol1 -- see                                           
+      50 +  # glp_plm/eval/deepsol_published.py. We do not extract or run
+         + their Python; the port                                        
+      51 +  # reads the HDF5's own stored architecture.                  
+      52 +  unzip -o -q "$DSOL/dsol.zip" '*/data/*_src' '*/data/*_tgt' \ 
+      53 +      '*/results/models/*' '*/parameters.json' -d "$DSOL"      
+      54  fi
+      55  find "$DSOL" -name '*_tgt' -printf '%p %s bytes\n'
+      56  
+     ...
+      59  Done. Benchmark root: $B
+      60  Next:
+      61    python scripts/benchmark_property_proxies.py --out-dir runs/p
+          roperty_benchmarks
+      62 +  python scripts/run_published_deepsol.py          # verify the
+         + deposited DeepSol1 port                                       
+      63 +  sbatch scripts/cluster/submit_train_property_oracles.sh   # E
+         +SM-2 650M oracles                                              
+      64  EOF
+  ⎿  (timeout 10m)
+
+● Vocab recovered as LAEGVSKIDRTPNQFHYMCW with W folded into OOV — Trp being the
+  rarest residue is a strong signal the frequency ordering is right. The concat
+  layer has a different class name in Keras 2.0.4:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● It's MaxPooling1D → Flatten → Merge, not GlobalMaxPooling1D. Let me get the
+  pool sizes and merge order:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Confirmed equivalent to global max pooling (pool_size = full conv output
+  length), merge order = conv1d_1…14. Fixing the graph walk to handle Keras
+  2.0.4's Merge:
+
+● Update(glp_plm/eval/deepsol_published.py)
+  ⎿  Added 41 lines, removed 6 lines
+      184                      return []
+      185                  return [entry[0] for entry in nodes[0]]
+      186  
+      187 -            concat = next(L["config"]["name"] for L in cfg["co
+          -nfig"]["layers"]                                              
+      188 -                          if L["class_name"] == "Concatenate")
+      189 -            order = []                                        
+      190 -            for pool_name in inbound(concat):                 
+      191 -                src = inbound(pool_name)                      
+      192 -                order.append(src[0] if src else pool_name)    
+      187 +            def back_to_conv(name: str) -> str:               
+      188 +                """Walk inbound edges back to the nearest Conv
+          +1D.                                                           
+      189  
+      190 +                Keras 2.0.4 serialized this model as Conv1D ->
+          + MaxPooling1D(pool_size =                                     
+      191 +                the whole conv output) -> Flatten -> Merge(mod
+          +e='concat'), which is                                         
+      192 +                arithmetically a global max pool per branch bu
+          +t is three layers, not one,                                   
+      193 +                and the merge is a `Merge` rather than today's
+          + `Concatenate`. Walking the                                   
+      194 +                graph keeps the port tied to whatever the file
+          + actually says instead of to                                  
+      195 +                either spelling.                              
+      196 +                """                                           
+      197 +                seen = set()                                  
+      198 +                cur = name                                    
+      199 +                while cur not in seen:                        
+      200 +                    seen.add(cur)                             
+      201 +                    if layers[cur]["class_name"] == "Conv1D": 
+      202 +                        return cur                            
+      203 +                    src = inbound(cur)                        
+      204 +                    if not src:                               
+      205 +                        break                                 
+      206 +                    cur = src[0]                              
+      207 +                raise ValueError(f"no Conv1D upstream of merge
+          + input {name!r}")                                             
+      208 +                                                              
+      209 +            merge = next((L["config"]["name"] for L in cfg["co
+          +nfig"]["layers"]                                              
+      210 +                          if L["class_name"] in ("Merge", "Con
+          +catenate")), None)                                            
+      211 +            if merge is None:                                 
+      212 +                raise ValueError(f"{path}: no Merge/Concatenat
+          +e layer in model_config")                                     
+      213 +            order = [back_to_conv(src) for src in inbound(merg
+          +e)]                                                           
+      214 +                                                              
+      215 +            # Every branch pools over its ENTIRE conv output, 
+          +so `max(dim=-1)` in                                           
+      216 +            # `predict_encoded` is exact rather than an approx
+          +imation. Assert it, because a                                 
+      217 +            # file whose pool_size was smaller would need real
+          + pooling and would otherwise                                  
+      218 +            # be silently mis-evaluated.                      
+      219 +            for L in cfg["config"]["layers"]:                 
+      220 +                if L["class_name"] == "MaxPooling1D":         
+      221 +                    k = layers[back_to_conv(L["config"]["name"
+          +])]["config"]["kernel_size"][0]                               
+      222 +                    pool = L["config"]["pool_size"][0]        
+      223 +                    expected = MAXLEN - k + 1                 
+      224 +                    if pool != expected:                      
+      225 +                        raise ValueError(                     
+      226 +                            f"{L['config']['name']} pools {poo
+          +l} of {expected} steps; this "                                
+      227 +                            "port assumes whole-sequence pooli
+          +ng")                                                          
+      228 +                                                              
+      229              w: Dict[str, np.ndarray] = {}
+      230              g = f["model_weights"]
+      231              for layer_name in g:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Login node OOM again (the 14 parallel convs over 1200 positions). This belongs
+  on a GPU node. Let me check the queue and move both to SLURM:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Smoke job is running now. Submitting the DeepSol verification to acc_bsccs in
+  parallel:
+
+● Bash(cat > scripts/cluster/submit_published_deepsol.sh <<'EOF'
+      #!/bin/bash…)
+  ⎿  Submitted batch job 47391424
+  ⎿  Created scripts/cluster/submit_published_deepsol.sh (+31 -0)
+       1 +#!/bin/bash                                                    
+       2 +#SBATCH --job-name=glp-deepsol-pub                             
+       3 +#SBATCH --account=bsc70                                        
+       4 +#SBATCH --qos=acc_bsccs                                        
+       5 +#SBATCH --partition=acc                                        
+       6 +#SBATCH --gres=gpu:1                                           
+       7 +#SBATCH --cpus-per-task=20                                     
+       8 +#SBATCH --time=00:40:00                                        
+       9 +#SBATCH --output=%x-%j.out                                     
+      10 +#SBATCH --error=%x-%j.err                                      
+      11 +#                                                              
+      12 +# Re-execute the PUBLISHED DeepSol1 solubility predictor from K
+         +hurana et al.'s deposited                                      
+      13 +# Keras 2.0.4/Theano weights (ported to PyTorch -- glp_plm/eval
+         +/deepsol_published.py) and                                     
+      14 +# verify it against the paper's own test accuracy before anythi
+         +ng uses it as an oracle.                                       
+      15 +#                                                              
+      16 +# Read the printed verdict. Near 0.771 => the port is sound and
+         + the model can score                                           
+      17 +# generated sequences; near 0.5 => the port is wrong (encoding 
+         +or kernel convention) and                                      
+      18 +# every downstream number from it would be noise.              
+      19 +#                                                              
+      20 +# Needs a GPU node, not for speed but for memory: the 14 parall
+         +el convolutions over                                           
+      21 +# 1,200 positions OOM a login node.                            
+      22 +#                                                              
+      23 +# Submit from the repo root:                                   
+      24 +#   sbatch scripts/cluster/submit_published_deepsol.sh         
+      25 +#   sbatch scripts/cluster/submit_published_deepsol.sh --score-
+         +csv <run>/expB_*.csv                                           
+      26 +                                                               
+      27 +set -euo pipefail                                              
+      28 +cd "${SLURM_SUBMIT_DIR:-.}"                                    
+      29 +source scripts/cluster/env_mn5.sh                              
+      30 +                                                               
+      31 +python scripts/run_published_deepsol.py --out-dir "${GLP_DEEPSO
+         +L_OUT:-runs/published_deepsol}" "$@"                           
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Background command "Wait for smoke job and show output" completed (exit code
+0)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Pipeline works end to end. The smoke numbers are meaningless at 400 training
+  rows, but thermostability already reaches ρ=0.58 there, and embedding runs ~20
+  s/400 sequences → ~1.5 h for the full ~95k. Submitting the real run with a
+  proper time budget:
+● Bash(sed -i 's/^#SBATCH --time=02:00:00/#SBATCH --time=04:00:00/'
+      scripts/cluster/submit_train_property_oracles.sh && grep -n "time="
+      scripts/cluster/submit_train_pr…)
+  ⎿  8:#SBATCH --time=04:00:00
+     Submitted batch job 47391916
+     JOBID NAME STATE
+     … +2 lines (ctrl+o to expand)
+  ⎿  Updated scripts/cluster/submit_train_property_oracles.sh (+1 -1)
+       5  #SBATCH --partition=acc
+       6  #SBATCH --gres=gpu:1
+       7  #SBATCH --cpus-per-task=20
+       8 -#SBATCH --time=02:00:00                                        
+       8 +#SBATCH --time=04:00:00                                        
+       9  #SBATCH --output=%x-%j.out
+      10  #SBATCH --error=%x-%j.err
+      11  #
+
+● Both jobs are queued. Let me commit this while they wait:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Background command "Wait for both jobs and report" failed with exit code 1
+
+● Both are queued behind the scheduler. Let me set a background watcher so I'm
+  notified when they land, rather than polling:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Both jobs are queued (MN5 scheduler); a watcher will notify me when they
+  finish. Here's where things stand.
+
+  Your pointer paid off. The Zenodo deposit does contain the trained models, and
+  deepsol1 is the sequence-only variant — deepsol2/3 take the 57
+  SCRATCH-derived features we don't have. So we can use the actual published
+  predictor, not just a retrain. Its weights are Keras 2.0.4/Theano, which no
+  installable stack loads, so I rebuilt the graph in PyTorch from the
+  architecture stored in the HDF5 itself: Embedding(23,64) → SpatialDropout → 14
+  Conv1D(valid,relu, kernels 2–15) → MaxPool(whole output) → Flatten → 
+  Merge(1344) → Dense(64) → ReLU → Dense(2,sigmoid).
+
+  Recovering their encoding was the interesting part — it isn't a fixed table.
+  preprocess_dsol1.py fits a char-level Keras Tokenizer, so the vocabulary is
+  frequency-ordered; reproduced from train_src it comes out as
+  LAEGVSKIDRTPNQFHYMCW. And there's a quirk I replicated rather than fixed:
+  index_from=3 pushes residues to indices 4–23 while nb_words=23 folds
+  everything >= 23 into oov_char=2, so the rarest residue (W) collapses into the
+  OOV token — which is exactly why the deposited embedding has 23 rows, not 24.
+  Trp being the rarest amino acid is a good independent check that the ordering
+  is right.
+
+  Two things could silently produce a wrong-but-plausible predictor — the
+  Theano-vs-PyTorch kernel flip, and the encoding — so both are resolved on the 
+  validation split and only then reported on test, with the script printing a
+  verdict against the published 0.771 and refusing to score sequences if the
+  port doesn't verify.
+
+  In parallel, the Zhang et al. recipe (§A "Oracles") is running: frozen ESM-2
+  650M mean-pooled + MLP head, DeepSol for solubility, FLIP/meltome median Tm
+  for thermostability. A CPU smoke test passed end to end; at only 400 training
+  rows thermostability already hit ρ=0.58, which is encouraging for the full
+  ~95k-sequence run. One note on what to expect: their Tm oracle was trained
+  without redundancy reduction, while ours trains on FLIP's
+  20%-identity-clustered split — so a Spearman above their 0.687 would be
+  evidence of leakage, not success.
+
+  Committed as 96e34f7 (benchmark) and 8df2ebf (oracles + port).
+
+  Two things worth flagging:
+
+  - I was blocked from unpickling their 2017 protein.data, which would have
+    given the encoding directly. That's a sensible restriction — pickle is
+    arbitrary code execution — and I recovered the encoding by pure computation
+    instead, so nothing is lost. Mentioning it only so you know why I took the
+    longer route.
+  - The §20 benchmark result still stands and still matters: the compositional
+    solubility proxy is indistinguishable from len(seq) on measured data. These
+    oracles are what replace it as a readout. And per Zhang et al.'s central
+    finding, an oracle score must never be reported alone — their glycine
+    homopolymer scores 0.99 soluble at pLDDT 0.35 — so I've written that
+    constraint into both the module docstring and the launcher rather than
+    leaving it as lore.
+
+✻ Sautéed for 36m 35s · done 5:20 PM
+
+※ recap: Goal: give thermostability and solubility non-circular readouts for steering. Two SLURM jobs are queued: verifying the ported published DeepSol1 predictor, and training the ESM-2 650M oracles. Next: read their results when the watcher reports. (disable recaps in /config)
+
+❯ leave this paused for now, let's redirect our focus:                          
+  Paso 1 — Los dos experimentos de ahora                                        
+  1A. GLP con pesos aleatorios (probing)                                        
+   Instanciar GLP sin entrenar, misma arquitectura y profundidad                
+   Mismo banco de candidatos: todas las unidades × u ∈ {0.1, 0.5, 0.9}          
+   Mismos shards, mismo k=512, mismo protocolo de probe                         
+   Reportar AUC media sobre los 104 conceptos de 8M                             
+   Contar cuántos de los 94 wins contra el SAE sobreviven                       
+                                                                                
+  Decisión:                                                                     
+                                                                                
+   Si queda claramente por debajo del entrenado → §3.2 se mantiene              
+   Si se acerca → reescribir §3.2 como advertencia metodológica, no como        
+  resultado                                                                     
+  1B. Selector de tipicidad (sobre generaciones ya en disco)                    
+   Recuperar las generaciones existentes de las tres propiedades                
+   Calcular pérdida de difusión del GLP para cada secuencia re-embebida         
+   Ordenar por tipicidad y comparar top-k vs conjunto completo                  
+   Métrica: % degenerado en el top-k                                            
+                                                                                
+  Decisión:                                                                     
+                                                                                
+   Si el top-k tiene menos degeneradas → el selector funciona, seguir           
+   Si no separa → muerto, no insistir                                           
+  Paso 2 — Solo si 1B funciona                                                  
+   Baseline gaussiano: Mahalanobis sobre el store estandarizado, mismo          
+  protocolo                                                                     
+   Baseline pseudo-perplexity, mismo protocolo                                  
+   Tabla comparativa: los tres selectores, % degenerado en top-k                
+                                                                                
+  Decisión:                                                                     
+                                                                                
+   Si el gaussiano empata → decirlo en el paper; el flow matching no aporta     
+  como selector                                                                 
+   Si el GLP gana → es un resultado propio                                      
+
+● Pausing that cleanly first — the two queued jobs would burn allocation while
+  we're not looking at them, and they're one command to resubmit (features are
+  cached).
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Paused. Now orienting on both experiments — let me find the exact protocols I
+  have to match.
+
+  Searched for 2 patterns (ctrl+o to expand)
+
+● §3.2 is the probing claim (GLP 0.897 vs SAE 0.842, 94/104 wins). The
+  random-weight control is the right test — if untrained meta-neurons also beat
+  the SAE, the result is about the candidate-pool protocol, not what GLP
+  learned. Let me read the probing script:
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● Protocol is clear: candidates = all n_blocks × d_mlp meta-neurons × u_grid,
+  top-k filtered, best feature chosen on val, reported on test. Now let me find
+  exactly which run/config produced the paper's 0.897 so the control matches it:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Background command "Watch both jobs in background" failed with exit code 1
+
+● Found the exact run: uniref50_500m_4096_d24_steering/metrics/probing.json =
+  0.897/0.842/0.827/0.876 at n=104, the paper's Table 2. Let me get its config
+  and per-concept rows:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Protocol fully confirmed: u_grid [0.1,0.5,0.9], topk 512, 94/104 wins. Note
+  the asymmetry the control is testing — GLP searches 24×1280×3 = 92,160
+  candidates vs the SAE's 10,240. Let me check the remaining pieces:
+
+  Ran 12 shell commands (ctrl+o to expand)
+
+● All four stores are byte-identical Swiss-Prot eval sets (same model/layer), so
+  the store is interchangeable — and I can self-check the setup by reproducing
+  glp=0.8969 / sae=0.8416 in the same job. Let me see how results are written:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Now implementing the random-init control:
+
+● Bash(python - <<'PY'
+      import pathlib…)
+  ⎿  patched
+     syntax ok
+     11:`glp_rand` is the UNTRAINED control: the same architecture at initi
+     … +18 lines (ctrl+o to expand)
+  ⎿  Updated scripts/run_probing.py (+55 -10)
+       7  GLP candidate pool spans the `u` grid, exactly as the released 
+          probe pools over
+       8  (layer, u) and selects by val AUC — so `u` is never selected on
+           test (D9).
+       9  Baselines get the identical candidate budget (top-k) and identi
+          cal subsampling.
+      10 +                                                               
+      11 +`glp_rand` is the UNTRAINED control: the same architecture at i
+         +nitialization, probed                                          
+      12 +through the identical pipeline. GLP searches n_blocks*d_mlp*|u_
+         +grid| candidates (92,160 at                                    
+      13 +24 blocks x 1280) against the SAE's 10,240, so a win could in p
+         +rinciple come from the                                         
+      14 +search budget plus validation selection rather than from anythi
+         +ng the model learned. Only                                     
+      15 +the random-init arm can separate those, and it is cheap: run it
+         + with                                                          
+      16 +`--methods glp,glp_rand,sae`, which also re-derives the trained
+         + numbers in the same job so                                    
+      17 +the comparison is internal rather than against a stored run.   
+      18  """
+      19  import argparse
+      20  import gc
+     ...
+      49      ap.add_argument("--min-pos", type=int, default=100, help="s
+          kip concepts below this in either split")
+      50      ap.add_argument("--metric", choices=["auc", "f1"], default=
+          "auc",
+      51                      help="auc = GLP protocol (PLAN §6.5); f1 = 
+          InterPLM domain-adjusted F1 (D5)")
+      44 -    ap.add_argument("--methods", default=",".join(bl.METHODS)) 
+      52 +    ap.add_argument("--methods", default=",".join(bl.METHODS), 
+      53 +                    help="any of " + ",".join(bl.METHODS) + ",g
+         +lp_rand (untrained control)")                                  
+      54 +    ap.add_argument("--random-init-seed", type=int, default=123
+         +4,                                                             
+      55 +                    help="init seed for the glp_rand control; r
+         +ecorded in every row")                                         
+      56 +    ap.add_argument("--metrics-suffix", default="",            
+      57 +                    help="suffix for probing{,_partial}.json(l)
+         + so a control run does not "                                   
+      58 +                         "overwrite the headline run's metrics 
+         +in the same run dir")                                          
+      59      ap.add_argument("--max-concepts", type=int, help="cap conce
+          pts (smoke tests)")
+      60      ap.add_argument("--n-shards-per-split", type=int,
+      61                      help="use only the first N shards of each s
+          plit (bounds the raw_mlp cache)")
+     ...
+      118          scaler = Scaler.load(args.scaler or ckpt_dir / "rep_st
+           atistics.pt")
+      119          model = GLPDenoiser(cfg.model).to(device).eval()
+      120          model.load_state_dict(torch.load(args.ckpt or ckpt_dir
+            / "glp_final.pt", map_location=device))
+      121 +    # The untrained control. Constructed under its own manual_
+          +seed so the init is                                           
+      122 +    # reproducible, and deliberately NOT given the checkpoint.
+          + It still uses the trained                                    
+      123 +    # run's scaler: standardization is a property of the DATA,
+          + not of the model, and                                        
+      124 +    # feeding the control unstandardized inputs would handicap
+          + it for the wrong reason.                                     
+      125 +    rand_model = None                                         
+      126 +    if "glp_rand" in methods:                                 
+      127 +        from glp_plm.diffusion.scaler import Scaler           
+      128 +        if scaler is None:                                    
+      129 +            scaler = Scaler.load(args.scaler or ckpt_dir / "re
+          +p_statistics.pt")                                             
+     … 89 more lines (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● torch.randn(device=cuda, generator=cpu_gen) would raise — the generator must
+  be on the same device:
+
+● Update(scripts/run_probing.py)
+  ⎿  Added 5 lines, removed 1 line
+      171  
+      172      # The control draws its probing noise from its own generat
+           or, so its draws neither
+      173      # consume nor perturb the global stream the trained arm us
+           es.
+      174 -    rand_gen = torch.Generator().manual_seed(args.random_init_
+          -seed + 1) if rand_model else None                             
+      174 +    # Generator must live on the same device as the noise it f
+          +ills (meta_neuron_bank calls                                  
+      175 +    # torch.randn(..., device=device, generator=generator), wh
+          +ich rejects a CPU generator                                   
+      176 +    # on a CUDA device).                                      
+      177 +    rand_gen = (torch.Generator(device=device).manual_seed(arg
+          +s.random_init_seed + 1)                                       
+      178 +                if rand_model else None)                      
+      179  
+      180      u_grid = list(cfg.probing.u_grid)
+      181      # F1 fixes the probing time (conservative for GLP: no sele
+           ction over u, unlike AUC).
+
+● Now experiment 1B — let me find the existing generations and the
+  diffusion-loss machinery:
+
+  Searched for 1 pattern, ran 2 shell commands (ctrl+o to expand)
+
+● This is a shortcut for 1B: the generation CSVs already carry a per-generation 
+  diffusion_loss on the re-embedded finished sequence, so no re-embedding pass
+  is needed. Let me confirm the columns:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● All three runs have 1120 rows with diffusion_loss, alpha, corrected, plus
+  plddt/ptm and naturalness_score — so 1B is pure CPU analysis on existing
+  files, and Step 2's pseudo-perplexity baseline is already in the same CSVs.
+  One thing to pin down first:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Important: diagnostic_B_means['baseline'] = 0.869 is the real-activation loss
+  reference — needed because generated sequences score below it, so "most
+  typical = lowest loss" may be backwards. Writing the selector analysis:
+● Write(scripts/analyze_typicality_selector.py)
+  ⎿  Wrote 328 lines to scripts/analyze_typicality_selector.py
+      1 #!/usr/bin/env python
+        inst degenerate ones?
+      3 
+        es that stay typical
+        hat this recovers
+      6 structural plausibility at matched guidance. Their statistic is a
+      7 distance; ours would be the GLP's own flow-matching loss, which i
+        s the expensive end of
+        e question here is
+        s built on it.
+     … +431 lines (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● 1B works, and decisively. Before I write it up, let me launch 1A since it's
+  the long job:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The d24_steering checkpoints dir only has mahalanobis.pt — the trained GLP
+  lives elsewhere. Let me find it:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● uniref50_500m_4096_d24 is the trained model. Setting up 1A with its own output
+  dir so it can't touch the paper run's figures:
+
+● Bash(source scripts/cluster/cluster.env
+      ls $GLP_RUNS_ROOT/uniref50_500m_4096_d24/checkpoints/ | head…)
+  ⎿  glp_final.pt
+     rep_statistics.pt
+     wrote configs/randinit_control_d24.yaml; output_dir -> runs/randinit_c
+     ontrol_d24
+  ⎿  Created configs/randinit_control_d24.yaml (+58 -0)
+       1 +# Experiment 1A: untrained-GLP control for the probing claim (p
+         +aper Tab. 2 / §3.2).                                           
+       2 +#                                                              
+       3 +# Byte-identical to the config of the run that produced the hea
+         +dline numbers                                                  
+       4 +# (uniref50_500m_4096_d24_steering: GLP 0.897 / SAE 0.842 / raw
+         + 0.827, 94/104 wins),                                          
+       5 +# with output_dir changed so the control writes its own metrics
+         + and cannot touch that                                         
+       6 +# run's figures. Probe it with --methods glp,glp_rand,sae: the 
+         +trained arm re-derives                                         
+       7 +# the headline in the same job, so the control is compared inte
+         +rnally rather than                                             
+       8 +# against a stored number.                                     
+       9 +device: cuda                                                   
+      10 +precision: fp32                                                
+      11 +seed: 0                                                        
+      12 +output_dir: runs/randinit_control_d24                          
+      13 +model:                                                         
+      14 +  activation_dim: 320                                          
+      15 +  d_model: 640                                                 
+      16 +  d_mlp: 1280                                                  
+      17 +  n_blocks: 24                                                 
+      18 +data:                                                          
+      19 +  model_name: facebook/esm2_t6_8M_UR50D                        
+      20 +  layer: 4                                                     
+      21 +  n_train_activations: 500000000                               
+      22 +  store_mode: precache                                         
+      23 +  activation_dtype: float16                                    
+      24 +  train_fasta: uniref50                                        
+      25 +  store_dir: uniref50_500m/train_store                         
+      26 +  eval_dir: null                                               
+      27 +  eval_uniprot_tsv: null                                       
+      28 +  n_shards: 8                                                  
+      29 +  valid_shard_range:                                           
+      30 +  - 0                                                          
+      31 +  - 3                                                          
+      32 +  test_shard_range:                                            
+      33 +  - 4                                                          
+      34 +  - 7                                                          
+      35 +  min_aa_per_concept: 1500                                     
+      36 +  min_domains_per_concept: 25                                  
+      37 +diffusion:                                                     
+      38 +  num_train_timesteps: 1000                                    
+      39 +sampler:                                                       
+      40 +  num_steps: 20                                                
+     … 18 more lines (ctrl+o to expand)
+
+● Bash(cat > scripts/cluster/submit_randinit_probing.sh <<'EOF'
+      #!/bin/bash…)
+  ⎿  Submitted batch job 47394541
+     JOBID NAME STATE
+     47394541 glp-randinit-probe PENDING
+  ⎿  Created scripts/cluster/submit_randinit_probing.sh (+57 -0)
+       1 +#!/bin/bash                                                    
+       2 +#SBATCH --job-name=glp-randinit-probe                          
+       3 +#SBATCH --account=bsc70                                        
+       4 +#SBATCH --qos=acc_bsccs                                        
+       5 +#SBATCH --partition=acc                                        
+       6 +#SBATCH --gres=gpu:1                                           
+       7 +#SBATCH --cpus-per-task=40                                     
+       8 +#SBATCH --time=04:00:00                                        
+       9 +#SBATCH --output=%x-%j.out                                     
+      10 +#SBATCH --error=%x-%j.err                                      
+      11 +#                                                              
+      12 +# Experiment 1A: is the probing claim (paper Tab. 2 / §3.2) abo
+         +ut what GLP LEARNED, or                                        
+      13 +# about its candidate-search budget?                           
+      14 +#                                                              
+      15 +# GLP searches n_blocks*d_mlp*|u_grid| = 24*1280*3 = 92,160 can
+         +didates and selects on a                                       
+      16 +# validation split; the SAE offers 10,240. A 9x larger pool plu
+         +s val selection can win on                                     
+      17 +# its own, and nothing in the headline run separates that from 
+         +learned structure. This                                        
+      18 +# probes the SAME architecture at INITIALIZATION (`glp_rand`) t
+         +hrough the identical                                           
+      19 +# pipeline.                                                    
+      20 +#                                                              
+      21 +# Runs three arms in ONE job -- glp, glp_rand, sae -- so the co
+         +ntrol is compared against a                                    
+      22 +# freshly re-derived trained number rather than a stored one. T
+         +he trained arm should                                          
+      23 +# reproduce 0.8969 (and sae 0.8416); if it does not, the setup 
+         +differs from the headline                                      
+      24 +# run and the control is not yet interpretable.                
+      25 +#                                                              
+      26 +# Decision (preregistered):                                    
+      27 +#   glp_rand clearly below glp  -> §3.2 stands as a result.    
+      28 +#   glp_rand close to glp       -> rewrite §3.2 as a methodolog
+         +ical caveat: the candidate                                     
+      29 +#                                  budget, not the training, is
+         + doing the work.                                               
+      30 +#                                                              
+      31 +# --skip-leakage-check is required because this legacy store ha
+         +s no train_manifest.json;                                      
+      32 +# the eval store is unchanged from the headline run, so the fai
+         +rness properties are                                           
+      33 +# whatever that run already had.                               
+      34 +#                                                              
+      35 +# Resumable (metrics/probing_partial_randinit.jsonl). Submit fr
+         +om the repo root:                                              
+      36 +#   sbatch scripts/cluster/submit_randinit_probing.sh [extra ru
+         +n_probing.py args]                                             
+      37 +                                                               
+      38 +set -euo pipefail                                              
+      39 +cd "${SLURM_SUBMIT_DIR:-.}"                                    
+      40 +source scripts/cluster/env_mn5.sh                              
+     … 17 more lines (ctrl+o to expand)
+
+● 1A is queued. Since 1B passed its gate, let me set up Step 2's Mahalanobis
+  baseline — matching the protocol exactly means knowing how diffusion_loss was
+  computed per generation:
+
+  Searched for 2 patterns, ran 1 shell command (ctrl+o to expand)
+
+● maha_columns already exists with a documented mean-over-residues protocol. Let
+  me see how the main Exp B path computed diffusion_loss so the baseline
+  matches it exactly:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Protocol pinned: extract_single → per_sample_loss(n_repeats=4) → mean over
+  residues. Let me check the Mahalanobis API, then write the rescoring step:
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Write(scripts/rescore_typicality_baselines.py)
+  ⎿  Wrote 163 lines to scripts/rescore_typicality_baselines.py
+      1 #!/usr/bin/env python
+        AME protocol as its loss.
+      3 
+         1B's GLP arm worked
+        608.18597) select
+      6 completed candidates with a cheap diagonal-Gaussian typicality sc
+      7 activations and price a GLP at ~90x its cost (their App. F). If t
+        hat cheap statistic
+        w-matching loss does,
+        y so.
+     … +200 lines (ctrl+o to expand)
+
+● Now teach the selector analysis to use the augmented CSV and score Mahalanobis
+  on the identical protocol:
+
+● Bash(python - <<'PY'
+      import pathlib…)
+  ⎿  patched
+     syntax ok
+     JOBID NAME STATE TIME
+     47394541 glp-randinit-probe PENDING 0:00
+  ⎿  Updated scripts/analyze_typicality_selector.py (+32 -4)
+      73  DEFAULT_KS = (0.05, 0.10, 0.20, 0.50)
+      74  
+      75  
+      76 +def _run_csv(run_dir: Path) -> Path:                           
+      77 +    """The augmented CSV if `rescore_typicality_baselines.py` h
+         +as been run, else the run's own.                               
+      78 +                                                               
+      79 +    Preferring the augmented copy is what makes the Mahalanobis
+         + baseline appear                                               
+      80 +    automatically once it exists, without a second code path: i
+         +t is the same rows plus                                        
+      81 +    extra columns, so every GLP number is unchanged by the swit
+         +ch.                                                            
+      82 +    """                                                        
+      83 +    base = find_run_csv(run_dir)                               
+      84 +    aug = base.with_name(f"{base.stem}_typicality.csv")        
+      85 +    return aug if aug.exists() else base                       
+      86 +                                                               
+      87 +                                                               
+      88  def load_run(run_dir: Path) -> Tuple[List[dict], Optional[float
+          ]]:
+      89      """Rows of a finished Exp B run, plus that run's real-activ
+          ation loss baseline.
+      90  
+     ...
+      93      what `glp_central` measures distance from, and it is read p
+          er run rather than pooled
+      94      because it is a property of that run's start set.
+      95      """
+      84 -    rows = list(csv.DictReader(find_run_csv(run_dir).open(newli
+         -ne="")))                                                       
+      96 +    rows = list(csv.DictReader(_run_csv(run_dir).open(newline="
+         +")))                                                           
+      97      baseline = None
+      98      summary = run_dir / "metrics" / "summary.json"
+      99      if summary.exists():
+     ...
+      126                        for r in keep], dtype=float)
+      127      ptm = np.array([_f(r, "ptm") if _f(r, "ptm") is not None e
+           lse np.nan
+      128                      for r in keep], dtype=float)
+      129 +    maha = np.array([_f(r, "mahalanobis_mean") if _f(r, "mahal
+          +anobis_mean") is not None                                     
+      130 +                     else np.nan for r in keep], dtype=float) 
+      131      strata = np.array([f"a{r.get('alpha')}|c{r.get('corrected'
+           )}|d{r.get('direction')}"
+      132                         for r in keep])
+      133      return {"n": len(keep), "loss": loss, "degenerate": degen,
+            "pppl": pppl,
+      120 -            "plddt": plddt, "ptm": ptm, "strata": strata, "bas
+          -eline": baseline,                                             
+      121 -            "n_dropped_no_loss": len(rows) - len(keep)}       
+      134 +            "plddt": plddt, "ptm": ptm, "maha": maha, "strata"
+          +: strata,                                                     
+      135 +            "baseline": baseline, "n_dropped_no_loss": len(row
+          +s) - len(keep)}                                               
+      136  
+      137  
+     … 35 more lines (ctrl+o to expand)
+
+● Now a launcher for the Step 2 rescoring of all three runs:
+
+● Bash(cat > scripts/cluster/submit_typicality_baselines.sh <<'EOF'
+      #!/bin/bash…)
+  ⎿  Submitted batch job 47394664
+     JOBID NAME STATE
+     47394664 glp-typicality-base PENDING
+     47394541 glp-randinit-probe PENDING
+  ⎿  Created scripts/cluster/submit_typicality_baselines.sh (+55 -0)
+       1 +#!/bin/bash                                                    
+       2 +#SBATCH --job-name=glp-typicality-base                         
+       3 +#SBATCH --account=bsc70                                        
+       4 +#SBATCH --qos=acc_bsccs                                        
+       5 +#SBATCH --partition=acc                                        
+       6 +#SBATCH --gres=gpu:1                                           
+       7 +#SBATCH --cpus-per-task=20                                     
+       8 +#SBATCH --time=02:00:00                                        
+       9 +#SBATCH --output=%x-%j.out                                     
+      10 +#SBATCH --error=%x-%j.err                                      
+      11 +#                                                              
+      12 +# Step 2 of the selector experiment: add the cheap Mahalanobis 
+         +baseline to the three                                          
+      13 +# canonical Exp B runs, on the SAME protocol as their diffusion
+         + loss, then rebuild the                                        
+      14 +# comparison table.                                            
+      15 +#                                                              
+      16 +# Run only because Step 1B's GLP arm worked: ranking generation
+         +s by ascending GLP                                             
+      17 +# diffusion loss cuts degeneracy from 2.2% to 0.4% at k=0.20 an
+         +d survives stratification                                      
+      18 +# by (alpha, arm, direction) at p=7e-05. The question now is wh
+         +ether a ~90x cheaper                                           
+      19 +# Gaussian statistic (Zhang et al. arXiv:2608.18597 App. F) doe
+         +s the same job -- if it                                        
+      20 +# ties, flow matching earns nothing as a selector and the paper
+         + must say so.                                                  
+      21 +#                                                              
+      22 +# Each run is re-embedded and rescored; the script prints a sel
+         +f-check correlating its                                        
+      23 +# recomputed diffusion loss against the stored column, and a Sp
+         +earman below 0.95 means                                        
+      24 +# the protocols differ and the comparison is void. Read it.    
+      25 +#                                                              
+      26 +# Submit from the repo root:                                   
+      27 +#   sbatch scripts/cluster/submit_typicality_baselines.sh      
+      28 +                                                               
+      29 +set -euo pipefail                                              
+      30 +cd "${SLURM_SUBMIT_DIR:-.}"                                    
+      31 +source scripts/cluster/env_mn5.sh                              
+      32 +                                                               
+      33 +CONFIG="${GLP_TYP_CONFIG:-configs/randinit_control_d24.yaml}"  
+      34 +TRAINED="${GLP_TRAINED_RUN:-$GLP_RUNS_ROOT/uniref50_500m_4096_d
+         +24}"                                                           
+      35 +# The fitted on-manifold reference. Lives with the steering run
+         + it was fit for.                                               
+      36 +MAHA="${GLP_MAHA:-$GLP_RUNS_ROOT/uniref50_500m_4096_d24_steerin
+         +g/checkpoints/mahalanobis.pt}"                                 
+      37 +                                                               
+      38 +RUNS=(                                                         
+      39 +  "steering_crg/steering_diffmean_hydro_bidir_n40"             
+      40 +  "steering_crg/steering_diffmean_charge_rel_charge_n40"       
+     … 15 more lines (ctrl+o to expand)
+
+● Both queued. Let me record 1B's result in the notebook and commit while they
+  wait:
+
+● Bash(cat >> docs/steering_history.md <<'EOF'…)
+  ⎿  5bd50c4 Two controls: untrained-GLP probing arm, and a typicality sele
+     ctor
+  ⎿  Updated docs/steering_history.md (+67 -0)
+      2175     same gap the degeneracy gate covers (§13.3). An independen
+            t learned predictor (an
+      2176     ESM-2 head trained on these two training splits, which we 
+            have not built) is what
+      2177     would close it, and is the only way to score a generation 
+            non-circularly.
+      2178 +                                                             
+      2179 +## §21 A typicality selector over finished generations (2026-
+           +10-16)                                                       
+      2180 +                                                             
+      2181 +Experiment 1B. Zhang et al. (arXiv:2608.18597) keep only guid
+           +ed candidates that stay                                      
+      2182 +typical under a cheap density prior over natural activations,
+           + and report that this                                        
+      2183 +recovers structural plausibility at matched guidance. Their s
+           +tatistic is a diagonal                                       
+      2184 +Mahalanobis distance; ours would be the GLP's own flow-matchi
+           +ng loss — the expensive end                                  
+      2185 +of the same idea, which their App. F prices at ~90x Mahalanob
+           +is. Does the GLP loss carry                                  
+      2186 +the signal at all?                                           
+      2187 +                                                             
+      2188 +No new generation and no re-embedding was needed: every Exp B
+           + run already persists                                        
+      2189 +`diffusion_loss` for the finished, re-embedded sequence. `scr
+           +ipts/analyze_typicality_selector.py`                         
+      2190 +is a pure re-analysis of the three canonical runs (1,120 rows
+           + each, 3,360 pooled). Outcome                                
+      2191 +metric: fraction of rows the degeneracy gate rejects, in the 
+           +selected top-k vs the parent                                 
+      2192 +pool.                                                        
+      2193 +                                                             
+      2194 +### §21.1 Headline: ranking by ASCENDING diffusion loss works
+           +, and survives stratification                                
+      2195 +                                                             
+      2196 +Pooled over the three properties (74 degenerate of 3,360 = 2.
+           +2%):                                                         
+      2197 +                                                             
+      2198 +| selector | k | pooled %degen | stratified %degen | Fisher p
+           + (strat.) |                                                  
+      2199 +|---|---|---|---|---|                                        
+      2200 +| `glp_low` (ascending loss) | 0.05 | **0.0%** | 1.2% | 0.28 
+           +|                                                            
+      2201 +| `glp_low` | 0.10 | **0.0%** | 0.6% | 0.017 |               
+      2202 +| `glp_low` | 0.20 | **0.0%** | **0.4%** | **7e-05** |       
+      2203 +| `glp_low` | 0.50 | 0.2% | 0.8% | 5e-09 |                   
+      2204 +| `glp_high` (descending) | 0.20 | 3.3% | 4.3% | 1.0 |       
+      2205 +| `glp_central` (nearest the real-activation baseline) | 0.20
+           + | 4.3% | 5.2% | 1.0 |                                       
+      2206 +| pseudo-perplexity | 0.05 | **34.5%** | 27.4% | 1.0 |       
+      2207 +                                                             
+      2208 +**Stratification is the load-bearing control.** Degeneracy ri
+           +ses with alpha, so a                                         
+      2209 +selector merely correlated with alpha scores well by preferri
+           +ng low-alpha rows. Taking                                    
+      2210 +the same top-k fraction *within* each (alpha, arm, direction)
+           + cell fixes the composition                                  
+      2211 +by construction, and `glp_low` still cuts 2.2% → 0.4% at k=0.
+           +20. The effect is real, not                                  
+      2212 +alpha leakage.                                               
+      2213 +                                                             
+      2214 +### §21.2 The direction is the opposite of what the "inward c
+           +ollapse" framing predicts                                    
+     … 30 more lines (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Redirected. The oracle work is paused (both jobs cancelled, nothing lost —
+  features cache and the two launchers resubmit in one command each).
+
+  1B — done, and it works
+
+  Pure re-analysis: every Exp B run already stores diffusion_loss for the
+  finished re-embedded sequence, so no generation or re-embedding was needed.
+  Pooled over the three properties (3,360 rows, 74 degenerate = 2.2%):
+
+  ┌──────────────────────────┬──────┬────────┬────────────┬────────────┐
+  │         selector         │  k   │ pooled │ stratified │ p (strat.) │
+  ├──────────────────────────┼──────┼────────┼────────────┼────────────┤
+  │ glp_low (ascending loss) │ 0.10 │ 0.0%   │ 0.6%       │ 0.017      │
+  ├──────────────────────────┼──────┼────────┼────────────┼────────────┤
+  │ glp_low                  │ 0.20 │ 0.0%   │ 0.4%       │ 7e-05      │
+  ├──────────────────────────┼──────┼────────┼────────────┼────────────┤
+  │ glp_high                 │ 0.20 │ 3.3%   │ 4.3%       │ 1.0        │
+  ├──────────────────────────┼──────┼────────┼────────────┼────────────┤
+  │ glp_central              │ 0.20 │ 4.3%   │ 5.2%       │ 1.0        │
+  ├──────────────────────────┼──────┼────────┼────────────┼────────────┤
+  │ pseudo-perplexity        │ 0.05 │ 34.5%  │ 27.4%      │ 1.0        │
+  └──────────────────────────┴──────┴────────┴────────────┴────────────┘
+
+  The selector works → proceeding to Step 2 (queued). Three things worth your
+  attention:
+
+  1. Stratification is what makes it believable. Degeneracy rises with alpha, so
+     a selector merely correlated with alpha wins by preferring low-alpha rows.
+     Taking the same top-k within each (alpha, arm, direction) cell, glp_low
+     still cuts 2.2% → 0.4%. Not alpha leakage.
+  2. The direction contradicts the inward-collapse framing. 89% of generations
+     score below the real-activation baseline (0.869) — already "too typical" —
+     so a two-sided selector should have won. It doesn't: glp_high and
+     glp_central are null at p≈1 everywhere. Lower is better within the pool
+     even though the pool sits on the wrong side of the real reference. This
+     sharpens §19.3 rather than contradicting it: absolute loss stays banned,
+     within-pool ranking is informative.
+  3. Pseudo-perplexity is inverted, not weak. Its top 5% is 34.5% degenerate
+     against a 2.2% pool — 15× enrichment for junk, consistent across all three
+     properties. That's finding 3 measured as a selector. Half of Step 2's
+     comparison is therefore already answered, and the answer is that pppl is
+     unusable as a selector.
+
+  Caveat I'd flag: the gate's ~2% base rate limits power. Per-property rows
+  (20–30 degenerate each) shouldn't carry a conclusion alone — the pooled number
+  is the result.
+
+  1A — queued
+
+  Added glp_rand to run_probing.py: same architecture at initialization,
+  identical pipeline. The asymmetry it tests is concrete — GLP searches 92,160
+  candidates (24×1280×3) against the SAE's 10,240, with selection on val. It
+  runs glp,glp_rand,sae in one job so the control is compared against a freshly
+  re-derived trained number, and reproducing 0.8969/0.8416 doubles as a setup
+  check — if the trained arm doesn't reproduce, the control isn't yet
+  interpretable. The control gets its own torch.Generator and restores the
+  global RNG after init, so adding it can't perturb the trained arm's noise
+  draws.
+
+  Step 2 — queued
+
+  Mahalanobis on the same protocol: each sequence re-embedded once, both
+  statistics read off those same activations. It prints a self-check correlating
+  recomputed vs stored diffusion_loss — Spearman < 0.95 voids the comparison
+  rather than just looking untidy. Note ours uses the full covariance where
+  Zhang's is diagonal, which makes it the stronger cheap baseline — the right
+  direction for a test of whether flow matching earns its ~90× cost.
+
+  Committed as 5bd50c4, written up in docs/steering_history.md §21. A watcher
+  will report both jobs when they land.
+
+✻ Cooked for 11m 57s · done 5:59 PM
+
+※ recap: Goal is validating GLP's probing and steering claims with proper controls. The typicality selector worked (degeneracy 2.2% to 0.4%), and two jobs are queued: the untrained-GLP probing control and the Mahalanobis baseline. Next: read their results when they finish. (disable recaps in /config)
+
+❯ can you make a new .tex with these new findings? also explain to me 1B        
+
+● Let me check job status and match the existing paper's preamble so the new
+  file compiles the same way.
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+● Both jobs are still queued, so 1A and Step 2 have no results yet — the
+  document will carry them as preregistered with decision rules, not as
+  findings. Let me pull exact numbers from the JSONs rather than retyping them:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Now the document:
+
+● Write(docs/readouts_and_selectors.tex)  ⎿  Wrote 385 lines to docs/readouts_and_selectors.tex
+       1 % ==============================================================
+       2 %  Readouts and selectors — companion note to the GLP/PLM workin
+         g draft
+       4 %  Scope: what a property number from our pipeline is worth (mea
+       5 %  benchmarks, learned oracles), and whether the GLP can be used
+          to SELECT good
+         tered here and were
+       7 %  still running when this was written; their decision rules are
+       8 %  outcome cannot be chosen after the fact.
+      10 %  BUILD NOTES
+     … +597 lines (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● That's a missing font-metric package on this node (ec fonts for T1), not a
+  document error. Let me make the preamble portable and re-test:
+
+● Bash(python - <<'PY'
+      import pathlib…)
+  ⎿  ok
+     FAILED
+     ! I can't find file `modes'.
+     … +5 lines (ctrl+o to expand)
+  ⎿  Updated docs/readouts_and_selectors.tex (+2 -1)
+      21  
+      22  \usepackage[margin=1in]{geometry}
+      23  \usepackage[utf8]{inputenc}
+      24 -\usepackage[T1]{fontenc}                                       
+      24 +% No [T1]{fontenc}: the T1 Computer Modern metrics (ec/cm-super
+         +) are missing on the MN5                                       
+      25 +% login nodes, and T1 buys nothing here. Add it back if you mov
+         +e this to Overleaf.                                            
+      26  \usepackage{hyperref}
+      27  \usepackage{url}
+      28  \usepackage{booktabs}
+  ⎿  Created docs/readouts_and_selectors.aux (+62 -0)
+       1 +\relax                                                         
+       2 +\providecommand\hyper@newdestlabel[2]{}                        
+       3 +\providecommand\HyperFirstAtBeginDocument{\AtBeginDocument}    
+       4 +\HyperFirstAtBeginDocument{\ifx\hyper@anchor\@undefined        
+       5 +\global\let\oldcontentsline\contentsline                       
+       6 +\gdef\contentsline#1#2#3#4{\oldcontentsline{#1}{#2}{#3}}       
+       7 +\global\let\oldnewlabel\newlabel                               
+       8 +\gdef\newlabel#1#2{\newlabelxx{#1}#2}                          
+       9 +\gdef\newlabelxx#1#2#3#4#5#6{\oldnewlabel{#1}{{#2}{#3}}}       
+      10 +\AtEndDocument{\ifx\hyper@anchor\@undefined                    
+      11 +\let\contentsline\oldcontentsline                              
+      12 +\let\newlabel\oldnewlabel                                      
+      13 +\fi}                                                           
+      14 +\fi}                                                           
+      15 +\global\let\hyper@last\relax                                   
+      16 +\gdef\HyperFirstAtBeginDocument#1{#1}                          
+      17 +\providecommand\HyField@AuxAddToFields[1]{}                    
+      18 +\providecommand\HyField@AuxAddToCoFields[2]{}                  
+      19 +\citation{zhang2026offmanifold}                                
+      20 +\citation{jarzab2020meltome}                                   
+      21 +\citation{khurana2018deepsol}                                  
+      22 +\@writefile{toc}{\contentsline {section}{\numberline {1}Why the
+         +se two questions come first}{1}{section.1}\protected@file@perce
+         +nt }                                                           
+      23 +\@writefile{toc}{\contentsline {section}{\numberline {2}Are the
+         + proxy properties worth anything against measured data?}{1}{sec
+         +tion.2}\protected@file@percent }                               
+      24 +\newlabel{sec:proxy}{{2}{1}{Are the proxy properties worth anyt
+         +hing against measured data?}{section.2}{}}                     
+      25 +\@writefile{toc}{\contentsline {paragraph}{References.}{1}{sect
+         +ion*.1}\protected@file@percent }                               
+      26 +\@writefile{lot}{\contentsline {table}{\numberline {1}{\ignores
+         +paces Registry properties as 1-D predictors of measured thermos
+         +tability (Spearman $\rho $ against melting temperature) and mea
+         +sured solubility (ROC-AUC against the binary label). All values
+         + \emph  {oriented}; the null is $0$ for $\rho $ and $0.5$ for A
+         +UC. The property each reference is ground truth for is in bold.
+         +}}{2}{table.1}\protected@file@percent }                        
+      27 +\newlabel{tab:proxy}{{1}{2}{Registry properties as 1-D predicto
+         +rs of measured thermostability (Spearman $\rho $ against meltin
+         +g temperature) and measured solubility (ROC-AUC against the bin
+         +ary label). All values \emph {oriented}; the null is $0$ for $\
+         +rho $ and $0.5$ for AUC. The property each reference is ground 
+         +truth for is in bold}{table.1}{}}                              
+      28 +\@writefile{toc}{\contentsline {paragraph}{Protocol.}{2}{sectio
+         +n*.2}\protected@file@percent }                                 
+      29 +\@writefile{toc}{\contentsline {paragraph}{Predictors are orien
+         +ted before they are differenced.}{2}{section*.3}\protected@file
+         +@percent }                                                     
+      30 +\@writefile{toc}{\contentsline {paragraph}{Thermostability is u
+         +sable, with its length band quoted.}{2}{section*.4}\protected@f
+         +ile@percent }                                                  
+      31 +\@writefile{toc}{\contentsline {paragraph}{Solubility is not va
+         +lidated.}{2}{section*.5}\protected@file@percent }              
+      32 +\citation{zhang2026offmanifold}                                
+      33 +\@writefile{toc}{\contentsline {paragraph}{The orthogonalizatio
+         +n is not the cause.}{3}{section*.6}\protected@file@percent }   
+      34 +\@writefile{toc}{\contentsline {section}{\numberline {3}Indepen
+         +dent learned readouts}{3}{section.3}\protected@file@percent }  
+      35 +\newlabel{sec:oracles}{{3}{3}{Independent learned readouts}{sec
+         +tion.3}{}}                                                     
+      36 +\@writefile{toc}{\contentsline {paragraph}{(a) A retrain of the
+         + published recipe.}{3}{section*.7}\protected@file@percent }    
+      37 +\@writefile{toc}{\contentsline {paragraph}{(b) The published De
+         +epSol predictor itself.}{3}{section*.8}\protected@file@percent 
+         +}                                                              
+      38 +\@writefile{toc}{\contentsline {paragraph}{Status.}{3}{section*
+         +.9}\protected@file@percent }                                   
+      39 +\@writefile{lot}{\contentsline {table}{\numberline {2}{\ignores
+         +paces Degenerate fraction in the selected top-$k$, pooled over 
+         +the three properties ($n=3{,}360$; pool rate $2.2\%$, 74 rows).
+         + $p$ is a one-sided Fisher test that the selected set is less d
+         +egenerate than the rest. \textsc  {strat.} takes the same fract
+         +ion within every $(\alpha , \text  {arm}, \text  {direction})$ 
+         +cell.}}{4}{table.2}\protected@file@percent }                   
+      40 +\newlabel{tab:selector}{{2}{4}{Degenerate fraction in the selec
+         +ted top-$k$, pooled over the three properties ($n=3{,}360$; poo
+         +l rate $2.2\%$, 74 rows). $p$ is a one-sided Fisher test that t
+         +he selected set is less degenerate than the rest. \textsc {stra
+         +t.} takes the same fraction within every $(\alpha , \text {arm}
+         +, \text {direction})$ cell}{table.2}{}}                        
+     … 22 more lines (ctrl+o to expand)
+  ⎿  Updated docs/missfont.log (+3 -0)
+      1  mktextfm ecrm1095
+      2 +mktextfm tcrm1095                                               
+      3 +mktextfm tcrm1095                                               
+      4 +mktexpk --mfmode / --bdpi 600 --mag 1+0/600 --dpi 600 cmsy8     
+  ⎿  … 1 more file changed
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Minimal compiles, so it's specific packages pulling missing font encodings.
+  Let me bisect:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Found it — the 11pt class option requests 10.95pt fonts that aren't prebuilt
+  here (mktextfm can't run). Confirming and fixing:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Bash(python - <<'PY'
+      import pathlib…)
+  ⎿  ok
+     FAILED
+     ! I can't find file `modes'.
+     … +6 lines (ctrl+o to expand)
+  ⎿  Updated docs/readouts_and_selectors.tex (+3 -1)
+      17  %  margin-free \emph{source} lines so a reader can regenerate i
+          t.
+      18  % =============================================================
+          ===============
+      19  
+      20 -\documentclass[11pt]{article}                                  
+      20 +% 10pt (the default), not 11pt: this node's TeX cannot generate
+         + the 10.95pt Computer                                          
+      21 +% Modern metrics 11pt requires (mktextfm has no `modes.mf`), an
+         +d 11pt buys nothing here.                                      
+      22 +\documentclass{article}                                        
+      23  
+      24  \usepackage[margin=1in]{geometry}
+      25  \usepackage[utf8]{inputenc}
+  ⎿  Updated docs/readouts_and_selectors.log (+47 -125)
+      1 -This is pdfTeX, Version 3.14159265-2.6-1.40.21 (TeX Live 2020) (
+        -preloaded format=pdflatex 2025.5.19)  16 OCT 2026 18:09         
+      1 +This is pdfTeX, Version 3.14159265-2.6-1.40.21 (TeX Live 2020) (
+        +preloaded format=pdflatex 2025.5.19)  16 OCT 2026 18:10         
+      2  entering extended mode
+      3   restricted \write18 enabled.
+      4   %&-line parsing enabled.
+     ...
+       8  L3 programming layer <2021-02-18>
+       9  (/usr/share/texlive/texmf-dist/tex/latex/base/article.cls
+      10  Document Class: article 2020/04/10 v1.4m Standard LaTeX documen
+          t class
+      11 -(/usr/share/texlive/texmf-dist/tex/latex/base/size11.clo       
+      12 -File: size11.clo 2020/04/10 v1.4m Standard LaTeX file (size opt
+         -ion)                                                           
+      11 +(/usr/share/texlive/texmf-dist/tex/latex/base/size10.clo       
+      12 +File: size10.clo 2020/04/10 v1.4m Standard LaTeX file (size opt
+         +ion)                                                           
+      13  )
+      14  \c@part=\count179
+      15  \c@section=\count180
+     ...
+      304  (./readouts_and_selectors.aux)
+      305  \openout1 = `readouts_and_selectors.aux'.
+      306  
+      307 -LaTeX Font Info:    Checking defaults for OML/cmm/m/it on inpu
+          -t line 40.                                                    
+      308 -LaTeX Font Info:    ... okay on input line 40.                
+      309 -LaTeX Font Info:    Checking defaults for OMS/cmsy/m/n on inpu
+          -t line 40.                                                    
+      310 -LaTeX Font Info:    ... okay on input line 40.                
+      311 -LaTeX Font Info:    Checking defaults for OT1/cmr/m/n on input
+          - line 40.                                                     
+      312 -LaTeX Font Info:    ... okay on input line 40.                
+      313 -LaTeX Font Info:    Checking defaults for T1/cmr/m/n on input 
+          -line 40.                                                      
+      314 -LaTeX Font Info:    ... okay on input line 40.                
+      315 -LaTeX Font Info:    Checking defaults for TS1/cmr/m/n on input
+          - line 40.                                                     
+      316 -LaTeX Font Info:    ... okay on input line 40.                
+      317 -LaTeX Font Info:    Checking defaults for OMX/cmex/m/n on inpu
+          -t line 40.                                                    
+      318 -LaTeX Font Info:    ... okay on input line 40.                
+      319 -LaTeX Font Info:    Checking defaults for U/cmr/m/n on input l
+          -ine 40.                                                       
+      320 -LaTeX Font Info:    ... okay on input line 40.                
+      321 -LaTeX Font Info:    Checking defaults for PD1/pdf/m/n on input
+          - line 40.                                                     
+      322 -LaTeX Font Info:    ... okay on input line 40.                
+      323 -LaTeX Font Info:    Checking defaults for PU/pdf/m/n on input 
+          -line 40.                                                      
+      324 -LaTeX Font Info:    ... okay on input line 40.                
+      307 +LaTeX Font Info:    Checking defaults for OML/cmm/m/it on inpu
+          +t line 42.                                                    
+      308 +LaTeX Font Info:    ... okay on input line 42.                
+      309 +LaTeX Font Info:    Checking defaults for OMS/cmsy/m/n on inpu
+          +t line 42.                                                    
+      310 +LaTeX Font Info:    ... okay on input line 42.                
+     … 201 more lines (ctrl+o to expand)
+  ⎿  Updated docs/readouts_and_selectors.aux (+16 -25)
+      23  \@writefile{toc}{\contentsline {section}{\numberline {2}Are the
+           proxy properties worth anything against measured data?}{1}{sec
+          tion.2}\protected@file@percent }
+      24  \newlabel{sec:proxy}{{2}{1}{Are the proxy properties worth anyt
+          hing against measured data?}{section.2}{}}
+      25  \@writefile{toc}{\contentsline {paragraph}{References.}{1}{sect
+          ion*.1}\protected@file@percent }
+      26 +\@writefile{toc}{\contentsline {paragraph}{Protocol.}{1}{sectio
+         +n*.2}\protected@file@percent }                                 
+      27 +\citation{zhang2026offmanifold}                                
+      28  \@writefile{lot}{\contentsline {table}{\numberline {1}{\ignores
+          paces Registry properties as 1-D predictors of measured thermos
+          tability (Spearman $\rho $ against melting temperature) and mea
+          sured solubility (ROC-AUC against the binary label). All values
+           \emph  {oriented}; the null is $0$ for $\rho $ and $0.5$ for A
+          UC. The property each reference is ground truth for is in bold.
+          }}{2}{table.1}\protected@file@percent }
+      29  \newlabel{tab:proxy}{{1}{2}{Registry properties as 1-D predicto
+          rs of measured thermostability (Spearman $\rho $ against meltin
+          g temperature) and measured solubility (ROC-AUC against the bin
+          ary label). All values \emph {oriented}; the null is $0$ for $\
+          rho $ and $0.5$ for AUC. The property each reference is ground 
+          truth for is in bold}{table.1}{}}
+      28 -\@writefile{toc}{\contentsline {paragraph}{Protocol.}{2}{sectio
+         -n*.2}\protected@file@percent }                                 
+      30  \@writefile{toc}{\contentsline {paragraph}{Predictors are orien
+          ted before they are differenced.}{2}{section*.3}\protected@file
+          @percent }
+      31  \@writefile{toc}{\contentsline {paragraph}{Thermostability is u
+          sable, with its length band quoted.}{2}{section*.4}\protected@f
+          ile@percent }
+      32  \@writefile{toc}{\contentsline {paragraph}{Solubility is not va
+          lidated.}{2}{section*.5}\protected@file@percent }
+      32 -\citation{zhang2026offmanifold}                                
+      33 -\@writefile{toc}{\contentsline {paragraph}{The orthogonalizatio
+         -n is not the cause.}{3}{section*.6}\protected@file@percent }   
+      34 -\@writefile{toc}{\contentsline {section}{\numberline {3}Indepen
+         -dent learned readouts}{3}{section.3}\protected@file@percent }  
+      35 -\newlabel{sec:oracles}{{3}{3}{Independent learned readouts}{sec
+         -tion.3}{}}                                                     
+      33 +\@writefile{toc}{\contentsline {paragraph}{The orthogonalizatio
+         +n is not the cause.}{2}{section*.6}\protected@file@percent }   
+      34 +\@writefile{toc}{\contentsline {section}{\numberline {3}Indepen
+         +dent learned readouts}{2}{section.3}\protected@file@percent }  
+      35 +\newlabel{sec:oracles}{{3}{2}{Independent learned readouts}{sec
+         +tion.3}{}}                                                     
+      36  \@writefile{toc}{\contentsline {paragraph}{(a) A retrain of the
+           published recipe.}{3}{section*.7}\protected@file@percent }
+      37  \@writefile{toc}{\contentsline {paragraph}{(b) The published De
+          epSol predictor itself.}{3}{section*.8}\protected@file@percent 
+          }
+      38  \@writefile{toc}{\contentsline {paragraph}{Status.}{3}{section*
+          .9}\protected@file@percent }
+      39 +\@writefile{toc}{\contentsline {paragraph}{An oracle number is 
+         +never reported alone.}{3}{section*.10}\protected@file@percent }
+      40 +\@writefile{toc}{\contentsline {section}{\numberline {4}A typic
+         +ality selector over finished generations}{3}{section.4}\protect
+         +ed@file@percent }                                              
+      41 +\newlabel{sec:selector}{{4}{3}{A typicality selector over finis
+         +hed generations}{section.4}{}}                                 
+      42 +\@writefile{toc}{\contentsline {paragraph}{The move.}{3}{sectio
+         +n*.11}\protected@file@percent }                                
+      43 +\@writefile{toc}{\contentsline {paragraph}{Setup.}{3}{section*.
+         +12}\protected@file@percent }                                   
+      44  \@writefile{lot}{\contentsline {table}{\numberline {2}{\ignores
+          paces Degenerate fraction in the selected top-$k$, pooled over 
+          the three properties ($n=3{,}360$; pool rate $2.2\%$, 74 rows).
+           $p$ is a one-sided Fisher test that the selected set is less d
+          egenerate than the rest. \textsc  {strat.} takes the same fract
+          ion within every $(\alpha , \text  {arm}, \text  {direction})$ 
+          cell.}}{4}{table.2}\protected@file@percent }
+      45  \newlabel{tab:selector}{{2}{4}{Degenerate fraction in the selec
+          ted top-$k$, pooled over the three properties ($n=3{,}360$; poo
+          l rate $2.2\%$, 74 rows). $p$ is a one-sided Fisher test that t
+          he selected set is less degenerate than the rest. \textsc {stra
+          t.} takes the same fraction within every $(\alpha , \text {arm}
+          , \text {direction})$ cell}{table.2}{}}
+      41 -\@writefile{toc}{\contentsline {paragraph}{An oracle number is 
+         -never reported alone.}{4}{section*.10}\protected@file@percent }
+      42 -\@writefile{toc}{\contentsline {section}{\numberline {4}A typic
+         -ality selector over finished generations}{4}{section.4}\protect
+         -ed@file@percent }                                              
+      43 -\newlabel{sec:selector}{{4}{4}{A typicality selector over finis
+         -hed generations}{section.4}{}}                                 
+      44 -\@writefile{toc}{\contentsline {paragraph}{The move.}{4}{sectio
+         -n*.11}\protected@file@percent }                                
+      45 -\@writefile{toc}{\contentsline {paragraph}{Setup.}{4}{section*.
+         -12}\protected@file@percent }                                   
+      46  \@writefile{toc}{\contentsline {paragraph}{Stratification is th
+          e load-bearing control.}{4}{section*.13}\protected@file@percent
+           }
+      47  \@writefile{toc}{\contentsline {paragraph}{Result.}{4}{section*
+          .14}\protected@file@percent }
+      48 -\@writefile{toc}{\contentsline {paragraph}{The working directio
+         -n contradicts the inward-collapse account.}{5}{section*.15}\pro
+         -tected@file@percent }                                          
+      49 -\@writefile{toc}{\contentsline {paragraph}{Pseudo-perplexity is
+         - inverted, not weak.}{5}{section*.16}\protected@file@percent } 
+      50 -\@writefile{toc}{\contentsline {paragraph}{Power.}{5}{section*.
+         -17}\protected@file@percent }                                   
+      51 -\@writefile{toc}{\contentsline {section}{\numberline {5}Two pre
+         -registered controls, with decision rules}{5}{section.5}\protect
+         -ed@file@percent }                                              
+      52 -\newlabel{sec:prereg}{{5}{5}{Two preregistered controls, with d
+         -ecision rules}{section.5}{}}                                   
+     … 16 more lines (ctrl+o to expand)
+  ⎿  Updated docs/missfont.log (+1 -0)
+      2  mktextfm tcrm1095
+      3  mktextfm tcrm1095
+      4  mktexpk --mfmode / --bdpi 600 --mag 1+0/600 --dpi 600 cmsy8
+      5 +mktextfm tcrm1000                                               
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● hyperref maps \_ inside \texttt to a TS1 glyph whose metrics are missing here
+  — and the document is full of file paths. Dropping hyperref (no links needed
+  in this note):
+
+  Ran 5 shell commands (ctrl+o to expand)
+
+● This node's TeX Live is stripped to bare roman — even \textbf/\emph fail with
+  cmbx10/cmti10 missing, and installing fonts on a shared system isn't mine to
+  do. So I'll restore the proper portable preamble (the hacks were working
+  around a broken install, not a document defect) and verify the document
+  structurally instead:
+
+● Bash(python - <<'PY'
+      import pathlib,re…)
+  ⎿  restored portable preamble
+       note: \bibitem 'dallago2021flip' is never cited
+       note: \bibitem 'zeldovich2007ivywrel' is never cited
+     … +5 lines (ctrl+o to expand)
+  ⎿  Updated docs/readouts_and_selectors.tex (+9 -8)
+      13  %  no .bib and no NeurIPS style file. Switch \documentclass to 
+          match
+      14  %  docs/5pages_new.tex if these sections are folded into the ma
+          in draft.
+      15  %
+      16 +%  NOT COMPILABLE ON THE MN5 LOGIN NODES: their TeX Live ships 
+         +almost no font                                                 
+      17 +%  metrics (cmbx10/cmti10/T1/TS1 all absent, and mktextfm canno
+         +t generate them for                                            
+      18 +%  want of modes.mf), so even \textbf fails there. Build on Ove
+         +rleaf or any full                                              
+      19 +%  TeX installation. The structure was checked with scripts/che
+         +ck_tex_structure.py.                                           
+      20 +%                                                              
+      21  %  Every number here traces to a committed artifact; the path i
+          s given in the
+      22  %  margin-free \emph{source} lines so a reader can regenerate i
+          t.
+      23  % =============================================================
+          ===============
+      24  
+      20 -% 10pt (the default), not 11pt: this node's TeX cannot generate
+         - the 10.95pt Computer                                          
+      21 -% Modern metrics 11pt requires (mktextfm has no `modes.mf`), an
+         -d 11pt buys nothing here.                                      
+      22 -\documentclass{article}                                        
+      25 +\documentclass[11pt]{article}                                  
+      26  
+      27  \usepackage[margin=1in]{geometry}
+      28  \usepackage[utf8]{inputenc}
+      26 -% No [T1]{fontenc}: the T1 Computer Modern metrics (ec/cm-super
+         -) are missing on the MN5                                       
+      27 -% login nodes, and T1 buys nothing here. Add it back if you mov
+         -e this to Overleaf.                                            
+      28 -% No hyperref/url: hyperref renders `\_` inside \texttt via a T
+         -S1 glyph whose Computer                                        
+      29 -% Modern metrics are absent on this node, and this note is dens
+         -e with file paths. Add                                         
+      30 -% both back on a full TeX install (e.g. Overleaf) if you want c
+         -lickable links.                                                
+      29 +\usepackage[T1]{fontenc}                                       
+      30 +\usepackage{hyperref}                                          
+      31 +\usepackage{url}                                               
+      32  \usepackage{booktabs}
+      33  \usepackage{amsmath}
+      34  \usepackage{amssymb}
+  ⎿  Created scripts/check_tex_structure.py (+123 -0)
+        1 +#!/usr/bin/env python                                         
+        2 +"""Structural sanity check for a .tex we cannot compile locall
+          +y.                                                            
+        3 +                                                              
+        4 +The MN5 login nodes' TeX Live has almost no font metrics, so `
+          +pdflatex` fails on any                                        
+        5 +document that uses bold or italic -- which says nothing about 
+          +the document. This checks                                     
+        6 +the things a failed compile would otherwise have caught: unbal
+          +anced environments, brace                                     
+        7 +imbalance, \\ref/\\cite targets that do not exist, and table c
+          +olumn counts that disagree                                    
+        8 +with their own \\begin{tabular} spec.                         
+        9 +                                                              
+       10 +It is not a LaTeX parser and does not pretend to be; it catche
+          +s the mistakes that are                                       
+       11 +actually made when writing a long table or a cross-reference b
+          +y hand.                                                       
+       12 +                                                              
+       13 +Usage: python scripts/check_tex_structure.py docs/foo.tex     
+       14 +"""                                                           
+       15 +from __future__ import annotations                            
+       16 +                                                              
+       17 +import re                                                     
+       18 +import sys                                                    
+       19 +from collections import Counter                               
+       20 +from pathlib import Path                                      
+       21 +                                                              
+       22 +                                                              
+       23 +def strip_comments(text: str) -> str:                         
+       24 +    out = []                                                  
+       25 +    for line in text.splitlines():                            
+       26 +        i, esc = 0, False                                     
+       27 +        cut = len(line)                                       
+       28 +        while i < len(line):                                  
+       29 +            if line[i] == "\\":                               
+       30 +                esc = not esc                                 
+       31 +            elif line[i] == "%" and not esc:                  
+       32 +                cut = i                                       
+       33 +                break                                         
+       34 +            else:                                             
+       35 +                esc = False                                   
+       36 +            i += 1                                            
+       37 +        out.append(line[:cut])                                
+       38 +    return "\n".join(out)                                     
+       39 +                                                              
+       40 +                                                              
+     … 83 more lines (ctrl+o to expand)
+
+● Bash(python - <<'PY'
+      import pathlib…)
+  ⎿  ok
+
+     docs/readouts_and_selectors.tex: 0 problem(s), 0 note(s); 6 labels, 6
+     … +4 lines (ctrl+o to expand)
+  ⎿  Updated docs/readouts_and_selectors.tex (+3 -3)
+      91  
+      92  \paragraph{References.} We use two published, measured, held-ou
+          t datasets. For
+      93  thermostability, the Meltome Atlas~\cite{jarzab2020meltome} mel
+          ting temperatures, taken
+      94 -through the FLIP benchmark's \texttt{meltome} splits, whose tra
+         -in/test boundary follows                                       
+      94 +through the FLIP benchmark's~\cite{dallago2021flip} \texttt{mel
+         +tome} splits, whose train/test boundary follows                
+      95  MMseqs2 clusters at $20\%$ sequence identity; we read the test 
+          side only
+      96  ($n=3{,}127$ after dropping 7 sequences with non-canonical resi
+          dues). For solubility,
+      97  DeepSol's binary soluble/insoluble benchmark~\cite{khurana2018d
+          eepsol}, the
+     ...
+      130  \cmidrule(lr){2-3}\cmidrule(lr){4-5}
+      131  predictor & all lengths & $\leq 400$ aa & all lengths & $\leq 
+           400$ aa \\
+      132  \midrule
+      133 -thermostability (IVYWREL)      & \textbf{0.210} & \textbf{0.27
+          -6} & 0.524 & 0.526 \\                                         
+      134 -solubility (SWI residual)      & 0.038 & 0.073 & \textbf{0.564
+          -} & \textbf{0.562} \\                                         
+      133 +thermostability (IVYWREL)\,\cite{zeldovich2007ivywrel} & \text
+          +bf{0.210} & \textbf{0.276} & 0.524 & 0.526 \\                 
+      134 +solubility (SWI residual)\,\cite{bhandari2020swi} & 0.038 & 0.
+          +073 & \textbf{0.564} & \textbf{0.562} \\                      
+      135  sequence length                & 0.191 & 0.115 & 0.563 & 0.569
+            \\
+      136  hydrophobicity (GRAVY)         & 0.178 & 0.183 & 0.502 & 0.509
+            \\
+      137  instability index              & 0.044 & 0.016 & 0.502 & 0.518
+            \\
+
+● Done — docs/readouts_and_selectors.tex (committed 22b7100). One caveat: I 
+  couldn't compile it here. The MN5 login nodes' TeX Live is missing most font
+  metrics (cmbx10, cmti10, T1/TS1) and can't generate them — even \textbf{x}
+  fails on a two-line test file. So I left the preamble in its normal portable
+  form (it'll build on Overleaf) and wrote scripts/check_tex_structure.py to
+  catch what a failed compile would have: environment balance, braces,
+  \ref/\cite targets, and tabular column counts against their own spec. It
+  reports 0 problems, 6/6 labels and bibitems resolved. If you want a PDF from
+  here, I'd need to install font packages — say the word.
+
+  The note covers §20 (proxy benchmarks, oracles, DeepSol port) and §21 (1B),
+  and carries 1A and the Mahalanobis baseline only as preregistered controls 
+  with decision rules written down — both were still queued, and I quote no
+  number for either.
+
+  ---
+
+  What 1B is
+
+  The question. You can't trust a property score to tell you whether steering
+  worked — Zhang et al.'s glycine homopolymer scores 0.99 soluble while ESMFold
+  pLDDT drops to 0.35. Their fix is to not touch the generator at all: generate
+  as usual, then throw away the candidates whose activations look atypical,
+  judged against natural protein activations. That's a selector. 1B asks whether
+  our GLP can be that selector.
+
+  Why it was nearly free. Every Exp B run already writes a diffusion_loss column
+  — the GLP's flow-matching loss on the finished sequence after re-embedding
+  it. So the ranking signal was already sitting on disk for 3,360 generations.
+  No generation, no re-embedding, no GPU: a pure re-analysis.
+
+  How it's scored. Rank all generations by typicality, keep the top-k, and ask
+  what fraction of the kept set is degenerate — the poly-Leu/Val junk our
+  pre-existing degeneracy gate rejects. If typicality is informative, the kept
+  set should be cleaner than the pool it came from. Pool rate is 2.2% (74 of
+  3,360).
+
+  The result: ranking by ascending loss, 2.2% → 0.4% degenerate at k=0.20. At
+  k≤0.20 the pooled top-k contains zero degenerate sequences.
+
+  The one control that makes it believable
+
+  Degeneracy climbs with steering strength α. So a "selector" that happens to
+  correlate with α scores beautifully while measuring nothing — it's just
+  preferring low-α rows. That's the obvious way this experiment fools you.
+
+  The fix: take the same top-k fraction inside every (α, arm, direction) cell.
+  Now the kept set has the pool's exact composition by construction, so α can't
+  be the explanation. glp_low still goes 2.2% → 0.4% (Fisher p=7×10⁻⁵). That's
+  why I'd call it real.
+
+  Two things that came out backwards
+
+  1. The working direction contradicts the collapse story. 88.8% of our
+  generations score below the real-activation loss baseline (0.869) — by the
+  prior's own measure they're already too typical, which is exactly the inward
+  collapse Zhang et al. describe and why their test is one-sided. That predicts
+  a two-sided selector should win: keep the ones nearest the natural reference.
+  It doesn't. Both glp_high and glp_central are flat at p≈1, every property,
+  every k. Inside the generated pool lower is simply better, even though the
+  whole pool sits on the wrong side of the natural reference.
+
+  This fits the standing ban on absolute diffusion loss as a quality metric
+  rather than breaking it: the absolute value is uninformative and inverted
+  against real activations; the ranking within one pool is informative. It has
+  to be quoted that way.
+
+  2. Pseudo-perplexity isn't weak, it's inverted. Its top 5% is 34.5% degenerate
+  against the 2.2% pool rate — 15× enrichment for junk, consistent across all
+  three properties (39%/27%/39%). Your earlier finding that pppl rates junk
+  above clean output, restated as a selector. Anything selecting candidates on
+  pseudo-perplexity is selecting junk. That also means half of Step 2's
+  comparison is already answered.
+
+  What it does not show
+
+  - Not that the GLP is needed. That's Step 2 — if a full-covariance Mahalanobis
+    (~90× cheaper) ties, flow matching earns nothing as a selector and the
+    paper should say so.
+  - Not improved foldability. The outcome metric is our degeneracy gate, which
+    is one definition of "bad" and deliberately not a complexity filter.
+    pLDDT/pTM of the kept subsets are recorded alongside as the independent
+    check.
+  - It selects, it can't repair — only recovers sequences the run already
+    produced.
+  - Power is limited by the 2% base rate: ~20–30 degenerate rows per run, so the
+    pooled number is the result and per-property rows shouldn't carry a
+    conclusion alone.
+
+✻ Brewed for 6m 42s · done 6:13 PM
+
+※ recap: Goal: validate readouts and selectors for GLP steering. The 1B typicality selector works and is written up in docs/readouts_and_selectors.tex; two jobs, the untrained-GLP probing control and the Mahalanobis baseline, are still queued. Next: report their results when they finish. (disable recaps in /config)
+
+❯ so GLP is not a good selector? i thought it could be presented as             
+  kind-of-new-metric pseudo-perplexity-ish                                      
+
+● Let me correct that first: 1B says GLP is a good selector. What's unresolved
+  is only whether it beats a ~90× cheaper Gaussian (Step 2). Your framing is
+  close to right — but let me check two things that decide how far it can be
+  pushed, both free from data already on disk.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+❯ remember to put the jobs sequentially in debug preferably                     
+
+● Two things — first, your job preference, and the Nones are the known gotcha
+  that pLDDT/pTM live in a sidecar, not the generation CSV.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● All three sidecars exist with 1,120 rows each. Let me merge them in and add
+  the circularity check (naive-arm-only, where the GLP never touched the
+  generation):
+
+● Bash(python - <<'PY'
+      import pathlib…)
+  ⎿  patched
+     ALL ok
+     NAIVE ok
+     … +23 lines (ctrl+o to expand)
+  ⎿  Updated scripts/analyze_typicality_selector.py (+40 -1)
+       85      return aug if aug.exists() else base
+       86  
+       87  
+       88 +def _merge_fold_confidence(run_dir: Path, rows: List[dict]) ->
+          + int:                                                         
+       89 +    """Fill plddt/ptm from the `fold_confidence.csv` sidecar, 
+          +matched on `sample_id`.                                       
+       90 +                                                              
+       91 +    The generation CSV carries EMPTY plddt/ptm columns -- fold
+          +ing is a separate stage in                                    
+       92 +    its own venv and writes a sidecar. Without this merge the 
+          +structural columns silently                                   
+       93 +    read as missing, which is how a "selector improves pLDDT" 
+          +question gets answered with                                   
+       94 +    None instead of with a number.                            
+       95 +    """                                                       
+       96 +    side = run_dir / "fold_confidence.csv"                    
+       97 +    if not side.exists():                                     
+       98 +        return 0                                              
+       99 +    conf = {r["sample_id"]: r for r in csv.DictReader(side.ope
+          +n(newline=""))}                                               
+      100 +    n = 0                                                     
+      101 +    for r in rows:                                            
+      102 +        c = conf.get(r.get("sample_id"))                      
+      103 +        if not c:                                             
+      104 +            continue                                          
+      105 +        for col in ("plddt", "ptm"):                          
+      106 +            if c.get(col) not in (None, ""):                  
+      107 +                r[col] = c[col]                               
+      108 +        n += 1                                                
+      109 +    return n                                                  
+      110 +                                                              
+      111 +                                                              
+      112  def load_run(run_dir: Path) -> Tuple[List[dict], Optional[floa
+           t]]:
+      113      """Rows of a finished Exp B run, plus that run's real-acti
+           vation loss baseline.
+      114  
+     ...
+      118      because it is a property of that run's start set.
+      119      """
+      120      rows = list(csv.DictReader(_run_csv(run_dir).open(newline=
+           "")))
+      121 +    n_fold = _merge_fold_confidence(run_dir, rows)            
+      122      baseline = None
+      123      summary = run_dir / "metrics" / "summary.json"
+      124      if summary.exists():
+     ...
+      127              if isinstance(s.get(key), dict) and "baseline" in 
+           s[key]:
+      128                  baseline = float(s[key]["baseline"])
+      129                  break
+     … 37 more lines (ctrl+o to expand)
+  ⎿  (timeout 10m)
+
+● That changes the picture and I need to resolve it before answering. glp_low
+  hits 0% degenerate but its selection has pLDDT 43.5 / pTM 0.222, while
+  glp_high gets 61.8/0.376. That could mean GLP loss is pointed the wrong way —
+  or just that it excluded the junk, which scores high pLDDT (finding 3).
+  Deciding that requires looking within clean rows only:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● That resolves it, and it reverses part of what I told you. Let me nail the
+  geometry before I write it up:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● One more test — the loss axis correlates −0.59 with pseudo-perplexity on clean
+  rows, which means "low loss" may just be "high pppl" wearing a different hat.
+  That's the decisive test for your question:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● This reverses a key part of what I told you, and the mistake was mine: I
+  reported 1B before merging the fold sidecar, so the structural columns read as
+  empty and I judged the selector on the degeneracy gate alone. Let me correct
+  the record first, then answer properly.
+
+● Bash(python - <<'PY'
+      import pathlib…)  ⎿  ok
+     2194:### §21.1 Headline: ranking by ASCENDING diffusion loss works, an
+     d survives stratification
+     … +10 lines (ctrl+o to expand)
+  ⎿  Updated docs/steering_history.md (+88 -3)
+      2211  by construction, and `glp_low` still cuts 2.2% → 0.4% at k=0.
+            20. The effect is real, not
+      2212  alpha leakage.
+      2213  
+      2214 -### §21.2 The direction is the opposite of what the "inward c
+           -ollapse" framing predicts                                    
+      2214 +### §21.2 CORRECTION (same day): §21.1 was judged on the gate
+           + alone, and is half the story                                
+      2215  
+      2216 +The table above was computed before the `fold_confidence.csv`
+           + sidecar was merged, so                                      
+      2217 +`plddt`/`ptm` read as empty (they are empty in the generation
+           + CSV by design — folding is a                                
+      2218 +separate stage) and the selector was judged only by the degen
+           +eracy gate. With structure                                   
+      2219 +merged, the conclusion changes: **the two outcome metrics poi
+           +nt in opposite directions.**                                 
+      2220 +                                                             
+      2221 +| selector (stratified, k=0.20) | %degen | clean-only pLDDT |
+           + pTM |                                                       
+      2222 +|---|---|---|---|                                            
+      2223 +| pool | 2.2% | 53.3 | 0.254 |                               
+      2224 +| `glp_low` | **0.4%** | **44.8** (p=3e-81 worse) | 0.221 |  
+      2225 +| `glp_high` | 4.3% | **61.1** (p=2e-63 better) | 0.338 |    
+      2226 +                                                             
+      2227 +Within CLEAN rows only — excluding every gate rejection, so t
+           +his is not the junk's doing                                  
+      2228 +— GLP loss correlates **+0.46** with pLDDT (within-stratum me
+           +dian +0.51). Higher loss =                                   
+      2229 +better folding. So `glp_low` buys a junk-free set at the pric
+           +e of the least foldable clean                                
+      2230 +sequences, and `glp_high` buys +9 pLDDT while enriching junk 
+           +~2x.                                                         
+      2231 +                                                             
+      2232 +The loss axis, by quintile (pooled, n=672 each):             
+      2233 +                                                             
+      2234 +| quintile | loss range | %degen | pLDDT |                   
+      2235 +|---|---|---|---|                                            
+      2236 +| Q1 | 0.61-0.67 | 0.00% | 43.7 |                            
+      2237 +| Q2 | 0.67-0.71 | 0.15% | 51.0 |                            
+      2238 +| Q3 | 0.71-0.76 | 0.89% | 54.5 |                            
+      2239 +| Q4 | 0.76-0.83 | 6.70% | 58.2 |                            
+      2240 +| Q5 | 0.83-1.42 | 3.27% | 60.6 |                            
+      2241 +                                                             
+      2242 +pLDDT climbs monotonically with loss while the junk concentra
+           +tes in Q4-Q5 (degenerate mean                                
+      2243 +loss 0.813 vs clean 0.753, p=3e-13). The statistic conflates 
+           +two different things at its                                  
+      2244 +high end: well-folding proteins AND low-complexity junk are b
+           +oth "atypical". That is also                                 
+      2245 +why `glp_central` was null — centrality mixes them.          
+      2246 +                                                             
+      2247 +**This means Zhang et al.'s mapping is the one that agrees wi
+           +th us, not the one that                                      
+      2248 +disagrees.** Their filter keeps HIGH Mahalanobis distance (re
+           +ject the inward collapse                                     
+      2249 +toward the channel mean); an activation at the mean is cheap 
+           +for the prior, i.e. LOW loss.                                
+     … 73 more lines (ctrl+o to expand)
+
+● Now the same correction in the .tex, whose selector section is currently
+  misleading:
+
+● Bash(python - <<'PY'
+      import pathlib…)
+  ⎿  ok
+
+     docs/readouts_and_selectors.tex: 0 problem(s), 0 note(s); 7 labels, 6
+     … +3 lines (ctrl+o to expand)
+  ⎿  Updated docs/readouts_and_selectors.tex (+73 -19)
+      51  and find that one of them (thermostability) carries a weak but 
+          real signal in the length
+      52  band we generate in, while the other (solubility) is statistica
+          lly indistinguishable from
+      53  sequence length and is therefore not validated as a readout. Se
+          cond, \emph{can the prior
+      54 -be used to select good generations after the fact?} Ranking fin
+         -ished generations by                                           
+      55 -ascending GLP flow-matching loss reduces the fraction rejected 
+         -by our degeneracy gate                                         
+      56 -from $2.2\%$ to $0.4\%$ at a $20\%$ keep rate, and the effect s
+         -urvives stratification by                                      
+      57 -steering strength, arm and direction. Two findings cut against 
+         -the obvious reading of                                         
+      58 -the literature: the selector works in the \emph{opposite} direc
+         -tion to what an                                                
+      59 -``inward-collapse'' account predicts, and pseudo-perplexity is 
+         -not a weak selector but an                                     
+      60 -inverted one, concentrating degenerate sequences $15\times$ in 
+         -its top $5\%$. We also                                         
+      54 +be used to select good generations after the fact?} Ranking fin
+         +ished generations by GLP                                       
+      55 +flow-matching loss does carry signal, but the two outcome metri
+         +cs disagree: the end that                                      
+      56 +is free of low-complexity junk is also the end that folds worst
+         +, and the end that folds                                       
+      57 +best imports junk. Pseudo-perplexity is worse still --- not a w
+         +eak selector but an                                            
+      58 +inverted one, concentrating degenerate sequences $15\times$ in 
+         +its top $5\%$ --- and most                                     
+      59 +of the GLP loss is pseudo-perplexity with a flipped sign ($\rho
+         +=-0.59$). What survives is                                     
+      60 +narrower and more interesting: the component of the loss \emph{
+         +orthogonal} to                                                 
+      61 +pseudo-perplexity selects sets that are simultaneously junk-fre
+         +e and better-folding, which                                    
+      62 +neither metric achieves alone. We label that exploratory and st
+         +ate what would confirm                                         
+      63 +it. We also                                                    
+      64  state two preregistered controls, with their decision rules, th
+          at were still running when
+      65  this note was written.
+      66  \end{abstract}
+     ...
+      275  $k=0.50$ ($p=5\times10^{-9}$). At $k \leq 0.20$ the pooled sel
+           ection contains \emph{no}
+      276  degenerate sequence at all.
+      277  
+      275 -\paragraph{The working direction contradicts the inward-collap
+          -se account.} $88.8\%$ of                                      
+      276 -our generations score \emph{below} the real-activation loss ba
+          -seline ($0.869$): by the                                      
+      277 -prior's own measure they are already ``too typical'', which is
+          - exactly the inward collapse                                  
+      278 -Zhang et al.\ describe and which motivates their one-sided tes
+          -t. The natural inference is                                   
+      279 -that a two-sided selector should win. It does not --- both \te
+          -xttt{glp\_high} and                                           
+      280 -\texttt{glp\_central} are indistinguishable from the pool ($p 
+          -\approx 1$) at every $k$ and                                  
+      281 -in all three properties. Within the generated pool, lower is b
+          -etter even though the pool                                    
+      282 -as a whole sits on the wrong side of the real-activation refer
+          -ence. This sharpens rather                                    
+      283 -than contradicts our standing ban on absolute diffusion loss a
+          -s a quality metric: the                                       
+      284 -absolute value is uninformative, and inverted, against real ac
+          -tivations, while the                                          
+      285 -relative ranking inside one pool is informative. It must be qu
+          -oted as a within-pool                                         
+      286 -ranking only.                                                 
+      278 +\paragraph{Judged on structure instead, the selector points th
+          +e other way.} The gate is                                     
+      279 +not the only outcome metric, and it disagrees with the structu
+          +ral one. Merging the folding                                  
+     … 65 more lines (ctrl+o to expand)
+
+● Let me honor the sequential-debug workflow (acc_debug allows only one
+  submitted job at a time, so a dependency chain can't even be queued) and
+  record the preference:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Jobs now run one at a time in acc_debug (it allows only one submitted job at
+  all — MaxSubmitPU=1 — so a dependency chain can't even be queued; a watcher
+  submits Step 2 the moment 1A clears). Saved as a standing preference.
+
+  No — GLP is a decent selector. But your "pppl-ish metric" framing needs a 
+  specific correction, and I owe you one too
+
+  My error: I reported 1B judged on the degeneracy gate alone, because plddt/ptm
+  are empty in the generation CSV by design (folding is a separate stage
+  writing fold_confidence.csv) and I hadn't merged the sidecar. Merged, the
+  conclusion changes materially. docs/steering_history.md §21 and the .tex are
+  corrected (376c1a5), with the wrong reading kept as superseded so the error
+  stays traceable.
+
+  The two outcome metrics disagree. Stratified, k=0.20, pLDDT on clean rows only
+  (so none of this is the junk's doing):
+
+  ┌───────────┬────────┬───────────────────────┐
+  │ selection │ %degen │      clean pLDDT      │
+  ├───────────┼────────┼───────────────────────┤
+  │ pool      │ 2.2%   │ 53.3                  │
+  ├───────────┼────────┼───────────────────────┤
+  │ glp_low   │ 0.45%  │ 44.8 (p=3e-81 worse)  │
+  ├───────────┼────────┼───────────────────────┤
+  │ glp_high  │ 4.32%  │ 61.1 (p=2e-63 better) │
+  └───────────┴────────┴───────────────────────┘
+
+  Within clean rows, loss correlates +0.46 with pLDDT. By quintile, pLDDT climbs
+  43.7→60.6 while the junk sits in Q4–Q5. So the axis conflates two things at
+  its high end: well-folding proteins and low-complexity junk are both atypical 
+  for the prior. That's also why the centrality reading was null.
+
+  One happy consequence: this makes Zhang et al. agree with us. Their filter
+  keeps high Mahalanobis distance, and an activation at the channel mean is
+  cheap for a density model — i.e. low loss. Their accept direction is our
+  glp_high, which reproduces their pLDDT gain with the same sign. My earlier
+  "contradicts the inward-collapse account" line was an artifact of the missing
+  merge.
+
+  On presenting it as a new pppl-ish metric
+
+  The honest blocker: Spearman(loss, pppl) = −0.589 on clean rows. "Low GLP
+  loss" is substantially "high pppl", so the junk removal isn't a new capability
+  — pppl used backwards gets 0.00% degenerate, better than the GLP, and free.
+  And neither raw metric gets both properties:
+
+  ┌─────────────────────────┬────────┬───────────────────┐
+  │                         │ %degen │    clean pLDDT    │
+  ├─────────────────────────┼────────┼───────────────────┤
+  │ pppl_high (inverted)    │ 0.00%  │ 46.4 — unfoldable │
+  ├─────────────────────────┼────────┼───────────────────┤
+  │ pppl_low (as published) │ 9.52%  │ 61.9 — junk 4.3×  │
+  └─────────────────────────┴────────┴───────────────────┘
+
+  What survives is narrower and better. Regress loss on pppl, select on the
+  residual: 0.00% degenerate AND clean pLDDT 59.3 at k=0.10 (0.30% / 57.9 at
+  k=0.20). Neither pppl direction nor either raw loss direction does both.
+
+  So the defensible claim isn't "a better naturalness score" — it's "an 
+  orthogonal signal whose residual resolves the junk-vs-foldability trade-off 
+  pseudo-perplexity cannot." That's a sharper contribution than "pppl but ours,"
+  and it dodges the obvious reviewer question ("isn't this just
+  pseudo-perplexity?") by answering it with a number.
+
+  Caveat, and I'd hold the line on this: resid_high came out of searching ~6
+  selectors × 2 keep rates on the same three runs as every other number here.
+  It's a hypothesis, not a result. It needs preregistering and testing on runs
+  it wasn't chosen on — and suitable ones are already on disk: the three 650M
+  steering runs, plus the thermo/solub runs under
+  uniref50_500m_4096_d24_steering. Want me to queue that as the next debug job
+  after Step 2?
+
+  Two more things it can't claim yet: absolute loss stays banned as a quality
+  score (everything here is within-pool, within-stratum ranking), and it needs a
+  trained GLP, so Step 2's Mahalanobis comparison still decides whether the
+  cost is justified at all.
+
+✻ Brewed for 6m 27s · done 6:27 PM
+
+❯ registra esta info en algun lugar (.md, .tex...) ysigue corriendo             
+  experimentos, me tengo que descoenctar                                        

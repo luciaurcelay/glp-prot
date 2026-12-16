@@ -7608,3 +7608,119 @@ What survives as a positive measurement: **CRN across candidates at a site is a 
 reduction** over the per-candidate draw, which is the largest estimator improvement measured
 on this branch (§72's shared-t was 1.7-2.4x) and is available to any future per-substitution
 quantity. Like shared-t (§76.3) it is a measurement contribution and not a performance one.
+
+## §80 PREREGISTRATION -- GPS BY ACCEPTANCE: push and correct all L, keep only what came out on-manifold (2026-12-16, written before any numbers)
+
+Proposed 2026-12-15, to be written up as "§76" -- that number was taken by S3 the same day,
+so the candidate lives here. Its instruction to run the feasibility check "before S3" is
+likewise overtaken: S3 ran (§76) and was re-read at matched efficacy (§77).
+
+**The idea.** Every site rule on this branch tries to PREDICT which position will be a good
+edit before making it: fifteen rules, plus `d_p`, `delta_d` and `resid`, all null, on the
+line, or closed. This one does not predict.
+
+    per round:
+      push alpha*v at ALL L positions
+      correct all of them through the prior (SDEdit)
+      decode all L
+      ACCEPT the rewrite only at the m positions that came out most on-manifold
+      revert the rest
+
+Selection moves from **before** the edit to **after** it -- the prior as a post-hoc ranker
+over edits that have already happened, which is the one mode §31 supports. Structurally it
+is a Metropolis-style acceptance with the prior as the energy, an algorithmic shape rather
+than a reweighting of two scores, and it replaces the budget knob cleanly: B stops being set
+by T and becomes set by m, so the budget is spent on edits that *turned out* well.
+
+**Why it is motivated.** §63.2 measured the push-all-L scope as a real effect: +0.102 +-
+0.030 dGRAVY at a cost of -3.12 +- 0.99 pLDDT and -0.038 +- 0.017 pTM. It is the only
+positive on the scope axis and the only measured positive outside the correction itself.
+Acceptance is the mechanism that could recover the -3.12: keep the subset of the L edits
+that turned out well.
+
+### §80.1 Three hazards, each with a measured precedent
+
+- **H1 -- the acceptance score may have no between-position spread.** §73.2: the corrector
+  displaces every position by about half its norm (d/||h|| = 0.509 / 0.483) with a
+  between-position **CV of 3.8%**. After correction all positions are about equally
+  on-manifold, so ranking by the corrector's displacement is ranking a near-constant. The
+  alternative is the **re-embedded** activation's loss per position, which is a real
+  quantity and has never been measured per position. The adjacent negative, cited rather
+  than buried: after re-embedding the finished sequences the corrected arm is no more
+  on-manifold than the naive one under either steering method (§19.3, sequence level).
+- **H2 -- the acceptance must not be likelihood-based.** §52: the beam accepts by `dPLL`,
+  which vetoes exactly the extreme substitutions the pushed marginals propose, leaving it
+  steering ~9x less than Gibbs across its whole measured envelope. The energy has to come
+  from the prior, not the host.
+- **H3 -- the prior may carry the same veto as the host** (added 2026-12-16; the design
+  predates §79 by a day). §79 measured, on exactly this score type -- the loss of a
+  re-embedded edited sequence -- that the prior ranks the substitutions the steering wants
+  as MORE off-manifold (rho(loss, gain) = +0.259 at 650M, 72% of sites; its accept set
+  carries -0.993 less property gain, p=8e-08) and that it AGREES mildly with `dPLL`
+  (rho = -0.308 / -0.221). If that carries from ranking substitutions to ranking positions,
+  accepting the m most on-manifold rewrites **discards the successfully steered ones**, and
+  H2's failure mode arrives through the prior instead of the host. H3 is why a pass on H1 is
+  not by itself a pass.
+
+### §80.2 The check, and the decision rule
+
+`scripts/adhoc_acceptance_spread.py`, launched by
+`scripts/cluster/submit_adhoc_acceptance_spread.sh` (job 50221436). One round, both hosts at
+the 1B prior, alpha in {1, 5}, gravy up, t_start 0.7, the same 20 held-out proteins as
+§72/§73/§79, 32 shared-t loss draws per position. No multi-round generation, no folding, no
+arm.
+
+**Three definitions of "decode all L", all measured, because the choice is not obvious and
+a wrong guess fails the check for a reason that is not its own:**
+
+- `maskall` -- every interior position masked, all resampled from ONE forward. Cheap, and
+  what the arms would run, but the LM head then reads no residue context at all.
+- `indep` -- each position masked on its own, as if it were the only edit this round
+  (`_steered_marginal_matrix`, the beam's machinery), every position taking the rewrite it
+  would get. L times the cost.
+- `indep_nocorr` -- the same with the push but **no correction before decoding**: steer each
+  position, assemble the fully steered sequence, and leave the correction to act afterwards.
+  `indep` corrects inside the marginal matrix, which is the production operator; this asks
+  whether a score exists at all when the corrector has not already flattened the positions
+  it would rank, which is H1's mechanism. The pair is the measurement.
+
+Scores per position: `d_p` (the §73 price, included so its failure is on the record),
+`L_new` (loss of the rewritten sequence's re-embedded activation at p), and `dL = L_new -
+L_old` under common random numbers. Spread per protein, **never pooled** (§72's ICC point;
+§73.2's between-protein SD exceeds the within-protein one). Reliability per §72 with
+**shared-t**, since the production estimator is ~1/4 signal and the check would otherwise
+fail for the estimator's reason. **Top-k overlap on the LOW tail** -- the positions
+acceptance KEEPS -- which is the opposite end from §73's theta.
+
+| result | reading |
+|---|---|
+| no score clears the 3.8% CV and L's shared-t reliability (nk10 = 0.34 at 8M / 0.54 at 650M) | H1 holds, the candidate does not exist |
+| re-embedded `L` has spread **and** reliability near those numbers | the candidate exists -> build the acceptance step, run arms A-D |
+| spread but poor reliability | the `delta_d` failure again (nk10 0.130 / 0.098); spend no cell |
+| **H1 clears but rho(score, achieved gain) is positive** | acceptance discards the steering's own wins; not a pass |
+
+### §80.3 The arms, if it clears
+
+8M, gravy, corrected arm, both directions, fold everything, m set so B matches the existing
+cells.
+
+| | push | accept | role |
+|---|---|---|---|
+| A | masked T only | all | the current GPS base |
+| B | all L | all | §63.2's push-all cell, already measured -- the reference |
+| C | all L | top m by the prior | **the method** |
+| D | all L | m at random | the control: acceptance is doing the work, not the smaller budget |
+
+**D is not optional.** Accepting fewer edits improves foldability for free, so C is compared
+against a random acceptance of the same size, never against B -- the same matched-budget
+discipline the branch applies to selection. Per cell: divergence differenced against the
+arm's own alpha=0, pLDDT and pTM, degenerate fraction, and B computed from the generations
+rather than from m.
+
+**Constraints.** No new GLP training. Unique `--exp-name`. Never pool over alpha (§51).
+Per protein, never pooled. Gated and ungated. Single-seed pLDDT margins under ~3 are
+directions (§62). R stays the full budget -- §74 check 4 and §75.2 leave no stopping rule to
+add here. And one thing that must be said rather than left to look wrong: **the acceptance
+happens inside the loop on a prior score, which is not the banned move.** §13 finding 4 bans
+filtering ROWS of the output on an outcome metric; this selects positions during generation
+on a quantity that is not an outcome. It resembles the banned move and is not it.

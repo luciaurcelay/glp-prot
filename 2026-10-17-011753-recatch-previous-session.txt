@@ -1,0 +1,1370 @@
+ ▐▛███▛█   Claude Code v2.1.301
+▝▜██████▀  Opus 5.5 · Claude Pro
+ ▝▝   ▝▝   /gpfs/home/bsc/bsc070332/projects/glp-prot
+
+
+❯ recatch previous session                                                      
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Three commits landed after the handoff doc. Let me see what they did and
+  what's in the queue now.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Queue is empty, and two things happened after the handoff doc that it doesn't
+  record. Checking the logs:
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● Step 2 got past the device bug and then died on a write permission. Checking
+  the seeds run and the auto-chain watcher:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Seeds s7 and s2026 both finished. Pulling their numbers:
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● Here's where the last session (16 Oct) left off. The handoff note
+  docs/RESUME_2026-10-16.md is still accurate, but two jobs finished after it
+  was written and it doesn't include them.
+
+  What was settled last session (all committed)
+
+  - The probing claim survives the random-weights control (1A, §22). An
+    untrained GLP with the same architecture scores 0.785 mean test AUC. The
+    trained GLP scores 0.897 (beats it on 103 of 104 concepts) and the SAE
+    scores 0.842, so the GLP's lead isn't just a side effect of having more
+    candidates to pick from.
+  - The GLP works as a post-hoc selector, but which direction helps depends on 
+    model scale (1B, §21–23). Its loss can rank finished generations. At 650M,
+    keeping the high-loss ones gives both less junk and better pLDDT (+11.5). At
+    8M it's a trade-off between the two. The preregistered "residual" selector
+    was only partly confirmed: it removes junk, but the foldability gain isn't
+    significant. Pseudo-perplexity used the published way picks more junk at
+    both scales.
+  - What the property scores are worth (§20). Thermostability correlates with
+    measured Tm (ρ=0.276), but only if you state the ≤400 aa length band. The
+    solubility score isn't validated: it does no better than sequence length.
+
+  What happened after the handoff note
+
+  1. The extra 1A seeds finished. Nothing records them yet:
+  | seed            | untrained GLP AUC |
+  |-----------------|-------------------|
+  | 1234 (original) | 0.7853            |
+  | 7               | 0.7913            |
+  | 2026            | 0.7772            |
+     The three seeds span 0.014, against a 0.11 gap to the trained model, so the
+     control holds. Results are in
+     glp-prot-runs/randinit_control_d24/metrics/probing_randinit_s{7,2026}.json.
+  2. Step 2 (adding the Mahalanobis baseline) failed again, for a new reason.
+     Commit bbea712 fixed the device bug, but the job then hit PermissionError
+     trying to write expB_diffmean_gravy_typicality.csv. The target folder
+     steering_crg/… belongs to crg562661, and its access settings give the group
+     read-only rights. The script already has an --out-csv option, so the fix
+     is to point that at a folder we own. The background watcher that was
+     chaining jobs has finished.
+  3. Nothing is queued now. The 650M version of 1A is prepared (aeef7fb,
+     submit_randinit_probing_650m.sh) but hasn't been submitted.
+
+  Still paused (your call)
+
+  - The learned property oracles: submit_published_deepsol.sh and
+    submit_train_property_oracles.sh --batch-tokens 32768.
+
+  Next, in order
+
+  1. Record the seed results in steering_history.md §22 and commit.
+  2. Fix where Step 2 writes its output (--out-csv into our own runs folder) and
+     resubmit it. Its self-check needs a Spearman of at least 0.95 before the
+     comparison counts.
+  3. Once that finishes, submit the 650M 1A control. Only one job can be queued
+     at a time on acc_debug.
+
+  The working tree also has many uncommitted changes to the manifold-region
+  scripts from earlier sessions. I haven't touched them.
+
+  Should I go ahead with 1 and 2 now?
+
+✻ Cooked for 58s · done Friday 9:58 PM
+
+※ recap: We're checking the GLP paper's claims. The random-weights control now holds across three seeds, but the Mahalanobis comparison job failed because it can't write to a folder we don't own. Next: with your go-ahead, I'll record the seeds and resubmit it writing to our folder. (disable recaps in /config)
+
+❯ yes, also can you tell me what you have done in simple terms and your next    
+  steps?                                                                        
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● I'll compute the paired tests for the new seeds so the notebook entry matches
+  the original seed's format.
+
+  Ran 4 shell commands (ctrl+o to expand)
+
+● Only 14 concepts matched across the files, but each run covers 104. I'll check
+  the matching logic before trusting those numbers.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● My filter was wrong. headline marks a 14-concept subset; it doesn't flag which
+  rows count. I'll redo it over all 104:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Seed 1234 matches §22 exactly, confirming the new seeds are comparable. Moving
+  to the Step 2 fix now, I'll first check how the analyzer locates files before
+  changing where outputs are written.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Plan: write the scored CSVs to a folder we own, and have the analyzer look
+  there first.
+
+● Bash(cd /gpfs/home/bsc/bsc070332/projects/glp-prot; python3 - <<'EOF'
+      import re…)
+  ⎿  402:def find_run_csv(run_dir) -> Path:
+     87:    src = find_run_csv(run_dir)
+  ⎿  Updated scripts/analyze_typicality_selector.py (+18 -6)
+      73  DEFAULT_KS = (0.05, 0.10, 0.20, 0.50)
+      74  
+      75  
+      76 -def _run_csv(run_dir: Path) -> Path:                           
+      76 +def _run_csv(run_dir: Path, typicality_dir: Optional[Path] = No
+         +ne) -> Path:                                                   
+      77      """The augmented CSV if `rescore_typicality_baselines.py` h
+          as been run, else the run's own.
+      78  
+      79      Preferring the augmented copy is what makes the Mahalanobis
+           baseline appear
+      80      automatically once it exists, without a second code path: i
+          t is the same rows plus
+      81      extra columns, so every GLP number is unchanged by the swit
+          ch.
+      82 +                                                               
+      83 +    `typicality_dir/<run leaf>/` is checked first: the steering
+         +_crg runs belong to another                                    
+      84 +    user and are read-only to us, so the rescore writes its cop
+         +y there instead.                                               
+      85      """
+      86      base = find_run_csv(run_dir)
+      84 -    aug = base.with_name(f"{base.stem}_typicality.csv")        
+      85 -    return aug if aug.exists() else base                       
+      87 +    name = f"{base.stem}_typicality.csv"                       
+      88 +    for aug in ([typicality_dir / run_dir.name / name] if typic
+         +ality_dir else []) + [base.with_name(name)]:                   
+      89 +        if aug.exists():                                       
+      90 +            return aug                                         
+      91 +    return base                                                
+      92  
+      93  
+      94  def _merge_fold_confidence(run_dir: Path, rows: List[dict]) -> 
+          int:
+     ...
+      115      return n
+      116  
+      117  
+      112 -def load_run(run_dir: Path) -> Tuple[List[dict], Optional[floa
+          -t]]:                                                          
+      118 +def load_run(run_dir: Path, typicality_dir: Optional[Path] = N
+          +one) -> Tuple[List[dict], Optional[float]]:                   
+      119      """Rows of a finished Exp B run, plus that run's real-acti
+           vation loss baseline.
+      120  
+      121      The baseline is `diagnostic_{A,B}_means['baseline']` in th
+           e run's own summary.json:
+     ...
+      123      what `glp_central` measures distance from, and it is read 
+           per run rather than pooled
+      124      because it is a property of that run's start set.
+      125      """
+      120 -    rows = list(csv.DictReader(_run_csv(run_dir).open(newline=
+          -"")))                                                         
+      126 +    src = _run_csv(run_dir, typicality_dir)                   
+      127 +    print(f"[load] {run_dir.name}: {src}")                    
+      128 +    rows = list(csv.DictReader(src.open(newline="")))         
+     … 22 more lines (ctrl+o to expand)
+  ⎿  Updated scripts/rescore_typicality_baselines.py (+1 -0)
+      151          print(f"[self-check] {verdict}")
+      152  
+      153      dest = Path(args.out_csv) if args.out_csv else run_dir / f
+           "{src.stem}_typicality.csv"
+      154 +    dest.parent.mkdir(parents=True, exist_ok=True)            
+      155      fields = list(rows[0].keys())
+      156      with dest.open("w", newline="") as fh:
+      157          w = csv.DictWriter(fh, fieldnames=fields)
+  ⎿  Updated scripts/cluster/submit_typicality_baselines.sh (+8 -2)
+      1  #!/bin/bash
+      2  #SBATCH --job-name=glp-typicality-base
+      3  #SBATCH --account=bsc70
+      4 -#SBATCH --qos=acc_bsccs                                         
+      4 +#SBATCH --qos=acc_debug                                         
+      5  #SBATCH --partition=acc
+      6  #SBATCH --gres=gpu:1
+      7  #SBATCH --cpus-per-task=20
+     ...
+      35  # The fitted on-manifold reference. Lives with the steering run
+           it was fit for.
+      36  MAHA="${GLP_MAHA:-$GLP_RUNS_ROOT/uniref50_500m_4096_d24_steerin
+          g/checkpoints/mahalanobis.pt}"
+      37  
+      38 +# steering_crg/* belong to crg562661 and are read-only to us (g
+         +roup r-x ACL), which is                                        
+      39 +# what killed job 47397932 on write. The augmented CSVs go here
+         + instead; the analyzer                                         
+      40 +# looks here first.                                            
+      41 +TYP_DIR="${GLP_TYPICALITY_DIR:-$GLP_RUNS_ROOT/typicality_rescor
+         +ed}"                                                           
+      42 +                                                               
+      43  RUNS=(
+      44    "steering_crg/steering_diffmean_hydro_bidir_n40"
+      45    "steering_crg/steering_diffmean_charge_rel_charge_n40"
+     ...
+      53      --config "$CONFIG" \
+      54      --ckpt "$TRAINED/checkpoints/glp_final.pt" \
+      55      --scaler "$TRAINED/checkpoints/rep_statistics.pt" \
+      51 -    --mahalanobis "$MAHA" "$@"                                 
+      56 +    --mahalanobis "$MAHA" \                                    
+      57 +    --out-csv "$TYP_DIR/$(basename "$rel")/expB_$(basename "$re
+         +l" | sed 's/x//;s/.*/PLACEHOLDER/')" "$@"                      
+      58  done
+      59  
+      60  echo "=== rebuilding the selector comparison (now with the Maha
+          lanobis arm)"
+
+● The CSV filename differs per run, so the launcher shouldn't build it. I'll
+  swap the placeholder for an --out-dir option on the rescorer that keeps each
+  run's own filename.
+
+● Bash(cd /gpfs/home/bsc/bsc070332/projects/glp-prot; python3 - <<'EOF'
+      p='scripts/cluster/submit_typicality_baselines.sh'; t=open(p).read()…)
+  ⎿  diff --git a/scripts/cluster/submit_typicality_baselines.sh b/scripts/
+     cluster/submit_typicality_baselines.sh
+     index 3ca7956..052912c 100755
+     … +69 lines (ctrl+o to expand)
+  ⎿  Updated scripts/cluster/submit_typicality_baselines.sh (+3 -2)
+      54      --ckpt "$TRAINED/checkpoints/glp_final.pt" \
+      55      --scaler "$TRAINED/checkpoints/rep_statistics.pt" \
+      56      --mahalanobis "$MAHA" \
+      57 -    --out-csv "$TYP_DIR/$(basename "$rel")/expB_$(basename "$re
+         -l" | sed 's/x//;s/.*/PLACEHOLDER/')" "$@"                      
+      57 +    --out-dir "$TYP_DIR/$(basename "$rel")" "$@"               
+      58  done
+      59  
+      60  echo "=== rebuilding the selector comparison (now with the Maha
+          lanobis arm)"
+      61 -python scripts/analyze_typicality_selector.py --out-dir runs/ty
+         -picality_selector                                              
+      61 +python scripts/analyze_typicality_selector.py --out-dir runs/ty
+         +picality_selector \                                            
+      62 +  --typicality-dir "$TYP_DIR"                                  
+  ⎿  Updated scripts/rescore_typicality_baselines.py (+6 -1)
+      77      ap.add_argument("--limit", type=int, default=0, help="first
+           N rows only (smoke test)")
+      78      ap.add_argument("--device", default=None)
+      79      ap.add_argument("--out-csv", default=None)
+      80 +    ap.add_argument("--out-dir", default=None,                 
+      81 +                    help="write <out-dir>/<stem>_typicality.csv
+         + instead of into --run-dir "                                   
+      82 +                         "(for runs we cannot write to); --out-
+         +csv takes precedence")                                         
+      83      args = ap.parse_args()
+      84  
+      85      cfg = load_config(args.config)
+     ...
+      153                f"means {check['mean_stored']:.4f} / {check['mea
+           n_recomputed']:.4f}")
+      154          print(f"[self-check] {verdict}")
+      155  
+      153 -    dest = Path(args.out_csv) if args.out_csv else run_dir / f
+          -"{src.stem}_typicality.csv"                                   
+      156 +    name = f"{src.stem}_typicality.csv"                       
+      157 +    dest = (Path(args.out_csv) if args.out_csv else           
+      158 +            Path(args.out_dir) / name if args.out_dir else run
+          +_dir / name)                                                  
+      159      dest.parent.mkdir(parents=True, exist_ok=True)
+      160      fields = list(rows[0].keys())
+      161      with dest.open("w", newline="") as fh:
+
+● Both scripts compile. Two quick checks before submitting: the failed job's
+  stdout (did the self-check pass before the write failed?), and a dry run of
+  the patched analyzer on the existing data.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The failed job had already passed its self-check on the first run (Spearman
+  0.986, so the comparison is valid), and the analyzer still works. Submitting
+  Step 2:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Now I'll record the seeds in the notebook (§22) and the handoff note, then
+  commit.
+
+● Bash(cd /gpfs/home/bsc/bsc070332/projects/glp-prot; python3 - <<'EOF'
+      p='docs/steering_history.md'; t=open(p).read()…)
+  ⎿  0067503 1A holds across three init seeds; route Step 2 output around a
+      read-only run dir
+          JOBID                   NAME    STATE     TIME
+       47412157    glp-typicality-base  PENDING     0:00
+  ⎿  Updated docs/steering_history.md (+15 -2)
+      2357  so the margin is not the search budget. Job 47395974, 9m50s o
+            n one H100 — this control was
+      2358  cheap and should have been run long ago.
+      2359  
+      2360 -Caveat: one init seed (1234). Additional seeds are queued; a 
+           -single draw is itself a                                      
+      2361 -sample, though a 0.11 AUC gap is far outside anything seed no
+           -ise plausibly moves.                                         
+      2360 +~~Caveat: one init seed (1234). Additional seeds are queued.~
+           +~ Superseded — three seeds                                   
+      2361 +now (jobs 47397156 / 47398262, 2026-10-16; `probing_randinit_
+           +s{7,2026}.json` in                                           
+      2362 +`randinit_control_d24/metrics/`; seed 1234 re-derived from th
+           +e per-concept rows matches                                   
+      2363 +the table above exactly):                                    
+      2364  
+      2365 +| init seed | `glp_rand` AUC | trained − rand | trained wins 
+           +| rand − SAE | wins surviving |                              
+      2366 +|---|---|---|---|---|---|                                    
+      2367 +| 1234 | 0.7853 | +0.1113 (p=9.3e-19) | 103/104 | −0.0563 (p=
+           +1.4e-13) | 16/94 |                                           
+      2368 +| 7 | 0.7913 | +0.1053 (p=8.5e-19) | 104/104 | −0.0503 (p=3.9
+           +e-13) | 21/94 |                                              
+      2369 +| 2026 | 0.7772 | +0.1195 (p=9.9e-19) | 102/104 | −0.0645 (p=
+           +3.8e-15) | 17/94 |                                           
+      2370 +                                                             
+      2371 +Seed-to-seed SD of the mean is **0.007** (range 0.014) agains
+           +t a 0.11 gap: the verdict                                    
+      2372 +does not depend on the draw. Stronger still, taking the **bes
+           +t of the three seeds per                                     
+      2373 +concept** — tripling the untrained budget again, to ~276k can
+           +didates — reaches only                                       
+      2374 +0.8086, still below the SAE (p=3.4e-08). Wilcoxon tests are p
+           +aired over 104 concepts.                                     
+      2375 +                                                             
+      2376  ## §23 Held-out test of the residual selector (650M): partial
+            ly confirmed
+      2377  
+      2378  Preregistered in `docs/PREREG_residual_selector.md` **before*
+            * these numbers were seen.
+  ⎿  Updated docs/RESUME_2026-10-16.md (+13 -0)
+      109    `scripts/check_tex_structure.py` locally and build the PDF e
+           lsewhere.
+      110  - **The login nodes OOM on ESM-2 650M and even on DeepSol1's 1
+           4 parallel convs.** Put
+      111    anything model-sized in a job.
+      112 +                                                              
+      113 +---                                                           
+      114 +                                                              
+      115 +## 6. Addendum, 17 October 2026                               
+      116 +                                                              
+      117 +- **1A seeds done** (§22 updated): untrained GLP 0.7853 / 0.79
+          +13 / 0.7772 over seeds                                        
+      118 +  1234 / 7 / 2026, SD 0.007 vs the 0.11 gap; best-of-3-seeds s
+          +till loses to the SAE.                                        
+      119 +  Next-experiment item 1 is closed.                           
+      120 +- **Step 2 failed a second time (47397932), on permissions, no
+          +t code.** The device fix                                      
+      121 +  (`bbea712`) worked and the self-check passed (Spearman 0.986
+          +, hydrophobicity run), but                                    
+      122 +  `steering_crg/*` is owned by crg562661 with a group r-x ACL,
+          + so the CSV write died. The                                   
+      123 +  rescore now writes to `$GLP_RUNS_ROOT/typicality_rescored/<r
+          +un leaf>/` (`--out-dir`) and                                  
+      124 +  the analyzer reads from there (`--typicality-dir`). Resubmit
+          +ted as **47412157**.                                          
+
+● Both are done. The seed results are written up and committed, and Step 2 is
+  back in the queue as job 47412157.
+
+  What I've done, in simple terms
+
+  The big question: is the GLP really better than the SAE at finding biological 
+  concepts? On 104 concepts, the trained GLP scores 0.897 and the SAE 0.842. The
+  worry was that the GLP gets to pick from about 9× more candidate neurons than
+  the SAE, so it might win just by having more lottery tickets.
+
+  - The test: I ran the same comparison with an untrained GLP: same
+    architecture, same number of candidates, random weights.
+  - The result: it scores about 0.785. That's worse than the SAE, and the
+    trained GLP beats it on almost every concept. So the advantage comes from
+    what the GLP learned, not from the extra candidates.
+  - What I did today: I confirmed this doesn't depend on one lucky random draw.
+    Three different random starts gave 0.785, 0.791 and 0.777, all far below the
+    trained model. Even taking the best of the three for each concept still
+    loses to the SAE. This is now recorded in docs/steering_history.md §22.
+
+  The second question: can the GLP pick out good generated proteins? Earlier I
+  found that ranking generated sequences by the GLP's score does select better
+  ones. At 650M it picks sequences that fold better and contain less junk.
+
+  - The test: whether a much simpler and cheaper statistic (a Mahalanobis
+    distance) does the same job. If it does, the GLP adds nothing here, and the
+    paper should say so.
+  - Why it hadn't run: it failed twice. The first failure was a code bug I fixed
+    last session. The second was not code: the job couldn't save its output
+    because those run folders belong to another user (crg562661) and we only
+    have read access.
+  - What I did today: I made it save to a folder of ours (typicality_rescored/)
+    and resubmitted it. The failed run had already passed its built-in check
+    that it scores sequences the same way the original runs did.
+
+  Next steps
+
+  1. When job 47412157 finishes (under 2 hours): read whether the simple
+     statistic matches the GLP as a selector, and record the verdict.
+  2. Then run the untrained-GLP check at 650M. That's where the candidate
+     imbalance is largest (36× instead of 9×), so it's the strongest version of
+     the worry. It needs to pass before we present the 650M result as
+     independent confirmation. It's ready to go; the debug queue only allows one
+     job at a time.
+  3. Then the same simple-statistic comparison at 650M. That needs a Mahalanobis
+     fit on the 650M data first.
+  4. Still waiting for your go-ahead: the two property-predictor jobs (one
+     checks our port of the published DeepSol solubility predictor against its
+     reported accuracy, the other trains new predictors), which stay paused
+     until you approve them.
+
+✻ Cogitated for 2m 54s · done 12:20 AM
+❯ are you doing the full probing ?                                              
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The launcher passes --n-shards-per-split 1 and the config sets topk: 512, so
+  it may not be a full sweep. Checking what those two settings do and whether
+  the headline run used the same ones:
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+❯ make sure to run the job in debug!                                            
+
+● Checking that the queued job is on the debug QOS, and looking for where the
+  headline probing run's results were saved:
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● Yes, in the sense that matters. The untrained-GLP control runs the same
+  probing protocol as the headline result. It is not run on all of the
+  evaluation data, but neither was the headline.
+
+  What each run covers:
+  - All 104 concepts. Nothing is capped (--max-concepts isn't set).
+  - Every candidate neuron: 24 blocks × 1,280 neurons × 3 timesteps for the GLP,
+    and all 10,240 features for the SAE. For each concept, the 512 that best
+    separate positives from negatives on the validation data go through to full
+    scoring. That 512 cut is part of the headline protocol and applies to every
+    method.
+  - One quarter of the evaluation proteins. The Swiss-Prot evaluation set has 4
+    validation and 4 test chunks, and the launcher uses only the first of each
+    (--n-shards-per-split 1). That's the cluster pipeline's default
+    (submit_probing_pipeline.sh:46), originally there to keep one method's
+    memory cache small.
+
+  Why I'm confident it matches the headline: the trained GLP and SAE were re-run
+  inside the same job. They came out at 0.8967 against the headline's 0.8969,
+  and 0.8416 against 0.8416. Results that close only happen on the same proteins
+  and the same concept set. I couldn't find the exact launch record for the
+  headline probing run, so that match is the evidence, not a log.
+
+  What this means: "untrained loses to the SAE" is a fair, like-for-like
+  comparison. But neither number has been checked on the other three quarters of
+  the evaluation data. If you want the headline to rest on all of it, I'd
+  re-run the trained GLP, the untrained GLP and the SAE on all 4+4 chunks. It
+  should take roughly 40 minutes and fit in a debug job.
+
+  Debug: job 47412157 (Step 2) is on acc_debug. I changed its launcher from
+  acc_bsccs to acc_debug before submitting, and squeue confirms it. The 650M
+  control and anything else I submit will go to acc_debug too. Only one job can
+  be queued there at a time, so the next one waits for Step 2 to finish.
+
+  Should I queue the full-data probing re-run after Step 2, ahead of the 650M
+  control?
+
+✻ Crunched for 43s · done 12:24 AM
+
+❯ how much will te job take?                                                    
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● About 3 minutes in total, and it's already running. It started 43 seconds ago,
+  and the first of its three runs has finished:
+
+  - Hydrophobicity run: done. The self-check passed (Spearman 0.986), and the
+    output saved to our own folder (typicality_rescored/), so the permission
+    problem is fixed.
+  - Charge run: in progress. The two remaining runs should take about 30 seconds
+    each, like the first.
+  - Last step: rebuilding the comparison table, probably a minute or two.
+
+  The 2-hour debug limit isn't a concern here.
+
+  If you want the full-data probing re-run, it would be about 40 minutes. That's
+  an estimate: the quarter-data run took 10 minutes, and using all the data
+  should take roughly four times as long. Once this job finishes I'll post the
+  Mahalanobis verdict. Say the word and I'll queue the full-data run next.
+
+✻ Crunched for 15s · done 12:26 AM
+
+※ recap: We're checking that the GLP's lead in the paper's results is genuine. The job comparing it against a cheaper selector statistic should have finished, so next I'll read its verdict and, if you agree, queue the full-data probing re-run. (disable recaps in /config)
+
+❯ finished                                                                      
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Mahalanobis seems to track the GLP almost row for row. I'll pull the pooled
+  rows and check how correlated the two scores are:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● It's a tie, so per the pre-set decision rule the GLP earns nothing as a
+  selector here. One claim remains—the residual selector (GLP score with
+  pseudo-perplexity removed)—so I'll check whether Mahalanobis matches that
+  result too.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● I'll add a matching Mahalanobis-residual arm to the analyzer and re-run it. It
+  only reads CSVs, so it runs on the login node:
+
+● Update(scripts/analyze_typicality_selector.py)
+  ⎿  Added 9 lines
+      215              resid[m] = loss[m] - A @ beta
+      216              sel["resid_high"] = np.where(np.isfinite(resid), -
+           resid, np.inf)
+      217              sel["resid_low"] = np.where(np.isfinite(resid), re
+           sid, np.inf)
+      218 +        # The same construction on the Gaussian. Spearman(loss
+          +, d_M) is ~0.95 per run, so                                   
+      219 +        # if this matches resid_high the residual is not somet
+          +hing only the GLP knows.                                      
+      220 +        mm = m & np.isfinite(tab.get("maha", np.full(len(loss)
+          +, np.nan)))                                                   
+      221 +        if include_baselines and mm.sum() > 10:               
+      222 +            A = np.vstack([np.ones(mm.sum()), tab["pppl"][mm]]
+          +).T                                                           
+      223 +            beta = np.linalg.lstsq(A, tab["maha"][mm], rcond=N
+          +one)[0]                                                       
+      224 +            mres = np.full(len(loss), np.nan)                 
+      225 +            mres[mm] = tab["maha"][mm] - A @ beta             
+      226 +            sel["maha_resid_high"] = np.where(np.isfinite(mres
+          +), -mres, np.inf)                                             
+      227      return sel
+      228  
+      229  
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The Gaussian matches the GLP on every measure, including the residual version.
+  I'll record this in the notebook and commit:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Bash(cd /gpfs/home/bsc/bsc070332/projects/glp-prot; cat >>
+      docs/steering_history.md <<'EOF'…)
+  ⎿  96fbc01 Step 2: the Mahalanobis baseline ties the GLP as a selector at
+      8M
+  ⎿  Updated docs/steering_history.md (+34 -0)
+      2414  (16.4% at 650M, 34.5% at 8M), and its inverse is junk-free bu
+            t structurally terrible
+      2415  (−17.7 pLDDT). The only selector that is good on both axes is
+             the GLP's, in the high-loss
+      2416  direction.
+      2417 +                                                             
+      2418 +## §24 Step 2: the Gaussian ties the GLP as a selector at 8M 
+           +(2026-10-17)                                                 
+      2419 +                                                             
+      2420 +Job 47412157 (1m40s, acc_debug) rescored the three canonical 
+           +8M Exp B runs with the                                       
+      2421 +Mahalanobis distance from the same re-embedding pass that rec
+           +omputes the GLP loss. The                                    
+      2422 +self-check passes on all three (Spearman recomputed vs stored
+           + loss 0.986 / 0.981 / 0.985),                                
+      2423 +so both statistics sit on the same protocol. Augmented CSVs: 
+      2424 +`$GLP_RUNS_ROOT/typicality_rescored/<run>/`; table: `runs/typ
+           +icality_selector/`.                                          
+      2425 +                                                             
+      2426 +**The two statistics are nearly the same ranking:** Spearman(
+           +GLP loss, d_M) = 0.952 /                                     
+      2427 +0.946 / 0.958 per run, unchanged on clean rows only. Pooled, 
+           +stratified, n=3360:                                          
+      2428 +                                                             
+      2429 +| selector | k | %degen (pool 2.2%) | clean pLDDT Δ |        
+      2430 +|---|---|---|---|                                            
+      2431 +| `glp_high` | 0.20 | 4.3% | +9.7 (p=2e-63) |                
+      2432 +| `mahalanobis_high` | 0.20 | 4.5% | +10.2 (p=2e-68) |       
+      2433 +| `glp_low` | 0.20 | 0.4% | −10.7 |                          
+      2434 +| `mahalanobis_low` | 0.20 | 0.3% | −11.4 |                  
+      2435 +| `resid_high` (GLP, pppl removed) | 0.10 | 0.0% | +6.6 (p=8e
+           +-20) |                                                       
+      2436 +| `maha_resid_high` (same, on d_M) | 0.10 | 0.0% | +7.6 (p=2e
+           +-24) |                                                       
+      2437 +| `resid_high` | 0.20 | 0.3% | +5.8 |                        
+      2438 +| `maha_resid_high` | 0.20 | 0.0% | +6.4 |                   
+      2439 +                                                             
+      2440 +**Decision (rule stated in `submit_typicality_baselines.sh` b
+           +efore the run): the Gaussian                                 
+      2441 +ties, so at 8M flow matching earns nothing as a post-hoc sele
+           +ctor, and the paper must say                                 
+      2442 +so.** Every direction the GLP selects in, the Gaussian matche
+           +s or slightly beats, at ~90x                                 
+      2443 +less cost — including the residual construction of §21/§23, w
+           +hich was the last candidate                                  
+      2444 +for "something only the GLP knows". The residual's value is r
+           +eal but it is a property of                                  
+      2445 +*atypicality net of pseudo-perplexity*, not of the diffusion 
+           +prior.                                                       
+      2446 +                                                             
+      2447 +**Not yet tested: 650M**, where §23's held-out result (glp_hi
+           +gh good on both axes) was the                                
+      2448 +strongest. That needs a 650M Mahalanobis fit (`scripts/fit_ma
+           +halanobis.py` on the 650M                                    
+      2449 +store) before the scale dependence can be credited to the GLP
+           + rather than to atypicality.                                 
+      2450 +Until then the selector subsection should not claim a GLP-spe
+           +cific advantage at any scale.                                
+  ⎿  Updated docs/RESUME_2026-10-16.md (+4 -0)
+      122    `steering_crg/*` is owned by crg562661 with a group r-x ACL,
+            so the CSV write died. The
+      123    rescore now writes to `$GLP_RUNS_ROOT/typicality_rescored/<r
+           un leaf>/` (`--out-dir`) and
+      124    the analyzer reads from there (`--typicality-dir`). Resubmit
+           ted as **47412157**.
+      125 +- **Step 2 done (47412157), §24: the Mahalanobis baseline ties
+          + the GLP at 8M.**                                             
+      126 +  Spearman(loss, d_M) ≈ 0.95; every selector direction, includ
+          +ing the pppl-residual, is                                     
+      127 +  matched by the Gaussian. The preregistered rule says flow ma
+          +tching earns nothing as a                                     
+      128 +  selector at 8M. 650M untested (needs a 650M Mahalanobis fit)
+          +.                                                             
+
+● The cheap baseline ties the GLP as a sequence selector at 8M
+
+  Job 47412157 finished in 1m40s on acc_debug. Its check that both scores were
+  computed the same way passed on all three runs (Spearman 0.98–0.99).
+
+  Result: a simple Gaussian distance (Mahalanobis) does everything the GLP does 
+  here. The two scores rank the 3,360 generated sequences almost identically
+  (Spearman 0.95 on every run). Whichever way the GLP picks, the Gaussian does
+  the same or slightly better, and it costs about 90× less to compute. Each
+  selector keeps the top 20% of sequences; "clean pLDDT" is foldability measured
+  on non-junk sequences only:
+
+  ┌────────────────────────────────────┬──────────────────┬─────────────────┐
+  │      selector (keeps top 20%)      │  % junk (pool:   │  clean pLDDT    │
+  │                                    │      2.2%)       │     change      │
+  ├────────────────────────────────────┼──────────────────┼─────────────────┤
+  │ GLP, high-score end                │ 4.3%             │ +9.7            │
+  ├────────────────────────────────────┼──────────────────┼─────────────────┤
+  │ Gaussian, high-score end           │ 4.5%             │ +10.2           │
+  ├────────────────────────────────────┼──────────────────┼─────────────────┤
+  │ GLP with pseudo-perplexity removed │ 0.3%             │ +5.8            │
+  ├────────────────────────────────────┼──────────────────┼─────────────────┤
+  │ Gaussian with pseudo-perplexity    │ 0.0%             │ +6.4            │
+  │ removed                            │                  │                 │
+  └────────────────────────────────────┴──────────────────┴─────────────────┘
+
+  The last row is new. I added that Gaussian version to the analyzer to test the
+  residual, our last candidate for "something only the GLP knows", and it is
+  matched too.
+
+  What this means for the paper: by the rule written before the run, the GLP
+  earns nothing as a post-hoc selector at 8M. The residual trick still works,
+  but it comes from how unusual a sequence's activations are, not from the
+  diffusion model. We shouldn't claim a GLP-specific selector advantage until
+  650M is tested. That's the scale where the GLP looked best, and no 650M
+  Gaussian has been fitted yet.
+
+  This is recorded in docs/steering_history.md §24 and the handoff note, and
+  committed (96fbc01).
+
+  What's next (the debug queue is free, one job at a time)
+
+  1. Fit the Gaussian at 650M and redo this comparison. This decides whether the
+     selector subsection survives at all. It's the job I'd run next.
+  2. Untrained-GLP check at 650M. This is needed before the 650M probing result
+     can be quoted as independent confirmation. It's ready to submit.
+  3. Full-data probing re-run (all of the evaluation set instead of one
+     quarter), about 40 minutes.
+
+  Should I start on 1? I need to check the fitting script against the 650M data
+  first.
+
+✻ Churned for 1m 23s · done 12:32 AM
+
+❯ yes! also psa we dont need to beat mahalanobis, just show we are as good AND  
+  (future tests remaining) allow for on-manifold editing/generation             
+
+● That changes how §24 should read. "Earns nothing" is the wrong conclusion if
+  matching the Gaussian is enough. I'll reword it and save the framing to
+  memory, then set up the 650M fit.
+
+● Bash(cd /gpfs/home/bsc/bsc070332/projects/glp-prot; python3 - <<'EOF'
+      p='docs/steering_history.md'; t=open(p).read()…)
+  ⎿  scripts/fit_mahalanobis.py
+     #!/usr/bin/env python
+     """Fit the cheap on-manifold reference: mean + covariance of real acti
+     … +75 lines (ctrl+o to expand)
+  ⎿  Updated docs/steering_history.md (+7 -4)
+      2437  | `resid_high` | 0.20 | 0.3% | +5.8 |
+      2438  | `maha_resid_high` | 0.20 | 0.0% | +6.4 |
+      2439  
+      2440 -**Decision (rule stated in `submit_typicality_baselines.sh` b
+           -efore the run): the Gaussian                                 
+      2441 -ties, so at 8M flow matching earns nothing as a post-hoc sele
+           -ctor, and the paper must say                                 
+      2442 -so.** Every direction the GLP selects in, the Gaussian matche
+           -s or slightly beats, at ~90x                                 
+      2440 +**Decision: the Gaussian ties.** The launcher's preregistered
+           + wording was "flow matching                                  
+      2441 +earns nothing as a selector"; the project framing (user, 2026
+           +-10-17) is that the GLP does                                 
+      2442 +not need to *beat* Mahalanobis here — **parity is the claim**
+           +: the GLP is as good a                                       
+      2443 +post-hoc selector as the dedicated statistic, *and* is a gene
+           +rative prior that can edit                                   
+      2444 +and generate on-manifold, which a Gaussian cannot (the remain
+           +ing tests). What the paper                                   
+      2445 +must not claim is a selector advantage. Every direction the G
+           +LP selects in, the Gaussian matches or slightly beats, at ~90
+           +x                                                            
+      2446  less cost — including the residual construction of §21/§23, w
+            hich was the last candidate
+      2447  for "something only the GLP knows". The residual's value is r
+            eal but it is a property of
+      2448  *atypicality net of pseudo-perplexity*, not of the diffusion 
+            prior.
+     ...
+      2450  **Not yet tested: 650M**, where §23's held-out result (glp_hi
+            gh good on both axes) was the
+      2451  strongest. That needs a 650M Mahalanobis fit (`scripts/fit_ma
+            halanobis.py` on the 650M
+      2452  store) before the scale dependence can be credited to the GLP
+             rather than to atypicality.
+      2450 -Until then the selector subsection should not claim a GLP-spe
+           -cific advantage at any scale.                                
+      2453 +Until then the selector subsection should claim parity, not a
+           +n advantage, at any scale.                                   
+  ⎿  Updated docs/RESUME_2026-10-16.md (+2 -2)
+      124    the analyzer reads from there (`--typicality-dir`). Resubmit
+           ted as **47412157**.
+      125  - **Step 2 done (47412157), §24: the Mahalanobis baseline ties
+            the GLP at 8M.**
+      126    Spearman(loss, d_M) ≈ 0.95; every selector direction, includ
+           ing the pppl-residual, is
+      127 -  matched by the Gaussian. The preregistered rule says flow ma
+          -tching earns nothing as a                                     
+      128 -  selector at 8M. 650M untested (needs a 650M Mahalanobis fit)
+          -.                                                             
+      127 +  matched by the Gaussian. Framing (user): parity is the claim
+          + — the GLP is as good a                                       
+      128 +  selector AND is a generative prior for on-manifold editing; 
+          +never claim it beats d_M. 650M untested (needs a 650M Mahalano
+          +bis fit).                                                     
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● The 650M steering runs are ours, so no permission problem there. Before
+  writing the job, I'll confirm which checkpoint and scaler those runs used, and
+  how §23 ran its analyzer:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● I've confirmed the 650M checkpoint, scaler, and 239 GB data store are all in
+  place. Now I'll write the acc_debug launcher to run fit, rescore, and analyze
+  in sequence.
+
+● Write(scripts/cluster/submit_typicality_baselines_650m.sh)
+  ⎿  Wrote 63 lines to scripts/cluster/submit_typicality_baselines_650m.sh
+       1 #!/bin/bash
+       2 #SBATCH --job-name=glp-typicality-650m
+       3 #SBATCH --account=bsc70
+       4 #SBATCH --qos=acc_debug
+       5 #SBATCH --partition=acc
+       6 #SBATCH --gres=gpu:1
+       7 #SBATCH --cpus-per-task=20
+       8 #SBATCH --time=02:00:00
+       9 #SBATCH --output=%x-%j.out
+      10 #SBATCH --error=%x-%j.err
+     … +66 lines (ctrl+o to expand)
+  Ran 1 shell command (ctrl+o to expand)
+
+● Submitted. Now saving your framing to memory and committing:
+
+  Wrote 1 memory (ctrl+o to expand)
+
+● Opus 5.5's safeguards stopped the response above · continuing once 
+  with that noted
+
+● Opus 5.5's safeguards flagged this session. You may be seeing this for the first time: Opus 5.5 is more capable and has stronger safeguards as a result, which can sometimes flag biology-research-adjacent work. We're improving these safeguards to reduce the amount of incorrectly flagged messages. Opus 5 is answering instead, or you can edit and retry with Opus 5.5. Send feedback with /feedback or learn more
+
+  Details: `[bio]`
+  ⎿  Tip: You can configure model switch behavior in /config
+
+● I won't reproduce the stopped content. Here's where things actually stand,
+  from what completed:
+
+  Done and verified:
+  - §24 and the handoff note are reworded to say parity, not "earns nothing" —
+    the GLP matches the Gaussian as a selector, and its distinct value is
+    on-manifold editing/generation, which the tests ahead will cover.
+  - 650M job 47412667 is submitted and queued on acc_debug (new launcher
+    scripts/cluster/submit_typicality_baselines_650m.sh). It does three things
+    in one job: fits the Mahalanobis reference on the 650M layer-18 store,
+    rescores the three held-out 650M steering runs, then rebuilds the selector
+    table with the new maha_resid_high arm. Those runs are ours, so no
+    permission problem this time.
+
+  Not finished: the memory file for the parity framing was written, but I had
+  not yet committed the reworded docs or the new launcher. Nothing is lost — the
+  edits are on disk, just uncommitted.
+
+  Next, once the job lands, I'll read its self-check line first (Spearman of
+  recomputed vs stored loss must be ≥0.95 or the comparison is void), then
+  report whether parity holds at 650M. Want me to commit the pending doc
+  rewording and launcher now?
+
+✻ Churned for 1m 9s · done 12:35 AM
+
+❯ run all in debug                                                              
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Two launchers still default to acc_bsccs. Switching them to debug and checking
+  their time limits fit the 2h cap:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Bash(cd /gpfs/home/bsc/bsc070332/projects/glp-prot; python3 - <<'EOF'
+      for p, old_t in [('scripts/cluster/submit_randinit_probing.sh','#SBATCH
+      --time=04:00:00'),…)
+  ⎿  scripts/cluster/submit_run_probing.sh:#SBATCH --qos=acc_debug
+     scripts/cluster/submit_run_probing.sh:#SBATCH --time=02:00:00
+     scripts/cluster/submit_randinit_probing.sh:#SBATCH --qos=acc_debug
+     … +2 lines (ctrl+o to expand)
+  ⎿  Updated scripts/cluster/submit_randinit_probing.sh (+2 -2)
+       1  #!/bin/bash
+       2  #SBATCH --job-name=glp-randinit-probe
+       3  #SBATCH --account=bsc70
+       4 -#SBATCH --qos=acc_bsccs                                        
+       4 +#SBATCH --qos=acc_debug                                        
+       5  #SBATCH --partition=acc
+       6  #SBATCH --gres=gpu:1
+       7  #SBATCH --cpus-per-task=40
+       8 -#SBATCH --time=04:00:00                                        
+       8 +#SBATCH --time=02:00:00                                        
+       9  #SBATCH --output=%x-%j.out
+      10  #SBATCH --error=%x-%j.err
+      11  #
+  ⎿  Updated scripts/cluster/submit_run_probing.sh (+2 -2)
+       1  #!/bin/bash
+       2  #SBATCH --job-name=glp-probing
+       3  #SBATCH --account=bsc70
+       4 -#SBATCH --qos=acc_bsccs                                        
+       4 +#SBATCH --qos=acc_debug                                        
+       5  #SBATCH --partition=acc
+       6  #SBATCH --gres=gpu:1
+       7  #SBATCH --cpus-per-task=40
+       8 -#SBATCH --time=1-00:00:00                                      
+       8 +#SBATCH --time=02:00:00                                        
+       9  #SBATCH --output=%x-%j.out
+      10  #SBATCH --error=%x-%j.err
+      11  #
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Everything pending is committed (6363362), and all launchers now run in
+  acc_debug.
+
+  Debug compliance
+
+  ┌─────────────────────────────────────────────┬─────────────┬─────────────┐
+  │                  launcher                   │   before    │     now     │
+  ├─────────────────────────────────────────────┼─────────────┼─────────────┤
+  │ submit_typicality_baselines.sh (8M)         │ acc_bsccs   │ acc_debug ✓ │
+  ├─────────────────────────────────────────────┼─────────────┼─────────────┤
+  │ submit_typicality_baselines_650m.sh (new)   │ —           │ acc_debug ✓ │
+  ├─────────────────────────────────────────────┼─────────────┼─────────────┤
+  │ submit_randinit_probing.sh                  │ acc_bsccs,  │ acc_debug,  │
+  │                                             │ 4h          │ 2h          │
+  ├─────────────────────────────────────────────┼─────────────┼─────────────┤
+  │ submit_run_probing.sh                       │ acc_bsccs,  │ acc_debug,  │
+  │                                             │ 24h         │ 2h          │
+  ├─────────────────────────────────────────────┼─────────────┼─────────────┤
+  │ submit_randinit_probing_650m.sh,            │ already     │ ✓           │
+  │ submit_randinit_seeds.sh                    │ debug       │             │
+  └─────────────────────────────────────────────┴─────────────┴─────────────┘
+
+  The two I switched had asked for 4h and 24h, which acc_debug rejects outright,
+  so I cut both to its 2h cap. Worth knowing: the full-data probing re-run is a
+  ~40 min estimate against that 2h ceiling, so if it runs slower than I think
+  it gets killed rather than finishing late. If that happens, the sweep
+  checkpoints to probing_partial*.jsonl and resumes, so a second debug job picks
+  up where it stopped.
+
+  Queued
+
+  Job 47412667 glp-typicality-650m, pending on acc_debug. One job, three steps:
+  fit the Mahalanobis reference on the 650M layer-18 store, rescore the three
+  held-out 650M steering runs, rebuild the selector table with the
+  maha_resid_high arm. I'll read the self-check line first — recomputed vs
+  stored loss must be Spearman ≥0.95, or the comparison is void.
+
+  Also saved to memory: parity with the Gaussian is the claim, never "we beat
+  it", and the GLP's distinct value is on-manifold editing/generation.
+
+  One thing to flag rather than quietly fix: project_selector_parity_framing.md
+  on disk now begins mid-sentence ("As, not from winning a ranking contest") —
+  the opening paragraph was lost when my earlier response was cut off. The index
+  line and the "How to apply" guidance are intact, so the instruction is still
+  legible, but the file reads as a fragment. Want me to rewrite that body?
+
+✻ Churned for 47s · done 12:37 AM
+
+❯ nothing is queued                                                             
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● You're right — it finished while we were talking. Completed in 6m30s, exit 0.
+  Reading the results:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Parity holds at 650M — and with a twist worth noting. Let me get the
+  correlation and per-property numbers:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Bash(cd /gpfs/home/bsc/bsc070332/projects/glp-prot; cat >>
+      docs/steering_history.md <<'EOF'…)
+  ⎿  cd95278 650M: the selector parity holds, and the two statistics split
+     the two axes
+  ⎿  Updated docs/steering_history.md (+36 -0)
+      2451  strongest. That needs a 650M Mahalanobis fit (`scripts/fit_ma
+            halanobis.py` on the 650M
+      2452  store) before the scale dependence can be credited to the GLP
+             rather than to atypicality.
+      2453  Until then the selector subsection should claim parity, not a
+            n advantage, at any scale.
+      2454 +                                                             
+      2455 +## §25 Step 2 at 650M: parity confirmed, and the two statisti
+           +cs split the two axes (2026-10-17)                           
+      2456 +                                                             
+      2457 +Job 47412667 (6m30s, acc_debug) fitted d_M on the 650M layer-
+           +18 store (500k rows, d=1280,                                 
+      2458 +cond 4.5e3) and rescored the three held-out §23 runs. Self-ch
+           +eck passes on all three                                      
+      2459 +(Spearman recomputed vs stored loss 0.995 / 0.994 / 0.995). S
+           +pearman(loss, d_M) = 0.944 /                                 
+      2460 +0.944 / 0.948 — the same near-collinearity as 8M, so the pari
+           +ty finding of §24 is not                                     
+      2461 +scale-specific.                                              
+      2462 +                                                             
+      2463 +Pooled, n=3360, pool 2.6% degenerate; the **stratified** colu
+           +mn is the one the decision                                   
+      2464 +rule reads, and clean pLDDT is over gate-passing rows on both
+           + sides:                                                      
+      2465 +                                                             
+      2466 +| selector | k | %degen (strat) | p | clean pLDDT Δ |        
+      2467 +|---|---|---|---|---|                                        
+      2468 +| `glp_high` | 0.10 | **0.9%** | **0.0215** | +11.5 |        
+      2469 +| `mahalanobis_high` | 0.10 | 1.2% | 0.058 (ns) | **+14.1** |
+      2470 +| `glp_high` | 0.20 | **1.3%** | **0.0132** | +10.3 |        
+      2471 +| `mahalanobis_high` | 0.20 | 2.4% | 0.434 (ns) | **+13.1** |
+      2472 +| `resid_high` | 0.10 | 0.3% | 0.0011 | +1.6 (ns) |          
+      2473 +| `maha_resid_high` | 0.10 | 0.0% | 1e-04 | **+3.3** (p=0.001
+           +) |                                                          
+      2474 +                                                             
+      2475 +**Verdict: parity, with the axes split.** On **junk removal u
+           +nder stratification** the GLP                                
+      2476 +is the one that clears the rule at the primary k — `glp_high`
+           + p=0.0215 where                                              
+      2477 +`mahalanobis_high` is non-significant (p=0.058, and p=0.434 a
+           +t k=0.20). On **foldability**                                
+      2478 +d_M leads by ~2.6 pLDDT. Neither dominates, which is exactly 
+           +the parity claim: a 1280-d                                   
+      2479 +Gaussian fitted in minutes is as good a post-hoc selector as 
+           +a trained flow-matching prior,                               
+      2480 +and the prior's value has to come from what d_M structurally 
+           +cannot do — editing and                                      
+      2481 +generating on-manifold (untested).                           
+      2482 +                                                             
+      2483 +Two caveats against over-reading d_M's pLDDT lead: the fit's 
+           +own diagnostic says it is                                    
+      2484 +crude (p99/p50 = 1.80 against a Gaussian's ~1.1, i.e. the act
+           +ivation distribution is much                                 
+      2485 +heavier-tailed than the fit assumes), and `pseudo_perplexity`
+           + beats both on pLDDT (+17.6)                                 
+      2486 +while selecting 9.7% junk — a reminder that the pLDDT column 
+           +alone ranks the junk-seeking                                 
+      2487 +selectors highest. The §23 reading stands otherwise: `resid_h
+           +igh` still clears degeneracy                                 
+      2488 +and still fails its preregistered +3 pLDDT bar (+1.6, p=0.17)
+           +, though its Gaussian twin                                   
+      2489 +`maha_resid_high` does clear it (+3.3, p=0.001).             
+  ⎿  Updated docs/RESUME_2026-10-16.md (+4 -0)
+      126    Spearman(loss, d_M) ≈ 0.95; every selector direction, includ
+           ing the pppl-residual, is
+      127    matched by the Gaussian. Framing (user): parity is the claim
+            — the GLP is as good a
+      128    selector AND is a generative prior for on-manifold editing; 
+           never claim it beats d_M. 650M untested (needs a 650M Mahalano
+           bis fit).
+      129 +- **§25, 650M Step 2 done (47412667): parity confirmed.** Spea
+          +rman(loss, d_M) = 0.944–0.948                                 
+      130 +  at 650M too. The axes split: `glp_high` clears the stratifie
+          +d degeneracy rule at k=0.10                                   
+      131 +  (p=0.022) where d_M does not (p=0.058); d_M leads foldabilit
+          +y by ~2.6 pLDDT. Neither                                      
+      132 +  dominates — which is the claim. Remaining: on-manifold editi
+          +ng/generation tests.                                          
+
+● The 650M job had already finished — 6m30s, exit 0. Nothing is queued because
+  it completed while we were talking, not because it failed to submit.
+
+  Parity holds at 650M, and the two scores split the two axes
+
+  The Gaussian fit cleanly on the 650M store (500k rows, d=1280), and all three
+  self-checks passed (Spearman 0.995). The two statistics rank sequences
+  near-identically again: Spearman 0.944–0.948, same as 8M.
+
+  Pooled, n=3360, pool junk rate 2.6%. The stratified column is the one the
+  decision rule reads:
+
+  ┌────────────────────┬────────┬─────────┬────────────────────┐
+  │ selector (top 10%) │ % junk │    p    │ clean pLDDT change │
+  ├────────────────────┼────────┼─────────┼────────────────────┤
+  │ GLP, high end      │ 0.9%   │ 0.022 ✓ │ +11.5              │
+  ├────────────────────┼────────┼─────────┼────────────────────┤
+  │ Gaussian, high end │ 1.2%   │ 0.058 ✗ │ +14.1              │
+  ├────────────────────┼────────┼─────────┼────────────────────┤
+  │ GLP residual       │ 0.3%   │ 0.001 ✓ │ +1.6 (ns)          │
+  ├────────────────────┼────────┼─────────┼────────────────────┤
+  │ Gaussian residual  │ 0.0%   │ 1e-04 ✓ │ +3.3               │
+  └────────────────────┴────────┴─────────┴────────────────────┘
+
+  The split: on junk removal the GLP is the one that clears the significance bar
+  at the primary keep-rate — the Gaussian misses it (p=0.058, and p=0.434 if
+  you keep 20%). On foldability the Gaussian leads by about 2.6 pLDDT. Neither
+  dominates, which is exactly the parity you described: a Gaussian fitted in
+  minutes is as good a selector as a trained prior, so the prior's value has to
+  come from what a Gaussian structurally cannot do.
+
+  Two caveats I recorded against the Gaussian's pLDDT lead, so nobody over-reads
+  it later. Its own diagnostic says the fit is crude (p99/p50 = 1.80 where a
+  Gaussian would give ~1.1 — the activations are much heavier-tailed than it
+  assumes). And pseudo-perplexity tops the pLDDT column at +17.6 while selecting
+  9.7% junk, so that column on its own rewards junk-seeking selectors.
+
+  Written up as §25 and committed (cd95278).
+
+  Next
+
+  The selector question is now answered at both scales, so the remaining work is
+  the half that makes the parity claim worth something: on-manifold editing and
+  generation, which the Gaussian cannot do. The other queued-up items are the
+  untrained-GLP control at 650M and the full-data probing re-run, both ready and
+  both in debug.
+
+  Which do you want next? I'd argue the editing/generation tests, since parity
+  alone doesn't carry the paper.
+
+✻ Brewed for 1m 4s · done 12:51 AM
+
+❯ has corrido estos experimentos en los full data?                              
+
+● Buena pregunta — hay dos respuestas distintas según el experimento. Déjame
+  verificar los números exactos.
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● No, y la respuesta es distinta para cada experimento. Tres casos:
+
+  1. Selector (§24 y §25) — sí, datos completos
+
+  Estos sí usan todas las generaciones que existen: 1.120 filas por run × 3 runs
+  = 3.360, en cada escala. No hay más datos que analizar. Aquí "full data" ya
+  está hecho.
+
+  La única parte muestreada es el ajuste de la Gaussiana: 500.000 filas de un
+  store de 100.000.000 de activaciones (el valor por defecto de --max-sample).
+  Es una matriz de covarianza de 1280×1280, así que 500k filas la determinan de
+  sobra — pero no lo he comprobado empíricamente. Un ajuste con 2M de filas
+  costaría unos minutos y cerraría la duda.
+
+  2. Probing (el control 1A, §22) — no, una cuarta parte
+
+  Esto es lo que señalabas antes. El set de evaluación tiene 8 trozos de
+  ~630.000 residuos cada uno:
+  - Usado: shard_0 (validación) + shard_4 (test) ≈ 1,26 M de residuos
+  - Disponible: los 8 ≈ 5,05 M de residuos
+
+  Así que el probing corre sobre el 25%. Vale para comparar métodos entre sí,
+  porque los tres brazos (GLP entrenado, GLP sin entrenar, SAE) ven exactamente
+  los mismos residuos — por eso reprodujo el headline al cuarto decimal. Pero ni
+  el 0,897 ni el 0,785 están verificados en el otro 75%.
+
+  3. Lo mismo aplica al headline del paper
+
+  El 0,8969 que citamos en paper_draft.tex viene del mismo 25%, porque
+  submit_probing_pipeline.sh:46 pone n_shards_per_split=1 por defecto. No es un
+  atajo que introduje yo en el control — es cómo se produjo el número original,
+  y la razón era acotar la memoria de una caché en el Mac, limitación que ya no
+  aplica.
+
+  Mi recomendación
+
+  Lanzar el probing completo (4+4 shards) con los tres brazos a la vez, en
+  debug. Estimación ~40 min contra el tope de 2h; si se pasa, el sweep hace
+  checkpoint en probing_partial*.jsonl y un segundo job lo retoma. Eso convierte
+  el número del paper y su control en resultados sobre el 100% del set de
+  evaluación, que es lo que un revisor va a asumir que son.
+
+  Hay un riesgo real que debo advertir: si el AUC cambia al cuarto decimal no
+  pasa nada, pero si cambia en el segundo, el número del paper se mueve. Es
+  mejor descubrirlo ahora que en la revisión.
+
+  ¿Lo lanzo? Y si quieres, en el mismo job va también el ajuste de la Gaussiana
+  con 2M de filas para cerrar el punto 1.
+
+✻ Worked for 35s · done 1:02 AM
+
+❯ si                                                                            
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● El ajuste materializa 2,1 M × 1280 en fp32 ≈ 10,8 GB de RAM — cabe en un nodo
+  acc. Parametrizo el launcher de probing para que acepte shards y sufijo, sin
+  tocar los resultados de §22:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Bash(cd /gpfs/home/bsc/bsc070332/projects/glp-prot; python3 - <<'EOF'
+      p='scripts/cluster/submit_randinit_probing.sh'; t=open(p).read()…)
+  ⎿  #   sbatch scripts/cluster/submit_randinit_probing.sh [extra run_probi
+     ng.py args]
+     #
+     … +19 lines (ctrl+o to expand)
+  ⎿  Updated scripts/cluster/submit_randinit_probing.sh (+6 -2)
+      34  #
+      35  # Resumable (metrics/probing_partial_randinit.jsonl). Submit fr
+          om the repo root:
+      36  #   sbatch scripts/cluster/submit_randinit_probing.sh [extra ru
+          n_probing.py args]
+      37 +#                                                              
+      38 +# GLP_N_SHARDS   shards per split (default 1 = the 25% the head
+         +line and SS22 both used;                                       
+      39 +#                4 = the whole eval set, ~5.05M residues)      
+      40 +# GLP_SUFFIX     metrics suffix, so a full-data run does not ov
+         +erwrite SS22's files                                           
+      41  
+      42  set -euo pipefail
+      43  cd "${SLURM_SUBMIT_DIR:-.}"
+     ...
+      55    --eval-dir "$EVAL_DIR" \
+      56    --ckpt "$TRAINED/checkpoints/glp_final.pt" \
+      57    --scaler "$TRAINED/checkpoints/rep_statistics.pt" \
+      54 -  --n-shards-per-split 1 \                                     
+      55 -  --metrics-suffix _randinit \                                 
+      58 +  --n-shards-per-split "${GLP_N_SHARDS:-1}" \                  
+      59 +  --metrics-suffix "${GLP_SUFFIX:-_randinit}" \                
+      60    --skip-leakage-check \
+      61    "$@"
+
+● Now the combined job, with the cheap refit first so a probing timeout can't
+  cost both:
+
+● Write(scripts/cluster/submit_fulldata_probing.sh)
+  ⎿  Wrote 53 lines to scripts/cluster/submit_fulldata_probing.sh
+       1 #!/bin/bash
+       2 #SBATCH --job-name=glp-fulldata-probing
+       3 #SBATCH --account=bsc70
+       4 #SBATCH --qos=acc_debug
+       5 #SBATCH --partition=acc
+       6 #SBATCH --gres=gpu:1
+       7 #SBATCH --cpus-per-task=40
+       8 #SBATCH --time=02:00:00
+       9 #SBATCH --output=%x-%j.out
+      10 #SBATCH --error=%x-%j.err
+     … +60 lines (ctrl+o to expand)
+● Nesting one launcher inside another would re-run record_launch and could move
+  this job's logs mid-run. Inlining the call instead:
+
+● Update(scripts/cluster/submit_fulldata_probing.sh)
+  ⎿  Added 19 lines, removed 2 lines
+      49  
+      50  echo
+      51  echo "=== STEP 2: probing on the full eval set (4+4 shards) -- 
+          glp, glp_rand, sae"
+      52 -GLP_N_SHARDS=4 GLP_SUFFIX=_full \                              
+      53 -  bash scripts/cluster/submit_randinit_probing.sh "$@"         
+      52 +# run_probing.py is called directly rather than through submit_
+         +randinit_probing.sh:                                           
+      53 +# nesting the launchers would re-source the env and re-run reco
+         +rd_launch, which moves                                         
+      54 +# this job's own .out/.err while it is still writing to them.  
+      55 +CONFIG="${GLP_RANDINIT_CONFIG:-configs/randinit_control_d24.yam
+         +l}"                                                            
+      56 +TRAINED="${GLP_TRAINED_RUN:-$GLP_RUNS_ROOT/uniref50_500m_4096_d
+         +24}"                                                           
+      57 +EVAL_DIR="${GLP_EVAL_DIR:-$GLP_DATA_ROOT/uniref50_500m_4096/swi
+         +ssprot/processed}"                                             
+      58 +                                                               
+      59 +record_launch "randinit_control_d24" "$CONFIG" "$@"            
+      60 +                                                               
+      61 +python scripts/run_probing.py \                                
+      62 +  --config "$CONFIG" \                                         
+      63 +  --methods glp,glp_rand,sae \                                 
+      64 +  --eval-dir "$EVAL_DIR" \                                     
+      65 +  --ckpt "$TRAINED/checkpoints/glp_final.pt" \                 
+      66 +  --scaler "$TRAINED/checkpoints/rep_statistics.pt" \          
+      67 +  --n-shards-per-split 4 \                                     
+      68 +  --metrics-suffix _full \                                     
+      69 +  --skip-leakage-check \                                       
+      70 +  "$@"                                                         
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● Lanzado: job 47413867 glp-fulldata-probing, en acc_debug, 2h de límite. Hace
+  las dos cosas en un job porque la cola solo admite uno a la vez.
+
+  Paso 1 (minutos): reajusta la Gaussiana del 650M con 2 M de filas en lugar de
+  500 k. Escribe a mahalanobis_2m.pt, no sobre el fichero del que salió §25 —
+  sobreescribirlo cambiaría en silencio la base de un resultado ya registrado.
+  Comparo los cuantiles contra los de §25 (p50 34,085 / p95 50,074 / p99
+  61,475); si se mueven, el ajuste de 500 k estaba submuestreado.
+
+  Va primero a propósito: es corto, así que si el tope de 2 h mata el probing,
+  el reajuste ya está hecho.
+
+  Paso 2 (el largo, ~40 min estimados): probing con los tres brazos (GLP
+  entrenado, GLP sin entrenar, SAE) sobre los 8 shards completos — 5,05 M de
+  residuos en vez de 1,26 M. Escribe con sufijo _full, así que los ficheros de
+  §22 quedan intactos y se pueden diferenciar directamente. Si se corta, hace
+  checkpoint en probing_partial_full.jsonl y un segundo job continúa.
+
+  También parametricé submit_randinit_probing.sh con GLP_N_SHARDS/GLP_SUFFIX,
+  para que el 25% y el 100% salgan del mismo script en vez de dos copias
+  divergentes. Todo commiteado (735ac5b).
+
+  Lo que miraré al terminar, en este orden:
+  1. Los cuantiles del reajuste contra §25.
+  2. Si el 0,897 del GLP entrenado y el 0,842 del SAE se sostienen en el 100%.
+     Un cambio en el cuarto decimal es ruido; en el segundo, se mueve el número
+     del paper.
+  3. Si el margen GLP−SAE (+0,055) y el control sin entrenar (0,785) aguantan —
+     eso es lo que de verdad sostiene §3.2 y §22.
+
+  Te aviso con los tres números cuando acabe.
+
+✻ Brewed for 1m 31s · done 1:10 AM
+
+※ recap: We're validating the GLP's probing and selector claims before the paper. Job 47413867 is running in debug: it refits the 650M Gaussian, then reruns probing on the full eval set instead of 25%. Next: read its numbers against §22's and §25's. (disable recaps in /config)
+
+❯ debug                                                                         
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● El job corre en debug ✓. Pero quedan 21 launchers con otra QOS. Veo cuáles son
+  antes de tocarlos, porque algunos no caben en el tope de 2 h:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● gp_debug existe para los jobs de CPU. Cambio los que caben en 2 h y dejo los
+  que no:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Bash(cd /gpfs/home/bsc/bsc070332/projects/glp-prot; python3 - <<'EOF'
+      import re…)
+  ⎿  submit_adhoc_clustering_8m.sh                    -> acc_debug
+     submit_adhoc_diffusion_loss_guided_gen.sh        -> acc_debug
+     submit_adhoc_guidance_clustering.sh              -> acc_debug
+     … +13 lines (ctrl+o to expand)
+  ⎿  Updated scripts/cluster/submit_adhoc_clustering_8m.sh (+1 -1)
+      1  #!/bin/bash
+      2  #SBATCH --job-name=glp-cluster-8m
+      3  #SBATCH --account=bsc70
+      4 -#SBATCH --qos=acc_bsccs                                         
+      4 +#SBATCH --qos=acc_debug                                         
+      5  #SBATCH --partition=acc
+      6  #SBATCH --gres=gpu:1
+      7  #SBATCH --cpus-per-task=40
+  ⎿  Updated scripts/cluster/submit_adhoc_diffusion_loss_guided_gen.sh (+1 
+     -1)
+      1  #!/bin/bash
+      2  #SBATCH --job-name=glp-dloss-guided
+      3  #SBATCH --account=bsc70
+      4 -#SBATCH --qos=acc_bsccs                                         
+      4 +#SBATCH --qos=acc_debug                                         
+      5  #SBATCH --partition=acc
+      6  #SBATCH --gres=gpu:1
+      7  #SBATCH --cpus-per-task=40
+  ⎿  Updated scripts/cluster/submit_adhoc_guidance_clustering.sh (+1 -1)
+      1  #!/bin/bash
+      2  #SBATCH --job-name=glp-guidance-cluster
+      3  #SBATCH --account=bsc70
+      4 -#SBATCH --qos=acc_bsccs                                         
+      4 +#SBATCH --qos=acc_debug                                         
+      5  #SBATCH --partition=acc
+      6  #SBATCH --gres=gpu:1
+      7  #SBATCH --cpus-per-task=40
+  ⎿  Updated scripts/cluster/submit_adhoc_guided_generation_diffmean.sh (+1
+     -1)
+      1  #!/bin/bash
+      2  #SBATCH --job-name=glp-guided-diffmean
+      3  #SBATCH --account=bsc70
+      4 -#SBATCH --qos=acc_bsccs                                         
+      4 +#SBATCH --qos=acc_debug                                         
+      5  #SBATCH --partition=acc
+      6  #SBATCH --gres=gpu:1
+      7  #SBATCH --cpus-per-task=40
+  ⎿  Updated scripts/cluster/submit_adhoc_guided_generation_scaled_prop.sh
+     (+1 -1)
+      1  #!/bin/bash
+      2  #SBATCH --job-name=glp-guided-scaled-prop
+      3  #SBATCH --account=bsc70
+      4 -#SBATCH --qos=acc_bsccs                                         
+      4 +#SBATCH --qos=acc_debug                                         
+      5  #SBATCH --partition=acc
+      6  #SBATCH --gres=gpu:1
+      7  #SBATCH --cpus-per-task=40
+  ⎿  … 7 more files changed
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Job 47413867 está en acc_debug, pendiente por prioridad. Y he auditado el
+  resto: quedaban 21 launchers con otra QOS, así que he pasado a debug los 12
+  que caben en el tope de 2 h.
+
+  ┌─────────────────┬───────────┬───────────────────────────────────────────┐
+  │       de        │     a     │                  cuántos                  │
+  ├─────────────────┼───────────┼───────────────────────────────────────────┤
+  │ acc_bsccs /     │ acc_debug │ 9 (los 7 adhoc, published_deepsol, fold)  │
+  │ acc_ehpc        │           │                                           │
+  ├─────────────────┼───────────┼───────────────────────────────────────────┤
+  │ gp_bsccs        │ gp_debug  │ 3 (build_swissprot_pool, freeze_concepts, │
+  │                 │           │  make_report)                             │
+  └─────────────────┴───────────┴───────────────────────────────────────────┘
+
+  Los tres de CPU van a gp_debug, no a acc_debug: es el mismo tope de 2 h pero
+  en la partición general. Mandar un job sin GPU a acc_debug ocuparía un nodo
+  H100 para nada, y además gastaría el único hueco de la cola.
+
+  Nueve se quedan en acc_bsccs porque no caben — piden más de 2 h y acc_debug
+  los rechazaría de entrada:
+
+  train_glp (24 h), extract_activations (8 h), build_swissprot_eval (6 h),
+  extract_swissprot_pool y train_property_oracles (4 h), manifold_foundations,
+  probe_continuous, subspace_analysis, subspace_novelty (3 h).
+
+  No los he tocado: bajarles el --time a 2 h no los haría caber, solo los
+  mataría a mitad. Si quieres alguno de esos en debug, hay que partirlo en
+  tramos con checkpoint — dime cuál y lo miro.
+
+  Commiteado (a878de8). Sigo esperando el job; te doy los tres números de
+  probing (GLP, SAE, control sin entrenar sobre el 100%) y los cuantiles del
+  reajuste en cuanto termine.
+
+✻ Brewed for 57s · done 1:17 AM

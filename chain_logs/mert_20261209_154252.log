@@ -1,0 +1,8 @@
+[2026-12-09 15:42:52] waiting for the r10 schedule grid and the alpha pilot to finish
+[2026-12-09 15:42:52] queue clear and no drivers; proceeding
+[2026-12-09 15:42:52] alpha grid from the preregistered rule: 0,1,5  (3 alphas -> 240 rows/cell)
+[2026-12-09 15:42:52] preflight ok
+[2026-12-09 15:42:52] ################ 8m/1B repl gravy -- 9 cells, alphas 0,1,5
+[2026-12-09 15:42:52]   gen 8m/repl/gravy [4:2 4:4 4:8 8:2 8:4 8:8 16:2 16:4 16:8] attempt 1 -> job 49922364
+[2026-12-09 15:47:52] job 49922364 finished: FAILED
+[2026-12-09 15:47:52]   gen 8m/repl/gravy [4:2 4:4 4:8 8:2 8:4 8:8 16:2 16:4 16:8] attempt 2 -> job 49922523

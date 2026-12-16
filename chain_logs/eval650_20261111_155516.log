@@ -1,0 +1,18 @@
+[eval650] 2026-11-12 00:53 training finished: -rw-rw-r--+ 1 bsc070332 bsc70 5114162927 Nov 12 00:49 /gpfs/projects/bsc70/bsc070332/glp-prot-runs/esm650m_1b_stream_d24/checkpoints/glp_final.pt
+[eval650] 2026-11-12 00:53 building own-pool FD reference
+  shard 00000995 [done] +1,001,604 -> 1,001,604
+  shard 00000996 [active] +998,396 -> 2,000,000
+wrote /gpfs/scratch/bsc70/bsc070332/glp-prot-data/esm650m_1b_stream_d24/fd_ref_store with n=2,000,000 d=1280 dtype=float16
+[eval650] 2026-11-12 00:53 FD own-pool try 1: job 48942629
+[eval650] 2026-11-12 03:00 FD own-pool job 48942629 ended TIMEOUT 02:00:02
+[eval650] 2026-11-12 03:00 FD own-pool already done
+[eval650] 2026-11-12 03:00 AUC probing try 1: job 48945604
+[eval650] 2026-11-12 03:39 AUC probing job 48945604 ended COMPLETED 00:31:52
+[eval650] 2026-11-12 03:39 AUC probing already done
+[eval650] 2026-11-12 03:39 continuous probing try 1: job 48946369
+[eval650] 2026-11-12 04:45 continuous probing job 48946369 ended COMPLETED 01:04:31
+[eval650] 2026-11-12 04:45 continuous probing already done
+[eval650] 2026-11-12 04:45 FD vs 100M-d24 store try 1: job 48947669
+[eval650] 2026-11-12 06:54 FD vs 100M-d24 store job 48947669 ended TIMEOUT 02:00:05
+[eval650] 2026-11-12 06:54 FD vs 100M-d24 store already done
+[eval650] 2026-11-12 06:54 chain done

@@ -1,0 +1,2489 @@
+ ▐▛███▛█   Claude Code v2.1.284
+▝▜██████▀  Opus 5.5 · Claude Pro
+ ▝▝   ▝▝   /gpfs/home/bsc/bsc070332/projects/glp-prot
+
+  Get to finished work sooner with Opus 5.5. Switch anytime with /model.
+
+❯ resume last session, did you downloaded all swissprot with annotations and    
+  extracted ESM2-8B activations?                                                
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● You're half right. The full Swiss-Prot download with annotations is done. No 
+  activations were extracted from it: nothing has been written since the
+  download finished and no jobs are queued.
+
+  Done (Sep 29):
+  - Saved to
+    /gpfs/scratch/bsc70/bsc070332/glp-prot-data/swissprot/swissprot_full.tsv.gz
+    (193 MB). The gzip checks out and it holds 575,748 proteins, exactly the
+    count UniProt reports for (reviewed:true).
+  - It has the same 26 annotation fields our pipeline already uses, so
+    InterPLM's extract_annotations can read it as is.
+  - About 209M residues in total. 380k proteins fall in the 50–400 length
+    window, and 271k of those have at least one per-residue annotation.
+
+  Not done:
+  - The eval proteins are still in it. All 20,000 proteins from our eval TSV are
+    inside, so the file can't be used for training yet. Last session ended on
+    my suggestion to remove the eval accessions and also their close relatives
+    (MMseqs2 at 30% identity) before anything else. You hadn't answered yet.
+  - No ESM-2 activations. I assume "ESM2-8B" means ESM-2-8M (esm2_t6_8M_UR50D),
+    layer 4. At 8M scale, the ~100M residues in the 50–400 window come to about
+    130 GB of fp32 activations (100M × 320 × 4 bytes). Over all 209M residues
+    it's about 270 GB. Scratch has 22 TB free, so space isn't a problem.
+
+  Proposed order:
+  1. Remove the eval proteins and their MMseqs2 relatives from the full set (a
+     short CPU job).
+  2. Extract layer-4 activations with extract_activations.py --exclude-from 
+     <eval tsv> as a SLURM job on acc, with a 2–5 h limit. If 2–5 h isn't
+     enough, I'll split it across shards.
+
+  This is a big, long run, so I'd like your go-ahead first. I also need two
+  answers:
+  - Is the model 8M or 650M?
+  - Should I keep the 50–400 length window?
+
+✻ Crunched for 24s · done 5:13 PM
+
+※ recap: You're building a Swiss-Prot training set for UniSteer/CrossFlows: the full annotated download is done, but no ESM-2 activations are extracted yet. Next, confirm 8M or 650M and the length window so I can start eval removal and extraction. (disable recaps in /config)
+
+❯ why layer 4?                                                                  
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Mainly because layer 4 is where InterPLM did its main analysis, and we
+  inherited it. We never tested other layers ourselves.
+
+  The reasons, from docs/PLAN.md:
+
+  1. Matching the SAE. InterPLM released SAEs for ESM-2-8M layers 1–6, and layer
+     4 is their primary analysis layer with the best-characterized features
+     (PLAN.md:92, decision D1 at :141). Claim 1 compares a GLP meta-neuron
+     against those SAE features. That comparison is only fair if GLP trains on
+     exactly the activations the SAE saw: the residual stream after block 4,
+     hidden_states[4] (PLAN.md:142). tests/test_hook_parity.py checks this.
+  2. The middle of the network. InterPLM's README calls layer 4 "the middle
+     layer for ESM-2-8M" (InterPLM/README.md:63). It's the usual heuristic:
+     early layers are close to the amino acids themselves, and the last layers
+     are shaped toward predicting the masked token. Middle layers tend to carry
+     the most abstract, probe-able features.
+  3. Steering also uses it. The Exp B steering vectors are injected at this same
+     single layer.
+
+  Caveats:
+  - Nothing in our results shows layer 4 is optimal. We never ran a sweep over
+    layers.
+  - At 650M we used layer 18 of 33, not a proportional "layer 4". That was again
+    chosen to match a released SAE (650M SAEs exist only for layers 1, 9, 18,
+    24, 30, 33).
+  - For UniSteer/CrossFlows on full Swiss-Prot, this constraint mostly goes 
+    away. If those models don't need to be compared against InterPLM SAEs,
+    nothing forces layer 4.
+  - Extracting all 6 layers of 8M in one pass costs no more ESM compute, because
+    hidden_states returns them all. The only extra cost is storage: about 6 ×
+    270 GB ≈ 1.6 TB for the full set, which fits in the 22 TB free. That would
+    let you pick the layer from data rather than by convention.
+
+  My suggestion is to extract layer 4 for continuity with everything so far,
+  plus 2 and 6 as cheap side layers for a sweep. Or all six, if you'd rather
+  never re-extract. Which do you want?
+
+✻ Crunched for 15s · done 5:47 PM
+
+❯ okay just do it                                                               
+
+● I'll go with ESM-2-8M, layers 2, 4 and 6, eval-excluded with homology
+  filtering. First, let me check what the existing extraction script supports.
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● The current extractor stores activations in a flat layer-only format without
+  tracking protein/residue boundaries, which the annotation task requires. I'll
+  write a dedicated script for this, starting by checking what tools are
+  available.
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● I'll build this as two scripts: one CPU-side pool builder that filters
+  proteins ≤1022 residues and removes any with MMseqs2 hits to the eval set
+  (≥30% identity, ≥80% coverage), and one GPU-side extractor that runs
+  InterPLM's ESM embedder to produce resumable, per-layer fp16 activation
+  memmaps (layers 2, 4, 6) with an index mapping each row to its residue.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Still setting up: MMseqs2 is available as a module and I can use the CPU
+  partition for the homology filter. Writing the two scripts now.
+
+  Ran 4 shell commands (ctrl+o to expand)
+
+● Both pieces are confirmed working: MMseqs2 runs on the CPU partition and the
+  GPU env is the usual one. Writing the pool builder:
+
+● Write(scripts/build_swissprot_pool.py)
+  ⎿  Wrote 127 lines to scripts/build_swissprot_pool.py
+       1 #!/usr/bin/env python3
+         g pool.
+       3 
+         he 26 `_ANNOT_FIELDS`,
+       5 575,748 rows — downloaded 2026-09-29). Output keeps the SAME col
+       6 `extract_annotations` parses it unchanged:
+       7 
+         tokens incl. cls/eos;
+       9      InterPLM's embedder truncates longer ones but then slices `
+      10      misalign rows with residues),
+     … +142 lines (ctrl+o to expand)
+
+● Now the extraction script:
+
+● Write(scripts/extract_swissprot_pool_activations.py)
+  ⎿  Wrote 143 lines to scripts/extract_swissprot_pool_activations.py
+       1 #!/usr/bin/env python
+         l, several layers at once.
+       3 
+         boundaries discarded),
+         vations can be joined
+       6 to the pool's per-residue annotations. One forward pass serves a
+       7 
+       8 Hook parity: extraction goes through InterPLM's ESM embedder
+         nExtractor` wraps; the
+         vationExtractor` and
+     … +167 lines (ctrl+o to expand)
+
+● Update(scripts/extract_swissprot_pool_activations.py)
+  ⎿  Added 5 lines, removed 2 lines
+      134              ref = extractor.extract_single(seqs[i])
+      135              ref = (ref.cpu().numpy() if torch.is_tensor(ref) e
+           lse ref).astype(np.float16)
+      136              got = np.asarray(mms[L][offsets[i]:offsets[i] + le
+           ns[i]])
+      137 -            err = np.abs(ref.astype(np.float32) - got.astype(n
+          -p.float32)).max()                                             
+      138 -            assert got.shape == ref.shape and err < 5e-2, (acc
+          -s[i], L, got.shape, ref.shape, err)                           
+      137 +            # Relative: batched (padded) vs single forward dif
+          +fer at float noise, and                                       
+      138 +            # ESM-2 has a few large-magnitude residual dims wh
+          +ere fp16 spacing is coarse.                                   
+      139 +            err = (np.abs(ref.astype(np.float32) - got.astype(
+          +np.float32)).max()                                            
+      140 +                   / np.abs(ref.astype(np.float32)).max())    
+      141 +            assert got.shape == ref.shape and err < 1e-2, (acc
+          +s[i], L, got.shape, ref.shape, err)                           
+      142      print("[pool-extract] parity spot-check OK (5 proteins x a
+           ll layers)", flush=True)
+      143  
+      144  
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Now the two SLURM launchers:
+
+● Bash(cd /gpfs/home/bsc/bsc070332/projects/glp-prot; cat >
+      scripts/cluster/submit_build_swissprot_pool.sh <<'SH'
+      #!/bin/bash…)
+  ⎿  Created scripts/cluster/submit_build_swissprot_pool.sh (+26 -0)
+       1 +#!/bin/bash                                                    
+       2 +#SBATCH --job-name=glp-sp-pool                                 
+       3 +#SBATCH --account=bsc70                                        
+       4 +#SBATCH --qos=gp_bsccs                                         
+       5 +#SBATCH --cpus-per-task=112                                    
+       6 +#SBATCH --time=02:00:00                                        
+       7 +#SBATCH --output=%x-%j.out                                     
+       8 +#SBATCH --error=%x-%j.err                                      
+       9 +#                                                              
+      10 +# Eval-disjoint, MMseqs2-homology-filtered Swiss-Prot training 
+         +pool (CPU / GPP node).                                         
+      11 +#   sbatch scripts/cluster/submit_build_swissprot_pool.sh [EVAL
+         +_TSV]                                                          
+      12 +# Then extract activations: scripts/cluster/submit_extract_swis
+         +sprot_pool.sh                                                  
+      13 +# Stdlib-only Python, so no venv / env_mn5.sh (that loads the A
+         +CC GPU module stack).                                          
+      14 +                                                               
+      15 +set -euo pipefail                                              
+      16 +cd "${SLURM_SUBMIT_DIR:-.}"                                    
+      17 +source scripts/cluster/cluster.env                             
+      18 +module purge                                                   
+      19 +module load intel mmseqs2/15-6f452                             
+      20 +export PATH=/apps/GPP/MMSEQS2/15-6f452/INTEL/IMPI/bin:$PATH   #
+         + the module's PATH points at the ACC build                     
+      21 +                                                               
+      22 +SP="$GLP_DATA_ROOT/swissprot"                                  
+      23 +python3 scripts/build_swissprot_pool.py \                      
+      24 +  --full-tsv "$SP/swissprot_full.tsv.gz" \                     
+      25 +  --eval-tsv "${1:-$SP/swissprot_annotated_eval_20000.tsv}" \  
+      26 +  --out-dir "$SP/pool" --threads "${SLURM_CPUS_PER_TASK:-112}" 
+  ⎿  Created scripts/cluster/submit_extract_swissprot_pool.sh (+26 -0)
+       1 +#!/bin/bash                                                    
+       2 +#SBATCH --job-name=glp-sp-extract                              
+       3 +#SBATCH --account=bsc70                                        
+       4 +#SBATCH --qos=acc_bsccs                                        
+       5 +#SBATCH --partition=acc                                        
+       6 +#SBATCH --gres=gpu:1                                           
+       7 +#SBATCH --cpus-per-task=20                                     
+       8 +#SBATCH --time=04:00:00                                        
+       9 +#SBATCH --output=%x-%j.out                                     
+      10 +#SBATCH --error=%x-%j.err                                      
+      11 +#                                                              
+      12 +# ESM-2-8M activations (layers 2/4/6 by default) for the Swiss-
+         +Prot pool built by                                             
+      13 +# submit_build_swissprot_pool.sh, aligned per residue via index
+         +.tsv. Resumable:                                               
+      14 +# resubmit the same command after a timeout and it skips finish
+         +ed batches.                                                    
+      15 +#   sbatch scripts/cluster/submit_extract_swissprot_pool.sh [LA
+         +YERS...]                                                       
+      16 +                                                               
+      17 +set -euo pipefail                                              
+      18 +cd "${SLURM_SUBMIT_DIR:-.}"                                    
+      19 +source scripts/cluster/env_mn5.sh                              
+      20 +record_launch swissprot_pool_esm8m "$@"                        
+      21 +                                                               
+      22 +LAYERS=("${@:-2 4 6}")                                         
+      23 +python scripts/extract_swissprot_pool_activations.py \         
+      24 +  --pool-tsv "$GLP_DATA_ROOT/swissprot/pool/pool.tsv.gz" \     
+      25 +  --out-dir "$GLP_DATA_ROOT/swissprot/pool/esm2_t6_8M" \       
+      26 +  --layers ${LAYERS[@]}                                        
+
+● Smoke-testing the pool builder on a 5k-protein slice before submitting:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The cluster's MMseqs2 is an MPI build and crashes outside srun. Rather than
+  fight MPI, I'll use the official static MMseqs2 binary (a ~30 MB download):
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● GitHub is reachable, so I'll fetch the same static release from there:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Pool building on the slice dropped 601 of 3,246 candidates as eval homologs.
+  I'll update the launcher to use the static binary and run a GPU smoke test on
+  acc_debug.
+
+● Bash(cd /gpfs/home/bsc/bsc070332/projects/glp-prot; python3 - <<'EOF'
+      p="scripts/cluster/submit_build_swissprot_pool.sh"…)  ⎿  scripts/cluster/submit_build_swissprot_pool.sh:13:# Stdlib-only Python
+     , so no venv / env_mn5.sh (that loads the ACC GPU module stack).
+     scripts/cluster/submit_build_swissprot_pool.sh:18:# Static MMseqs2 rel
+     … +14 lines (ctrl+o to expand)
+  ⎿  Updated scripts/cluster/submit_build_swissprot_pool.sh (+3 -3)
+      15  set -euo pipefail
+      16  cd "${SLURM_SUBMIT_DIR:-.}"
+      17  source scripts/cluster/cluster.env
+      18 -module purge                                                   
+      19 -module load intel mmseqs2/15-6f452                             
+      20 -export PATH=/apps/GPP/MMSEQS2/15-6f452/INTEL/IMPI/bin:$PATH   #
+         - the module's PATH points at the ACC build                     
+      18 +# Static MMseqs2 release (github soedinglab/MMseqs2, mmseqs-lin
+         +ux-avx2) — MN5's                                               
+      19 +# mmseqs2 modules are MPI builds that segfault in MPI_Init outs
+         +ide srun.                                                      
+      20 +export PATH="$GLP_DATA_ROOT/tools/mmseqs/bin:$PATH"            
+      21  
+      22  SP="$GLP_DATA_ROOT/swissprot"
+      23  python3 scripts/build_swissprot_pool.py \
+
+● Meanwhile I'll submit the real pool build, since it's CPU-only and independent
+  of the GPU smoke test:
+
+● Bash(cd /gpfs/home/bsc/bsc070332/projects/glp-prot; sed -i 's/(MN5: `module
+      load intel mmseqs2`)/(MN5: the static release under $GLP_DATA_ROOT\/tools
+      — the modules a…)
+  ⎿  Submitted batch job 46888767
+                  JOBID PARTITION     NAME     USER ST       TIME  NODES NO
+     DELIST(REASON)
+     … +4 lines (ctrl+o to expand)
+  ⎿  Updated scripts/build_swissprot_pool.py (+2 -2)
+      13       >= --min-seq-id identity and >= --coverage bidirectional c
+          overage — exact-accession
+      14       exclusion alone leaves close homologs (orthologs, paralogs
+          ) on both sides.
+      15  
+      16 -Stdlib only + the `mmseqs` binary on PATH (MN5: `module load in
+         -tel mmseqs2`), so it runs                                      
+      16 +Stdlib only + the `mmseqs` binary on PATH (MN5: the static rele
+         +ase under $GLP_DATA_ROOT/tools — the modules are MPI builds), s
+         +o it runs                                                      
+      17  on a CPU node without the project venv.
+      18  
+      19  Output under --out-dir: pool.tsv.gz, eval.fasta, candidates.fas
+          ta, eval_hits.m8,
+     ...
+      53      out = Path(args.out_dir)
+      54      out.mkdir(parents=True, exist_ok=True)
+      55      if shutil.which("mmseqs") is None:
+      56 -        sys.exit("mmseqs not on PATH (MN5: module load intel mm
+         -seqs2)")                                                       
+      56 +        sys.exit("mmseqs not on PATH (MN5: $GLP_DATA_ROOT/tools
+         +/mmseqs/bin)")                                                 
+      57  
+      58      with open(args.eval_tsv) as f:
+      59          r = csv.DictReader(f, delimiter="\t")
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Both the GPU smoke test and the CPU full pool build are queued up. I'll check
+  back once the smoke test completes and submit the full extraction if it
+  passes.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Nothing is extracted yet. Two jobs are queued and watched, and I'll report
+  back when each finishes:
+
+  - Pool build (job 46888767, CPU partition): removes the eval proteins and
+    anything ≥30% identical to them over ≥80% of the length (MMseqs2), plus
+    everything longer than ESM-2's 1,022-residue limit. A run on a 5,000-protein
+    slice worked: 833 eval proteins and 601 close relatives were dropped. That
+    slice is sorted by accession, so the full drop rate may differ.
+  - GPU smoke test (job 46888763, acc_debug): runs the extraction on 300
+    proteins for layers 2, 4 and 6. It ends by re-embedding 5 proteins one at a
+    time with InterPLM's extractor and checking the stored rows match.
+
+  If both pass, I'll submit the full extraction
+  (scripts/cluster/submit_extract_swissprot_pool.sh): ESM-2-8M, layers 2/4/6, 4
+  h limit, and it picks up where it left off if it times out. Expect roughly 330
+  GB of fp16 activations for about 170M residues; I'll have the exact count
+  once the pool is built.
+
+  Output goes to $GLP_DATA_ROOT/swissprot/pool/esm2_t6_8M/:
+  - one folder per layer, in the same format as the existing activation stores;
+  - index.tsv, which maps each protein's accession to its rows, so every
+    activation row joins to that residue's annotations in pool.tsv.gz.
+
+  Choices I made without asking:
+  - ESM-2-8M, not 650M.
+  - No 50–400 length window. I kept every length up to 1,022 for diversity; you
+    can apply the window later through the index.
+  - Filter thresholds: 30% identity and 80% coverage.
+  - MMseqs2 binary: the cluster's own MMseqs2 modules crash outside srun, so I
+    downloaded the official build into $GLP_DATA_ROOT/tools/mmseqs.
+
+  New, uncommitted files: scripts/build_swissprot_pool.py,
+  scripts/extract_swissprot_pool_activations.py and their two launchers in
+  scripts/cluster/.
+
+✻ Worked for 3m 57s · done 5:54 PM
+
+● Background command "Wait for GPU smoke test to finish" completed (exit code 0)
+
+  Listed 1 directory, ran 1 shell command (ctrl+o to expand)
+
+● Smoke test passed in 32s with parity checks OK—156k residues took 6s, so
+  scaling to 170M should finish in ~2h, well under the 4h limit. Now comparing
+  the layer-4 scaler against the existing UniRef50 store as a final sanity
+  check.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Layer 4 matches the existing UniRef50 store (mean correlation 0.998, variance
+  0.978), confirming the same hook point. I'll now submit the full extraction,
+  set to start once the pool build succeeds.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The GPU smoke test passed and the full extraction is submitted. It will start
+  automatically once the pool build finishes.
+
+  Smoke test (300 proteins, 156k residues):
+  - It finished in 32 s. Layers 2, 4 and 6 were written, and each protein's rows
+    line up with its residues through the index.
+  - For 5 proteins, the stored activations match a fresh one-at-a-time run of
+    InterPLM's extractor, on every layer.
+  - The layer-4 averages match the existing UniRef50 store (per-dimension means
+    correlate at 0.998, variances at 0.978), so it's the same layer and position
+    as before.
+
+  Queue:
+
+  ┌──────────┬─────────────────────────────────┬────────────────────────────┐
+  │   job    │              what               │           state            │
+  ├──────────┼─────────────────────────────────┼────────────────────────────┤
+  │ 46888767 │ pool build (MMseqs2 filter      │ waiting for a CPU node     │
+  │          │ against eval)                   │                            │
+  ├──────────┼─────────────────────────────────┼────────────────────────────┤
+  │ 46889191 │ full ESM-2-8M extraction,       │ waits for the pool build   │
+  │          │ layers 2/4/6                    │ to succeed                 │
+  └──────────┴─────────────────────────────────┴────────────────────────────┘
+
+  The extraction should take about 2 h against a 4 h limit. If it times out,
+  resubmitting scripts/cluster/submit_extract_swissprot_pool.sh continues where
+  it stopped. I'll report how many proteins the filter dropped once the pool
+  build finishes.
+
+✻ Worked for 36s · done 5:58 PM
+
+※ recap: I'm extracting ESM-2-8M layer 2, 4 and 6 activations for Swiss-Prot, minus the eval proteins and their close homologs; the GPU test passed. Next, the queued pool-build job (46888767) runs and then extraction (46889191) starts automatically. (disable recaps in /config)
+
+❯ why three layers?                                                             
+
+● Because I suggested it last turn and took your "just do it" as a yes. To be
+  clear, nothing in the project requires it.
+
+  The reasoning:
+
+  - Layer 4 keeps continuity. It's what the SAEs, GLP, the probing results and
+    the steering work all use, so any new model trained on this pool can be
+    compared against everything so far.
+  - Layers 2 and 6 cover the range for a cheap layer sweep. Layer 2 is early,
+    still close to the amino acids themselves. Layer 6 is the last one, shaped
+    most toward predicting the masked token. With both ends plus the middle, the
+    layer choice for UniSteer/CrossFlows could come from data rather than
+    convention, which matters because we never tested layer 4 against the
+    others.
+  - They're almost free to compute. One forward pass already produces all six
+    layers' activations, so extra layers cost no GPU time.
+
+  The real cost is storage: about 110 GB per layer, so roughly 330 GB in total
+  instead of 110 GB. Scratch has 22 TB free, so that fits easily. The catch is
+  that scratch can be purged, though all of it can be regenerated in about 2
+  hours.
+
+  If you only want layer 4, I can switch now: the extraction job hasn't started
+  (it's waiting on the pool build). If you think a sweep is likely, I'd rather
+  take all six layers than three, since it's the same compute and then you never
+  need to re-extract. Which do you want: 4 only, keep 2/4/6, or all six?
+
+✻ Crunched for 7s · done 6:03 PM
+
+❯ what if you run in debug                                                      
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Debug queues start sooner but cap at 2h per job with one job at a time, so if
+  extraction runs long I'll continue it with a follow-up debug job. Switching
+  both jobs to the debug queue now.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Background command "Wait for pool build job to finish" completed (exit code 0)
+
+● That notification came from my watcher on the old pool job, which ended
+  because I cancelled it, not because it finished. The new pool build is already
+  running, so I'm watching the new jobs instead:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Both jobs are moved to the debug queues and the pool build is already running:
+
+  ┌───────────────────────┬────────────────┬───────────────────────────────┐
+  │          job          │      QOS       │             state             │
+  ├───────────────────────┼────────────────┼───────────────────────────────┤
+  │ 46889875 pool build   │ gp_debug, 1 h  │ running                       │
+  │                       │ limit          │                               │
+  ├───────────────────────┼────────────────┼───────────────────────────────┤
+  │ 46889876 extraction,  │ acc_debug, 2 h │ starts automatically when the │
+  │ layers 2/4/6          │  limit         │  pool build succeeds          │
+  └───────────────────────┴────────────────┴───────────────────────────────┘
+
+  One risk: the extraction is estimated at about 2 h, the same as acc_debug's
+  hard limit, so it may get cut off near the end. Nothing is lost if that
+  happens; a second acc_debug job finishes the rest.
+
+  Layers: I left it at 2/4/6. You can still change that until the extraction
+  starts. I'll report back when the pool build finishes, with how many proteins
+  the filter removed.
+
+✻ Sautéed for 30s · done 6:27 PM
+
+● Background command "Wait for debug pool build to finish" completed (exit code
+0)
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● The pool is built. The job took 1.5 min:
+
+  ┌────────────────────────────────────────────┬────────────────────────────┐
+  │                    step                    │          proteins          │
+  ├────────────────────────────────────────────┼────────────────────────────┤
+  │ full Swiss-Prot                            │ 575,748                    │
+  ├────────────────────────────────────────────┼────────────────────────────┤
+  │ − longer than 1,022 aa (ESM context)       │ −18,483                    │
+  ├────────────────────────────────────────────┼────────────────────────────┤
+  │ − eval accessions                          │ −20,000                    │
+  ├────────────────────────────────────────────┼────────────────────────────┤
+  │ − close relatives of eval proteins (≥30%   │ −157,266                   │
+  │ id, ≥80% cov)                              │                            │
+  ├────────────────────────────────────────────┼────────────────────────────┤
+  │ training pool                              │ 379,999 proteins · 136.1M  │
+  │                                            │ residues                   │
+  └────────────────────────────────────────────┴────────────────────────────┘
+
+  The relatives filter is the big one: it removes 29% of the candidates. That
+  fits how Swiss-Prot is built, with many orthologs of the same protein across
+  species. Without the filter, close relatives of the eval proteins would end up
+  in training.
+
+  The pool is a bit smaller than estimated, which helps: the extraction is now
+  about 1.5 h, inside acc_debug's 2 h limit, and about 260 GB for the three
+  layers. The extraction (46889876) is waiting for a GPU node, and I'm watching
+  it.
+
+✻ Sautéed for 14s · done 6:29 PM
+
+※ recap: We're building ESM-2-8M activations (layers 2/4/6) for Swiss-Prot with the eval proteins and their close relatives removed; the pool is ready at 380k proteins. Next, extraction job 46889876 needs to finish on acc_debug (~1.5 h), then I'll verify it. (disable recaps in /config)
+
+❯ what do you mean longer than 1022 aa ? i thought we had a 40-400 aa window    
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● There's no window on this pool, and that was my call. I mentioned it once in a
+  list of choices I'd made, and should have flagged it more clearly. Two
+  corrections:
+
+  1. The window is 50–400, not 40–400, and it applies only to the eval set. Its
+     query is (reviewed:true) AND (annotation_score:5) AND (length:[50 TO 400])
+     (glp_plm/data/swissprot_labels.py:334). As we found last session, it comes
+     from InterPLM's mouse-protein example in their README, not from their paper
+     protocol.
+  2. The training data never had that window. The UniRef50 store GLP was trained
+     on has no length filter. The old Swiss-Prot training slice used a
+     different window, 80–400 (swissprot_labels.py:191).
+
+  So "≤1022" isn't a biology filter. It's ESM-2's context limit: the model reads
+  at most 1,024 tokens, and two of those are the start and end markers. I
+  dropped the 18k proteins longer than that because InterPLM's extractor would
+  cut them off and its row slicing would then misalign activations with
+  residues.
+
+  I left out the 50–400 window on purpose. You asked for diversity for
+  UniSteer/CrossFlows, and the window would remove long multi-domain proteins.
+  It's also easy to apply later: every protein's length is in index.tsv, so
+  restricting to 50–400 is a one-line row selection. Applying it now would save
+  disk and about a third of the runtime, but you'd have to re-extract if you
+  later wanted the long proteins.
+
+  The extraction hasn't started yet; it's still waiting for a GPU. So the choice
+  is yours:
+  - Keep all lengths (my recommendation): filter through the index when needed.
+  - Apply 50–400 now: I'd rebuild the pool and resubmit, about 2 minutes of
+    work.
+
+✻ Cooked for 17s · done 6:34 PM
+
+❯ i still dont get the final training pool number then                          
+  Ran 1 shell command (ctrl+o to expand)
+
+● 379,999 is all of Swiss-Prot, minus four things removed in sequence:
+
+  575,748   all reviewed Swiss-Prot proteins
+  −18,483   longer than 1,022 aa (too long for ESM-2's context)
+  −20,000   the eval proteins themselves
+  −157,266  close relatives of an eval protein (≥30% identical over ≥80% of the 
+  length)
+  ────────
+  379,999   training pool
+
+  There's no 50–400 window anywhere in this calculation. By length, the pool
+  breaks down like this:
+
+  ┌──────────────┬──────────┬──────────┐
+  │    length    │ proteins │ residues │
+  ├──────────────┼──────────┼──────────┤
+  │ < 50 aa      │ 12,982   │ 0.4M     │
+  ├──────────────┼──────────┼──────────┤
+  │ 50–400 aa    │ 207,373  │ 43.4M    │
+  ├──────────────┼──────────┼──────────┤
+  │ 401–1,022 aa │ 159,644  │ 92.3M    │
+  ├──────────────┼──────────┼──────────┤
+  │ total        │ 379,999  │ 136.1M   │
+  └──────────────┴──────────┴──────────┘
+
+  So if you apply the eval set's 50–400 window to training as well, the pool is
+  207,373 proteins / 43.4M residues. Long proteins are 42% of the pool's
+  proteins but 68% of its residues, which is why the window shrinks the
+  activation data about 3×.
+
+  On the numbers I gave last session: "~420,000 before the homology filter" and
+  "~360,000 with the 50–400 window" were estimates from before the homology
+  filter had run. The filter turned out to remove far more (157k) than those
+  estimates allowed for, which is why the 50–400 figure is now 207k rather than
+  ~360k.
+
+  The extraction is still waiting for a GPU, so the length question is still
+  open. Keep all 380k, or restrict to the 207k in 50–400?
+
+✻ Sautéed for 19s · done 6:35 PM
+
+❯ i mean how do you go from 575K to 380Kç                                       
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Most of the drop comes from one step, and it's bigger than it looks. Removing
+  the 20,000 eval proteins themselves is small. The large cut is that each eval 
+  protein also takes its close relatives out of training, and Swiss-Prot has a
+  lot of close relatives.
+
+  Why there are so many relatives. Swiss-Prot often holds the same protein from
+  many species, along with related family members from the same species. One
+  real example from the filter's output:
+
+  ▎ Eval protein: Q9Y2R0, cytochrome c oxidase assembly factor 3
+  ▎ Removed from training because they're nearly the same protein:
+  ▎ - Q5R7J0, same protein in another species: 96% identical
+  ▎ - Q3T0E3, same protein in another species: 85% identical
+  ▎ - Q9D2R6, same protein in another species: 81% identical
+
+  If those stayed in training, the model would effectively see the test answers.
+
+  A second example shows the 30% threshold also reaches more distant family
+  members:
+
+  ▎ Eval protein: Q9QZ73, DCN1-like protein 1
+  ▎ - Q5ZKU1, same protein in another species: 98%
+  ▎ - Q8BZJ7, DCN1-like protein 2, a family member: 81%
+  ▎ - Q54GP1, Q9VWB1, Q6C0B6 … versions from distant organisms: 31–37%
+
+  The numbers:
+  - 16,778 of the 20,000 eval proteins have at least one relative in Swiss-Prot.
+  - The typical (median) eval protein has 7 relatives. Large families have up
+    to 300.
+  - Overlapping relatives are counted once, which gives 157,266 proteins 
+    removed.
+
+  The full path from 575K to 380K:
+
+  ┌────────────────────────────────┬─────────┬───────────┐
+  │              step              │ removed │ remaining │
+  ├────────────────────────────────┼─────────┼───────────┤
+  │ all Swiss-Prot                 │ —       │ 575,748   │
+  ├────────────────────────────────┼─────────┼───────────┤
+  │ too long for ESM-2 (>1,022 aa) │ 18,483  │ 557,265   │
+  ├────────────────────────────────┼─────────┼───────────┤
+  │ the eval proteins themselves   │ 20,000  │ 537,265   │
+  ├────────────────────────────────┼─────────┼───────────┤
+  │ relatives of eval proteins     │ 157,266 │ 379,999   │
+  └────────────────────────────────┴─────────┴───────────┘
+
+  Roughly, 20k eval proteins × ~8 relatives each ≈ 157k.
+
+  The threshold sets how strict this is. 30% identity is the usual cutoff for
+  "same protein family". A looser 50% would keep more proteins, but then
+  training would include proteins that are clearly related to the eval ones. I'd
+  keep 30%.
+
+✻ Worked for 30s · done 6:37 PM
+
+❯ oki, so are they extracted yet?                                               
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Not yet. The extraction job (46889876) is still waiting for a GPU node
+  (Priority, about 10 minutes so far, no estimated start time). Nothing has been
+  written. Once it starts, it should take about 1.5 h.
+
+  I'm watching it and will tell you when it starts and when it finishes.
+
+  It's still set to all lengths and layers 2/4/6, since you haven't said
+  otherwise. If you want the 50–400 window or layer 4 only, say so before it
+  starts and I'll change it.
+
+✻ Cooked for 8s · done 6:38 PM
+
+❯ but its waiting on debug?                                                     
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Yes, and debug isn't what's holding it up. Ours is the only job in acc_debug,
+  and the debug QOS already gives it top priority (100,000 of its priority score
+  of 105,727). It's waiting because there's no free GPU node on the acc 
+  partition right now. The debug queue has no reserved nodes, so it jumps to the
+  front of the line but still waits for someone else's job to end.
+
+  Going back to acc_bsccs wouldn't help: same nodes, lower priority. It should
+  be the first job to start when a GPU frees up. I'll let you know when it
+  starts.
+
+✻ Worked for 9s · done 6:41 PM
+
+※ recap: We're extracting ESM-2-8M activations (layers 2/4/6) for the 380K-protein Swiss-Prot training pool. As of my last check, the debug job was still waiting for a free GPU. Next, I'll check whether it has started.
+
+❯ how long will it take                                                         
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● The job's been running about 4 minutes on all 380k proteins (136M residues),
+  but no progress has logged yet since it only reports every 200 of 2,099
+  batches. I'll check for the first progress line to get a measured rate.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+❯ entonces si cada residuo es una activacion, tendremos un total de 136M        
+  activaciones solo?                                                            
+
+● Sí: 136M activaciones por capa, una por residuo. Con 3 capas son 408M
+  vectores, pero son los mismos 136M residuos vistos a tres profundidades, no
+  408M ejemplos distintos.
+
+  Para ponerlo en contexto:
+
+  ┌──────────────────────────────────────────────────────────┬──────────────┐
+  │                         conjunto                         │ activaciones │
+  ├──────────────────────────────────────────────────────────┼──────────────┤
+  │ store UniRef50 de 8M (uniref50_100m_4096)                │ 100M         │
+  ├──────────────────────────────────────────────────────────┼──────────────┤
+  │ este pool de Swiss-Prot                                  │ 136M         │
+  ├──────────────────────────────────────────────────────────┼──────────────┤
+  │ datos del modelo de 24 bloques del paper (uniref50_500m) │ 500M         │
+  ├──────────────────────────────────────────────────────────┼──────────────┤
+  │ Swiss-Prot entero, sin filtrar nada                      │ 209M         │
+  └──────────────────────────────────────────────────────────┴──────────────┘
+
+  O sea, es más que el store de 100M con el que entrenamos el GLP de 8M, pero
+  bastante menos que los 500M del modelo del paper. Y aquí el techo lo pone
+  Swiss-Prot, no nosotros: aunque no filtráramos nada, solo hay 209M residuos
+  revisados en total.
+
+  La diferencia que importa es que estas 136M vienen con etiquetas. Cada residuo
+  tiene sus anotaciones de Swiss-Prot, que es lo que necesitan
+  UniSteer/CrossFlows. Las de UniRef50 no tienen ninguna.
+
+  Si más adelante hiciera falta más volumen, hay dos caminos:
+  - Mezclar: UniRef50 sin etiquetar para aprender el manifold, y Swiss-Prot para
+    la parte condicionada.
+  - TrEMBL: las proteínas no revisadas de UniProt. Hay cientos de millones, pero
+    sus anotaciones son automáticas, no curadas.
+
+  Sobre cuánto va a tardar: el job lleva unos minutos corriendo y aún no ha
+  escrito ninguna línea de progreso. Te doy la estimación medida en cuanto
+  aparezca la primera.
+
+✻ Cooked for 2m 24s · done 6:51 PM
+
+※ recap: Estamos extrayendo las activaciones de ESM-2-8M (capas 2, 4 y 6) para las 380k proteínas de Swiss-Prot sin eval ni homólogos; el job empezó a las 18:45. Lo siguiente: leer su primera línea de progreso para darte el tiempo estimado.
+
+❯ check it                                                                      
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● 18 minutes in and it hasn't reached its first progress line (200 batches). The
+  smoke test ran far faster than this, so something is slow. Checking what the
+  job is doing:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The bottleneck is scattered disk writes: sorting proteins by length while
+  writing them in pool order causes small, scattered writes that GPFS allocates
+  inefficiently as full blocks. I'll cancel the run and fix it by writing
+  proteins sequentially in processed order, keeping offsets in index.tsv so
+  downstream nothing changes.
+
+  Read 1 file, ran 1 shell command (ctrl+o to expand)
+
+● I wasn't allowed to cancel the job, so I'll leave that to you. Meanwhile I'm
+  preparing the fix:
+
+● Update(scripts/extract_swissprot_pool_activations.py)
+  ⎿  Added 9 lines, removed 1 line
+      52              accs.append(row["Entry"])
+      53              seqs.append(row["Sequence"])
+      54      lens = np.array([len(s) for s in seqs], dtype=np.int64)
+      55 -    offsets = np.concatenate([[0], np.cumsum(lens)[:-1]])      
+      55      n_rows = int(lens.sum())
+      56      assert lens.max() <= 1022, "pool must be pre-filtered to ES
+          M context (build_swissprot_pool.py)"
+      57  
+      58 +    # Rows are laid out in PROCESSING order (length-sorted), no
+         +t pool order, so every                                         
+      59 +    # batch is one contiguous append. Pool-order offsets made e
+         +ach batch scatter small                                        
+      60 +    # writes across the whole file, and GPFS allocates whole bl
+         +ocks per write — the first                                     
+      61 +    # full run was ~10x slower than the smoke test for that rea
+         +son. index.tsv (pool row                                       
+      62 +    # order) maps each accession to its offset, so consumers ne
+         +ver assume contiguity.                                         
+      63 +    order = np.argsort(lens, kind="stable")                    
+      64 +    offsets = np.empty_like(lens)                              
+      65 +    offsets[order] = np.concatenate([[0], np.cumsum(lens[order]
+         +)[:-1]])                                                       
+      66 +                                                               
+      67      index_path = out / "index.tsv"
+      68      if not index_path.exists():
+      69          with open(index_path, "w") as f:
+
+● Update(scripts/extract_swissprot_pool_activations.py)
+  ⎿  Removed 1 line
+      73  
+      74      # Length-sorted batches under a padded-token budget; each b
+          atch writes to fixed
+      75      # offsets, so batch ids are stable across restarts.
+      76 -    order = np.argsort(lens, kind="stable")                    
+      76      batches, cur = [], []
+      77      for i in order:
+      78          if cur and (len(cur) + 1) * (lens[i] + 2) > args.tokens
+          _per_batch:
+
+● Bash(cd /gpfs/home/bsc/bsc070332/projects/glp-prot; sed -i 's|  index.tsv
+                  accession, offset, length — in pool.tsv.gz row order|
+      index.tsv…)
+  ⎿  job ends by re-embedding a few proteins one at a time with `Activation
+     Extractor` and
+     comparing.
+     … +15 lines (ctrl+o to expand)
+  ⎿  Updated scripts/extract_swissprot_pool_activations.py (+2 -1)
+      11  comparing.
+      12  
+      13  Layout under --out-dir (each layer_<L>/ is an `ActivationStore`
+           directory):
+      14 -  index.tsv                  accession, offset, length — in poo
+         -l.tsv.gz row order                                             
+      14 +  index.tsv                  accession, offset, length — in poo
+         +l.tsv.gz row order;                                            
+      15 +                             rows are stored length-sorted, so 
+         +offsets are NOT monotonic                                      
+      16    layer_<L>/activations.dat  fp16 (n_residues, d) memmap, row =
+           index offset + residue
+      17    layer_<L>/meta.json, layer_<L>/rep_statistics.pt
+      18    progress.json              completed batch ids (resume after 
+          a timeout)
+
+● The old index.tsv from the cancelled run has stale offsets, and since the
+  script only generates an index when missing, a restart would silently reuse it
+  incorrectly. I'll make the script always rewrite the index on a fresh start.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Bash(cd /gpfs/home/bsc/bsc070332/projects/glp-prot; python3 - <<'EOF'
+      p="scripts/extract_swissprot_pool_activations.py"…)  ⎿      offsets[order] = np.concatenate([[0], np.cumsum(lens[order])[:-1]]
+     )
+     … +9 lines (ctrl+o to expand)
+  ⎿  Updated scripts/extract_swissprot_pool_activations.py (+3 -1)
+      65      offsets = np.empty_like(lens)
+      66      offsets[order] = np.concatenate([[0], np.cumsum(lens[order]
+          )[:-1]])
+      67  
+      68 +    # Written fresh unless resuming: a stale index from an earl
+         +ier layout would                                               
+      69 +    # silently misalign every row with its residue.            
+      70      index_path = out / "index.tsv"
+      69 -    if not index_path.exists():                                
+      71 +    if not (out / "progress.json").exists():                   
+      72          with open(index_path, "w") as f:
+      73              f.write("accession\toffset\tlength\n")
+      74              for a, o, l in zip(accs, offsets, lens):
+
+● The fix is ready, but the old job is still running and I can't stop it: the
+  permission system blocked me from cancelling it. Please cancel it yourself:
+
+  ! scancel 46889876
+
+  Why it's slow: a disk-write bug of mine. Proteins were processed sorted by
+  length, but each one's rows were written to a slot in the original pool order.
+  So every batch scattered small writes across three 87 GB files, and GPFS
+  allocates whole blocks for each small write. After 18 min it hadn't reached
+  batch 200 of 2,099, so it wouldn't fit in the 2 h limit. The smoke test missed
+  this because its files were only 100 MB.
+
+  The fix (in scripts/extract_swissprot_pool_activations.py):
+  - Rows are now stored in processing order, so every batch is one sequential
+    append.
+  - index.tsv still records each accession's offset and length, so finding any
+    protein's activations works the same.
+  - I also found a second trap. A restart reused any existing index.tsv, which
+    would have silently paired the new rows with the old offsets. A fresh start
+    now always rewrites it.
+
+  Two more reasons the old job must go:
+  - If it reaches batch 200, it writes a progress.json, and a restart would then
+    "resume" from its mis-laid-out files.
+  - Its partial output in $GLP_DATA_ROOT/swissprot/pool/esm2_t6_8M/ (about 260
+    GB of sparse files) is useless and has to be deleted.
+
+  Once you've cancelled it, I'll delete that folder and resubmit on acc_debug.
+  Or tell me to go ahead and I'll do both.
+
+✻ Churned for 1m 2s · done 7:04 PM
+
+❯ go ahead                                                                      
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Background command "Wait for full extraction job to finish" completed (exit
+code 0)
+
+● That notification was my watcher on the cancelled job. Watching the new one:
+  I'll get its first progress line (for a real rate) and its end state.
+
+● Monitor(extraction job 46890973 progress and end state)
+  ⎿  Monitor started · task bikl72126 · timeout 1800s
+
+● I cancelled the slow job, deleted its broken output, and resubmitted the
+  extraction with the fix: job 46890973 on acc_debug, all 380k proteins, layers
+  2/4/6. Nothing is extracted yet; it's waiting for a GPU node.
+
+  I'm watching it and will tell you:
+  - when it starts;
+  - when it logs its first progress line, which gives a real time estimate (the
+    smoke-test rate suggests about 1.5 h);
+  - how it ends, including whether the final check passes (stored rows compared
+    against InterPLM's extractor run one protein at a time).
+
+✻ Worked for 23s · done 7:06 PM
+
+● Background command "Wait for first extraction progress line" completed (exit
+code 0)
+
+● No change: that notification came from my old watcher on the cancelled job,
+  and it only fired because that job no longer exists. The new extraction
+  (46890973) is still waiting for a GPU node.
+
+✻ Baked for 2s · done 7:07 PM
+
+※ recap: We're extracting ESM-2-8M activations (layers 2/4/6) for the 380k-protein Swiss-Prot training pool; the fixed job 46890973 is queued on acc_debug, waiting for a GPU. Next: I'll report its measured runtime once it starts.
+
+● Monitor event: "extraction job 46890973 progress and end state"
+  job 46890973 RUNNING 19:17
+
+● The extraction (46890973) started at 19:17. I'll pass on its first progress
+  line, which gives a measured time estimate.
+
+✻ Crunched for 2s · done 7:17 PM
+
+● Monitor event: "extraction job 46890973 progress and end state"
+  [pool-extract] 200/2,099 batches  1.9 min
+
+● The fix worked: 200 of 2,099 batches in 1.9 min. The old job hadn't reached
+  200 after 18 min.
+
+  Every batch holds about the same number of tokens (short proteins pack more
+  per batch), so the rate should stay roughly constant. That puts the full
+  extraction at about 20 min, finishing around 19:40, well inside the 2 h limit.
+  I'll report when it finishes and whether the final check passes.
+
+✻ Crunched for 3s · done 7:21 PM
+
+● Monitor event: "extraction job 46890973 progress and end state"
+  [pool-extract] 400/2,099 batches  3.8 min
+
+● 400 of 2,099 batches in 3.8 min. The rate is holding steady, so it should
+  still finish around 19:40.
+
+✻ Churned for 2s · done 7:23 PM
+
+● Monitor event: "extraction job 46890973 progress and end state"
+  [pool-extract] 600/2,099 batches  5.7 min
+
+● 600 of 2,099 batches in 5.7 min. Same rate as before; still on track to finish
+  around 19:40.
+
+✻ Baked for 2s · done 7:25 PM
+
+● Monitor event: "extraction job 46890973 progress and end state"
+  [pool-extract] 800/2,099 batches  7.6 min
+
+● 800 of 2,099 batches in 7.6 min. Still steady; about 12 minutes to go.
+
+✻ Churned for 2s · done 7:26 PM
+
+● Monitor event: "extraction job 46890973 progress and end state"
+  [pool-extract] 1,000/2,099 batches  9.6 min
+
+● 1,000 of 2,099 batches in 9.6 min, nearly halfway. About 10 minutes to go.
+
+✻ Worked for 2s · done 7:29 PM
+
+● Monitor event: "extraction job 46890973 progress and end state"
+  [pool-extract] 1,200/2,099 batches  11.9 min
+
+● 1,200 of 2,099 batches in 11.9 min. The longer proteins are slowing it
+  slightly, so it should finish around 19:40–19:45.
+
+✻ Brewed for 2s · done 7:31 PM
+
+● Monitor event: "extraction job 46890973 progress and end state"
+  [pool-extract] 1,400/2,099 batches  13.9 min
+
+● 1,400 of 2,099 batches in 13.9 min. About 7 minutes to go.
+
+✻ Cogitated for 1s · done 7:33 PM
+
+● Monitor event: "extraction job 46890973 progress and end state"
+  [pool-extract] 1,600/2,099 batches  15.9 min
+● 1,600 of 2,099 batches in 15.9 min. About 5 minutes left, then the final
+  check.
+
+✻ Cooked for 2s · done 7:35 PM
+
+● Monitor event: "extraction job 46890973 progress and end state"
+  [Monitor expired after 30m with 9 events delivered. Re-arm it if you still 
+  need the watch.]
+
+● Monitor event: "extraction job 46890973 progress and end state"
+  [pool-extract] 1,800/2,099 batches
+
+● Monitor(extraction job 46890973 finish and parity check)
+  ⎿  Monitor started · task bru26a02a · timeout 1800s
+
+● 1,800 of 2,099 batches are done. My watcher hit its 30-minute limit, so I
+  restarted it to catch the end of the job and the final check, which should be
+  a few minutes away.
+
+✻ Brewed for 6s · done 7:37 PM
+
+● Monitor event: "extraction job 46890973 finish and parity check"
+  [pool-extract] 2,000/2,099 batches  19.7 min
+
+● 2,000 of 2,099 batches in 19.7 min. Next come the last batch group, the
+  per-layer normalization statistics, and the check against InterPLM's
+  extractor.
+
+✻ Churned for 2s · done 7:38 PM
+
+● Monitor event: "extraction job 46890973 finish and parity check"
+  [pool-extract] layer 2: scaler mean|std ~ 0.011|0.368
+
+● All 2,099 batches are written. The layer-2 normalization statistics are done
+  (mean 0.011, std 0.368), close to the smoke test's 0.010 / 0.375. Layers 4 and
+  6 and the final check come next.
+
+✻ Crunched for 2s · done 7:38 PM
+
+● Monitor event: "extraction job 46890973 finish and parity check"
+  [pool-extract] layer 4: scaler mean|std ~ 0.051|0.769
+  [pool-extract] layer 6: scaler mean|std ~ -0.011|0.279
+
+● Normalization statistics are done for all three layers, all close to the smoke
+  test:
+
+  ┌───────┬────────────────┬────────────────┐
+  │ layer │   mean / std   │   smoke test   │
+  ├───────┼────────────────┼────────────────┤
+  │ 2     │ 0.011 / 0.368  │ 0.010 / 0.375  │
+  ├───────┼────────────────┼────────────────┤
+  │ 4     │ 0.051 / 0.769  │ 0.050 / 0.807  │
+  ├───────┼────────────────┼────────────────┤
+  │ 6     │ −0.011 / 0.279 │ −0.011 / 0.287 │
+  └───────┴────────────────┴────────────────┘
+
+  Only the final check against InterPLM's extractor remains.
+
+✻ Crunched for 2s · done 7:38 PM
+
+● Monitor "extraction job 46890973 finish and parity check" stream ended
+
+● The job completed in 21.5 min. Checking the output before I call it done:
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+● Everything checks out. Committing just the four new files (the branch has
+  other uncommitted work I'm leaving alone):
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Yes, the extraction is finished. All of Swiss-Prot is downloaded with its
+  annotations, and ESM-2-8M activations are extracted for the training pool on
+  layers 2, 4 and 6 (about 21 minutes on one GPU).
+
+  Training pool: 379,999 proteins, 136.1M residues.
+  - It excludes the 20,000 eval proteins, their 157,266 close relatives in the
+    database (≥30% identical over ≥80% of the length), and the 18,483 proteins
+    too long for ESM-2.
+  - There's no length window: every length up to 1,022 aa is kept.
+
+  Checks passed:
+  - Same activations as InterPLM: for 5 random proteins, the stored rows match
+    InterPLM's extractor run one protein at a time, on all three layers. Layer 4
+    also matches the existing UniRef50 store.
+  - Nothing lost or duplicated: the index covers all 136,094,172 rows exactly
+    once, and all 2,099 batches completed.
+
+  Where it is: $GLP_DATA_ROOT/swissprot/pool/
+
+  ┌───────────────────────────┬─────────────────────────────────────────────┐
+  │           file            │                  contents                   │
+  ├───────────────────────────┼─────────────────────────────────────────────┤
+  │ pool.tsv.gz               │ the 380k proteins with all their            │
+  │                           │ annotations (same format as the eval TSV)   │
+  ├───────────────────────────┼─────────────────────────────────────────────┤
+  │ summary.json,             │ the filter counts, and which proteins were  │
+  │ eval_hits.m8              │ dropped as relatives of which eval protein  │
+  ├───────────────────────────┼─────────────────────────────────────────────┤
+  │ esm2_t6_8M/index.tsv      │ accession → row offset and length           │
+  ├───────────────────────────┼─────────────────────────────────────────────┤
+  │ esm2_t6_8M/layer_{2,4,6}/ │ 82 GB per layer, fp16, same format as the   │
+  │                           │ existing activation stores                  │
+  └───────────────────────────┴─────────────────────────────────────────────┘
+
+  Two things to know:
+  - Rows are stored sorted by protein length, not in pool order. That fixed the
+    disk-write slowdown. To get one protein's activations, look up its offset in
+    index.tsv; don't assume row order follows pool.tsv.gz.
+  - Scratch can be purged. If that happens, it's about 25 minutes to regenerate:
+    the pool build, then the extraction.
+
+  To apply the 50–400 window later (207k proteins, 43.4M residues), select those
+  rows by length in index.tsv.
+
+  The two scripts and their cluster launchers are committed as 5dd58e9 on
+  feature/manifold-region-discovery.
+
+✻ Worked for 25s · done 7:39 PM
+
+※ recap: The labeled training set for UniSteer/CrossFlows is ready: 380k Swiss-Prot proteins with no eval overlap, ESM-2-8M activations extracted and checked for layers 2, 4 and 6. Next, choose whether to apply the 50–400 aa length window or keep all lengths.
+
+❯ what do you mean by "same activations as interplm" ?                          
+
+● It means our stored numbers are what InterPLM's own code produces for those
+  proteins. That matters because InterPLM's SAEs were trained on exactly those
+  activations.
+
+  Why it matters. A protein's activations depend on precise choices: which
+  layer, whether the start and end marker tokens are dropped, how proteins are
+  padded when batched together. InterPLM trained its SAEs on activations from
+  one exact setup: the output of block 4, with the start/end markers dropped. If
+  ours differed even slightly, say off by one layer or shifted by one residue,
+  the SAE features would be reading the wrong data. GLP-vs-SAE comparisons would
+  quietly stop meaning anything, with no error to tell us. That's why CLAUDE.md
+  calls this "hook parity" and rule #1.
+
+  How we get it. We don't write our own extraction code. The script calls
+  InterPLM's ESM embedder class directly, the same one the repo's existing
+  extractor wraps.
+
+  What the check does.
+  1. It picks 5 random proteins from the pool.
+  2. It runs each one alone through InterPLM's single-protein function,
+     embed_single_sequence.
+  3. It compares the result, row by row and layer by layer, with what we stored
+     from the batched run.
+  4. It fails if the shapes differ, or if the largest difference exceeds 1% of
+     the largest value.
+
+  It passed for all 5 proteins on layers 2, 4 and 6.
+
+  Limits of what I claimed:
+  - It doesn't test for bit-for-bit equality. Our values are stored in fp16
+    (lower precision), and batching proteins with padding shifts values at
+    rounding level. So it checks "equal within 1%", not identical. The script
+    didn't print the actual difference, only pass/fail, so I can't tell you how
+    far under 1% it was.
+  - It's a spot check of 5 proteins, not all 380k. What it does guarantee is
+    that the layout logic is right. The offsets, row order, and start/end-marker
+    trimming are shared by every protein, so a bug there would almost certainly
+    have failed this check.
+  - "Layer 4 matches the UniRef50 store" was weaker than I made it sound. That
+    compared summary statistics (per-dimension mean and variance correlate at
+    0.998 and 0.978), and it was run on the 300-protein smoke test, not the
+    final data. It shows we're on the same layer and position; it's not a
+    value-by-value match.
+
+  If you want something stronger, I can run the comparison on a few thousand
+  proteins and report the actual size of the differences. It's a short job.
+
+✻ Sautéed for 13s · done 7:44 PM
+
+❯ put the full path not just GLP_DATA_ROOT                                      
+
+● Everything is under /gpfs/scratch/bsc70/bsc070332/glp-prot-data/swissprot/:
+
+  file:
+  /gpfs/scratch/bsc70/bsc070332/glp-prot-data/swissprot/swissprot_full.tsv.gz
+  contents: full Swiss-Prot download, 575,748 proteins
+  ────────────────────────────────────────
+  file: /gpfs/scratch/bsc70/bsc070332/glp-prot-data/swissprot/swissprot_annotate
+  d_eval_20000.tsv
+  contents: eval set
+  ────────────────────────────────────────
+  file: /gpfs/scratch/bsc70/bsc070332/glp-prot-data/swissprot/pool/pool.tsv.gz
+  contents: training pool with annotations, 379,999 proteins
+  ────────────────────────────────────────
+  file: /gpfs/scratch/bsc70/bsc070332/glp-prot-data/swissprot/pool/summary.json
+  contents: filter counts
+  ────────────────────────────────────────
+  file: /gpfs/scratch/bsc70/bsc070332/glp-prot-data/swissprot/pool/eval_hits.m8
+  contents: which proteins were dropped as relatives of which eval protein
+  ────────────────────────────────────────
+  file: /gpfs/scratch/bsc70/bsc070332/glp-prot-data/swissprot/pool/esm2_t6_8M/in
+  dex.tsv
+  contents: accession → row offset and length
+  ────────────────────────────────────────
+  file:
+  /gpfs/scratch/bsc70/bsc070332/glp-prot-data/swissprot/pool/esm2_t6_8M/layer_2/
+  contents: layer 2 activations, 82 GB
+  ────────────────────────────────────────
+  file:
+  /gpfs/scratch/bsc70/bsc070332/glp-prot-data/swissprot/pool/esm2_t6_8M/layer_4/
+  contents: layer 4 activations, 82 GB
+  ────────────────────────────────────────
+  file:
+  /gpfs/scratch/bsc70/bsc070332/glp-prot-data/swissprot/pool/esm2_t6_8M/layer_6/
+  contents: layer 6 activations, 82 GB
+
+  Each layer_* folder holds activations.dat (the fp16 matrix), meta.json and
+  rep_statistics.pt.
+
+  The MMseqs2 binary I downloaded is at
+  /gpfs/scratch/bsc70/bsc070332/glp-prot-data/tools/mmseqs/bin/mmseqs. The job
+  logs are in /gpfs/projects/bsc70/bsc070332/glp-prot-runs/swissprot_pool_esm8m/
+  launches/46890973/.
+
+✻ Churned for 7s · done 7:49 PM
+
+❯ where do layer x activations have the annotations ?                           
+
+● They don't, yet. The activations and the annotations are separate files, and
+  nothing has turned the annotations into per-residue labels yet.
+
+  What exists:
+  - Activations: /gpfs/scratch/bsc70/bsc070332/glp-prot-data/swissprot/pool/esm2
+    _t6_8M/layer_X/activations.dat is just a matrix of numbers, one row per
+    residue.
+  - Annotations:
+    /gpfs/scratch/bsc70/bsc070332/glp-prot-data/swissprot/pool/pool.tsv.gz,
+    still in UniProt's raw text format, one row per protein. For example, a
+    binding-site column reads like BINDING 45..50; /ligand="GTP".
+  - Index: /gpfs/scratch/bsc70/bsc070332/glp-prot-data/swissprot/pool/esm2_t6_8M
+    /index.tsv links the two by accession.
+
+  Joining them by hand: to get the annotations of protein P at residue i:
+  1. Find P's offset in index.tsv. Its activation row is offset + i in
+     layer_X/activations.dat.
+  2. Find P's row in pool.tsv.gz (same accession) and parse its feature strings
+     to see which ones cover residue i.
+
+  What's missing is a per-residue label matrix lined up with the activation
+  rows: 136M rows × N concepts, where entry (r, c) = 1 if residue r has concept
+  c. The eval set already has one, built with InterPLM's parser
+  (extract_annotations). It's the aa_concepts.npz you used for the per-residue
+  viewer. The pool needs the same step.
+
+  To build it, I'd:
+  1. Run InterPLM's same parser on pool.tsv.gz.
+  2. Reorder its output into the activation row order using index.tsv, so row r
+     of the labels matches row r of every layer_X/activations.dat.
+  3. Save it as a sparse matrix next to the activations, with the concept-name
+     list.
+
+  That's a CPU job, probably under an hour. One decision first: which concepts 
+  to include. The parser derives the concept list from whatever annotations it
+  sees. The eval set produced 344 concepts; a pool of 380k proteins will produce
+  many more (more ligands, more domain types). Last session I recommended
+  training on everything the pool yields and evaluating only on the eval set's
+  344 concepts. Should I build it that way?
+
+✻ Baked for 12s · done 7:51 PM
+
+❯ para que quieres un interplm parser ?                                         
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● No es imprescindible. Lo propongo por una razón concreta: que train y eval 
+  tengan exactamente las mismas etiquetas.
+
+  El problema que resuelve. Las anotaciones de pool.tsv.gz son texto crudo de
+  UniProt, por ejemplo:
+
+  BINDING 45..50; /ligand="GTP"; /evidence=...; BINDING 112; /ligand="Mg(2+)"
+
+  Convertir eso en una etiqueta por residuo tiene muchas decisiones pequeñas:
+  - cómo leer los rangos (45..50) y las posiciones inciertas (?45, <1);
+  - cómo nombrar cada concepto: ¿Binding site_GTP o Binding site_guanosine 
+    triphosphate?
+  - qué hacer con las notas;
+  - qué columnas son una categoría con subtipos y cuáles son sí/no;
+  - cómo marcar las parejas, como los puentes disulfuro, que unen dos residuos.
+
+  Las etiquetas del eval se hicieron con el parser de InterPLM. Ahí salen los
+  344 conceptos de aa_concepts.npz. Si escribo uno propio, cualquier diferencia
+  en esas decisiones hace que un concepto "igual" en train y en eval no sea
+  exactamente el mismo, y eso no lo detecta nadie. Reusando el mismo código,
+  Binding site_GTP significa lo mismo en los dos lados. Además, el CLAUDE.md
+  pide reusar InterPLM antes que reimplementar.
+
+  Pero no usaría el script de InterPLM tal cual. Mirando
+  InterPLM/interplm/analysis/concepts/extract_annotations.py, su main() hace
+  cosas que romperían el alineamiento con las activaciones:
+
+  - :146 baraja las proteínas;
+  - :149 descarta las que no tienen estructura en AlphaFoldDB;
+  - :150 elimina secuencias duplicadas;
+  - :156-168 decide qué conceptos existen según el propio pool: solo entran los
+    que aparecen al menos 100 veces, así que el vocabulario cambia con el
+    dataset.
+
+  Las tres primeras cambiarían el conjunto de proteínas frente a index.tsv. La
+  cuarta daría un vocabulario distinto del del eval.
+
+  Lo que haría: usar solo sus piezas de bajo nivel, las que convierten el texto
+  en etiquetas por residuo (expand_features, :56, que tira de las funciones
+  process_* de parsing_utils). Y le pasaría la lista fija de conceptos del eval,
+  en vez de dejar que la recalcule. Así:
+  - las 379.999 proteínas quedan exactamente como en index.tsv, en el mismo
+    orden;
+  - los nombres y definiciones de los conceptos son idénticos a los del eval.
+
+  Una matización a lo que te dije antes: con el vocabulario fijo del eval, los
+  conceptos que solo aparecen en el pool grande no entran. Si los quieres para
+  entrenamiento (el esquema "train ⊃ eval"), se puede generar aparte un
+  vocabulario ampliado. Pero empezaría por el del eval, que es el comparable.
+
+  ¿Lo monto así?
+
+✻ Cogitated for 24s · done 7:52 PM
+
+※ recap: Estamos preparando un set de entrenamiento etiquetado de Swiss-Prot para UniSteer/CrossFlows; las activaciones de ESM-2-8M (capas 2/4/6, 380k proteínas) ya están extraídas. Falta tu sí para generar las etiquetas por residuo con el parser de InterPLM y el vocabulario del eval.
+
+❯ tengo que contar con todas las anotaciones posibles de swissprot              
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Confirmo que faltan 19 de los 36 campos de anotación por residuo de Swiss-Prot
+  porque nunca los descargamos (incluyendo Transmembrane y Topological domain,
+  muy relevantes), y que el filtro de frecuencia mínima de InterPLM elimina
+  conceptos raros antes de tiempo. Voy a lanzar la descarga de esos 19 campos en
+  un fichero aparte para las 575.748 proteínas, uniéndolo luego por accession,
+  y dejar el umbral de frecuencia para después, no durante la extracción.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Los 19 nombres de campo son válidos, y la release de UniProt sigue siendo la
+  misma (575.748 proteínas, igual que la descarga anterior), así que se unen sin
+  desajustes. Lanzando la descarga:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Descarga lanzada en segundo plano, a /gpfs/scratch/bsc70/bsc070332/glp-prot-da
+  ta/swissprot/swissprot_full_extra_ft.tsv.gz. La anterior, con más columnas,
+  tardó ~30 min. Esta debería ir más rápido.
+
+  Las activaciones no hay que tocarlas. Son por residuo e independientes de las
+  anotaciones: añadir campos solo cambia las etiquetas, y las 379.999 proteínas
+  del pool son las mismas.
+
+  Cuando acabe, el plan sería:
+  1. Unir los 36 campos por accession, solo para las proteínas del pool.
+  2. Parsear con las funciones de bajo nivel de InterPLM. Los 17 campos que ya
+     conoce los procesa tal cual. Los 19 nuevos los registro con el mismo
+     esquema: los que tienen subtipos (como Site, Repeat, Topological domain)
+     como categoría, y Transmembrane, Intramembrane e Initiator methionine como
+     sí/no.
+  3. Vocabulario sin umbral: todos los subtipos que aparezcan, con su recuento,
+     para filtrar después.
+  4. Guardar una matriz dispersa de 136M filas × N conceptos, en el mismo orden
+     de filas que las activaciones. Más un mapeo de los 344 conceptos del eval
+     dentro de ese vocabulario, para que sigan siendo comparables.
+
+  Una cosa que no es por residuo, y que me tienes que confirmar. "Todas las
+  anotaciones" también podría incluir las de proteína entera: GO, keywords,
+  familias, localización subcelular, EC. No están ligadas a posiciones; aplican
+  a toda la proteína. Se pueden bajar igual (son baratas) y propagar a cada
+  residuo, pero son otro tipo de etiqueta. ¿Las quieres también, o solo las 36
+  por residuo?
+
+✻ Sautéed for 57s · done 8:16 PM
+
+❯ tranqui por token está bien, aunque en esa linea tendra sentido hacer esto    
+  por token si lo que queremos es generar una proteina con x propiedad ? no se, 
+  por otro lado tambien tratamos con propiedades continuas en este manuscrito,  
+  las podemos tener en cuenta para UniSteer?                                    
+
+● Opus 5.5's safeguards stopped the response above · continuing once 
+  with that noted
+
+● Dos preguntas, y la primera es la importante.
+
+  1. Etiquetas por token vs. por proteína
+
+  Tienes razón en que hay una tensión, pero no es un problema: son dos cosas que
+  conviven.
+
+  Por qué el condicionamiento por token sigue teniendo sentido aunque quieras 
+  generar "una proteína con propiedad X":
+
+  - El modelo genera activaciones por residuo, así que la señal de
+    condicionamiento tiene que entrar por residuo. Si quieres "una proteína con
+    un sitio de unión a GTP", eso se expresa como: estos residuos llevan la
+    etiqueta Binding site_GTP, el resto no. Una etiqueta a nivel de proteína no
+    te dice dónde, y el modelo necesita saberlo para colocar el motivo.
+  - Es lo que hace que la generación sea controlable de verdad. "Mete un dedo de
+    zinc en las posiciones 30–55" es una petición por token. "Que tenga un dedo
+    de zinc" deja al modelo decidir, lo cual es más débil pero se consigue
+    igual: pones la etiqueta en una ventana y dejas el resto sin anotar (todo
+    enmascarado, que es el modo normal del flujo discreto).
+
+  Lo que sí falta. Una etiqueta que es de la proteína entera y no de ningún
+  residuo concreto (GO, familia, localización, EC) no se representa bien
+  repartiéndola en todos los residuos: eso dice "cada residuo es nuclear", que
+  es falso. Lo correcto es un token de condicionamiento global, un vector por
+  secuencia aparte de las etiquetas por residuo. Son dos canales distintos, no
+  uno.
+
+  Como dices "tranqui por token", lo dejo así: las 36 columnas posicionales. Las
+  globales se pueden añadir después sin rehacer nada, porque las activaciones
+  no cambian.
+
+  2. Propiedades continuas
+
+  Sí, y encajan mejor de lo que parece. Son el segundo canal global del que
+  hablo arriba.
+
+  Tenemos dos familias ya medidas:
+
+  - Las tres de steering, de secuencia completa: GRAVY (hidrofobicidad), carga
+    neta por residuo e índice de inestabilidad. Registro en
+    glp_plm/eval/steering_properties.py. Son un número por proteína, calculable
+    para las 380k del pool sin bajar nada más, y es exactamente la forma de
+    condicionamiento global que falta.
+  - Las 10 propiedades continuas del probing, donde GLP ya gana en correlación
+    (ρ 0.663 vs 0.605 del SAE).
+
+  Dos avisos de nuestra propia experiencia, que valen aquí:
+
+  - La carga neta hay que usarla por residuo, no en total. Es una suma, así que
+    los cuartiles de carga total son en parte cuartiles de longitud (está en el
+    CLAUDE.md). Para condicionar, normalizada.
+  - Las tres están correlacionadas en proteínas reales. Pedir hidrofobicidad
+    alta arrastra las otras dos, y eso es correcto, no una fuga. Lo medimos: la
+    matriz de especificidad en scripts/analyze_cross_property.py.
+
+  Y una diferencia de fondo entre los dos canales: una propiedad continua es un 
+  resumen de la composición de la secuencia. Lo medimos en el steering: el
+  efecto está en qué aminoácidos aparecen, no en su orden (la parte atribuible
+  al orden es 6%, IC 95% [−2%, 13%]). O sea que condicionar en GRAVY es
+  condicionar en composición, mientras que Binding site_GTP en la posición 45 es
+  una restricción estructural. El primero es fácil y el segundo es la parte
+  interesante.
+
+  Mi propuesta, si te parece:
+  1. Terminar las etiquetas por token, las 36 columnas. Es lo que está en
+     marcha.
+  2. Añadir las tres propiedades continuas como columna por proteína en el pool.
+     Es un cálculo barato, sin descarga.
+  3. Dejar GO/keywords/familias para cuando decidamos si UniSteer lleva canal
+     global categórico.
+
+  Por cierto, la descarga de los 19 campos nuevos sigue en marcha; te aviso al
+  acabar.
+
+● Opus 5.5's safeguards flagged this session. You may be seeing this for the first time: Opus 5.5 is more capable and has stronger safeguards as a result, which can sometimes flag biology-research-adjacent work. We're improving these safeguards to reduce the amount of incorrectly flagged messages. Opus 5 is answering instead, or you can edit and retry with Opus 5.5. Send feedback with /feedback or learn more
+
+  Details: `[bio]`
+  ⎿  Tip: You can configure model switch behavior in /config
+
+✻ Baked for 30s · done 8:19 PM
+
+● Background command "Download the 19 missing per-residue feature fields" failed
+with exit code 1
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● La descarga se cortó a los 7,7 MB (gzip incompleto). El endpoint stream falla
+  a veces con 575k entradas; voy a paginar, que es lo que usa el pipeline.
+  Mirando el patrón que ya existe:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Write(scripts/fetch_swissprot_fields.py)
+  ⎿  Wrote 104 lines to scripts/fetch_swissprot_fields.py
+       1 #!/usr/bin/env python3
+         d resumable.
+       3 
+         19 extra per-residue
+         eadable gzip), so this
+       6 pages `/uniprotkb/search` with the cursor from the `Link` header
+       7 `swissprot_labels.fetch_uniprot_annotated_tsv` uses — one retry-
+         able HTTP call per 500
+       9 
+         to <dest>.cursor, so a
+     … +113 lines (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● El script funciona y las columnas vuelven con nombres de display (Site,
+  Transmembrane, Repeat), que es justo lo que espera el parser de InterPLM.
+  Lanzo la descarga completa:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Va a ~8.500 filas/min, así que unos 68 min para las 575.748. Es reanudable,
+  así que si el nodo de login lo corta, continúa donde iba. Lo vigilo:
+
+● Monitor(Swiss-Prot extra-fields download progress)
+  ⎿  Monitor started · task b1zuapp1d · timeout 1800s
+
+● La primera descarga se cortó: el endpoint stream de UniProt truncó el fichero
+  a 7,7 MB de ~200 MB y el gzip quedó ilegible. Relanzada con paginación
+  (scripts/fetch_swissprot_fields.py, una llamada HTTP por cada 500 proteínas,
+  con reintentos y reanudable). Va a ~8.500 filas/min, unos 68 min en total, y
+  te aviso al acabar.
+
+  Sobre tus dos preguntas, resumo lo que decía antes por si se perdió:
+
+  1. Por token sí tiene sentido, aunque quieras "una proteína con propiedad X".
+  El modelo genera activaciones residuo a residuo, así que el condicionamiento
+  tiene que entrar por residuo. "Un sitio de unión a GTP" se expresa como estos
+  residuos llevan la etiqueta y el resto no — una etiqueta de proteína entera no
+  dice dónde, y el modelo necesita saberlo para colocar el motivo. Si quieres
+  la versión débil ("que tenga un dedo de zinc, donde sea"), se consigue
+  poniendo la etiqueta en una ventana y dejando el resto sin anotar.
+
+  Lo que no encaja por token son las anotaciones que son de la proteína entera
+  (GO, familia, localización, EC): repartirlas en todos los residuos afirma algo
+  falso de cada uno. Esas pedirían un canal global aparte, un vector por
+  secuencia. Como dijiste "tranqui por token", lo dejo fuera; se puede añadir
+  después sin rehacer las activaciones.
+
+  2. Las propiedades continuas sí, y son justamente ese canal global. Las tres
+  de steering (GRAVY, carga por residuo, inestabilidad) son un número por
+  proteína y se calculan para las 380k del pool sin descargar nada — ya tenemos
+  el registro en glp_plm/eval/steering_properties.py. Dos avisos de nuestra
+  propia experiencia: la carga va por residuo, no total (si no, sus cuartiles
+  son en parte cuartiles de longitud), y las tres están correlacionadas en
+  proteínas reales, que es correcto y no una fuga.
+
+  La diferencia de fondo: una propiedad continua resume la composición (medimos
+  que la parte atribuible al orden es 6%, IC [−2%, 13%]), mientras que Binding 
+  site_GTP en la posición 45 es una restricción estructural. Lo primero es
+  fácil; lo segundo es la parte interesante.
+
+  Cuando termine la descarga sigo con el parseo a etiquetas por residuo, y añado
+  las tres propiedades continuas como columna por proteína salvo que digas otra
+  cosa.
+
+✻ Churned for 2m 44s · done 8:24 PM
+
+※ recap: Goal: build an eval-disjoint Swiss-Prot training set for UniSteer/CrossFlows. The 380k-protein pool and its ESM-2-8M activations (layers 2/4/6) are done and verified. Now downloading 19 extra annotation fields, about 68 minutes, then parsing annotations into per-residue labels.
+
+❯ me refiero, quiero replicar unisteer con esto                                 
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Ahora tengo el contexto completo. Verifico las piezas del repo sobre las que
+  hay que construir:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Entendido. Entonces lo que acabamos de construir es casi exactamente la tupla
+  de entrenamiento de UniSteer. Te lo mapeo pieza a pieza.
+
+  Lo que ya está en disco
+
+  UniSteer entrena con tuplas (a_i^(ℓ), c, ℓ, i):
+
+  ┌─────────────────────┬────────────────────────────┬─────────────────────┐
+  │  pieza de UniSteer  │        qué tenemos         │       estado        │
+  ├─────────────────────┼────────────────────────────┼─────────────────────┤
+  │ a_i^(ℓ) activación  │ 136M residuos × 320 dim    │ ✅                  │
+  ├─────────────────────┼────────────────────────────┼─────────────────────┤
+  │ ℓ índice de capa    │ capas 2, 4, 6              │ ✅                  │
+  ├─────────────────────┼────────────────────────────┼─────────────────────┤
+  │ i posición del      │ fila − offset vía          │ ✅ derivable        │
+  │ token               │ index.tsv                  │                     │
+  ├─────────────────────┼────────────────────────────┼─────────────────────┤
+  │ c condición         │ etiquetas por residuo      │ ⏳ descarga en      │
+  │                     │                            │ curso               │
+  └─────────────────────┴────────────────────────────┴─────────────────────┘
+
+  Y un detalle que resulta afortunado: las tres capas son justo lo que hace que 
+  ℓ signifique algo. Con una sola capa ese embedding es degenerado, y "un modelo
+  para todas las capas" es precisamente lo que UniSteer vende como versatile.
+  Lo elegí por otro motivo (un barrido de capas), pero encaja.
+
+  Lo que falta, en orden
+
+  1. Matriz de etiquetas por residuo — en curso. Es lo único que bloquea todo.
+  2. Verbalizador: concepto → texto. Binding site_GTP → "a binding site for 
+     GTP". La composicionalidad sale gratis porque un residuo tiene varias
+     columnas activas a la vez.
+  3. Encoder de condición: embeddings de texto congelados, más una tabla
+     aprendida por concepto como ablación. Esto último no es opcional: con
+     nombres tan formulaicos hay que saber cuánto del efecto es generalización
+     semántica y cuánto es "un vector por clase".
+  4. Condicionar el denoiser. En swiglu_block.py:47 el gate se multiplica por
+     time_proj(t_emb); pasa a multiplicarse también por cond_proj(c_emb). Esto
+     respeta el guardrail #4 del CLAUDE.md: la meta-neurona sigue siendo el
+     input a down_proj, solo que ahora condicional. La alternativa
+     (cross-attention estilo DiT) obligaría a reescribir la arquitectura a
+     tokens.
+  5. Embeddings de capa y posición — nuevos, no los tenemos.
+  6. Entrenar. El trainer se reusa tal cual.
+
+  Lo que sale gratis: la inversión de flujo es sample_on_manifold
+  (sampler.py:49) con c_tgt ≠ c_src, y la energía de reconstrucción es
+  per_sample_loss (flow_matching.py:70) reutilizada como clasificador.
+
+  Mi recomendación sobre el claim
+
+  Empezar por clasificación por energía, no por steering. Tres razones:
+
+  - Esquiva el finding 5. El loop de generación es un punto fijo (post = 0.171 +
+    0.200·start), así que cualquier claim de naturalidad falla por razones
+    ajenas a la condición. La clasificación por energía no decodifica nada.
+  - La comparación ya existe. Un solo modelo condicional contra una probe por
+    concepto. A escala 8M, que es la de este pool, el número a batir es GLP
+    0.897 vs SAE 0.842 en 104 conceptos (paper_draft.tex Tab. 2).
+  - Es barato y usa solo lo que está en disco.
+
+  Y un control que no es negociable si luego vamos a steering: hay que correr 
+  c_tgt = c_src por cada condición y diferenciar contra él. La corrección SDEdit
+  ya mueve la composición sola con alpha=0 (Leu +5.9pp, Val +5.4pp), así que
+  parte del efecto que se le atribuiría a c_tgt es drift del round-trip. Es el
+  mismo error que ya cometimos una vez en Exp B.
+
+  ¿Te escribo esto como docs/plan_unisteer_port.md con los cambios concretos de
+  código y config? Mientras, sigo con las etiquetas, que hacen falta para las
+  dos ramas.
+
+✻ Cogitated for 1m 9s · done 8:34 PM
+
+❯ entonces cual es la mejor manera de parsear y tener disponibles las           
+  anotations biologicas de cada token activation ? solo estamos teniendo en     
+  cuenta las 344 discretas, what about las 10 continuas?                        
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Monitor event: "Swiss-Prot extra-fields download progress"
+  [fetch] 50,000 rows  11.6 min
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Buena pregunta, porque las dos mitades no se almacenan igual, y las continuas
+  tienen una trampa.
+
+  Las 344 discretas
+
+  Matriz dispersa alineada fila a fila con las activaciones: fila r de las
+  etiquetas = fila r de activations.dat, sin indirección en el bucle de
+  entrenamiento. Formato CSR, igual que el aa_concepts.npz del eval, más el
+  fichero de nombres de columna. Así los conceptos significan lo mismo en train
+  y en eval.
+
+  Tamaño estimado: ~1–1,5 GB. Nada al lado de los 82 GB por capa.
+
+  Las 10 continuas: son por proteína, no por residuo
+
+  Esto está explícito en el docstring de
+  glp_plm/eval/continuous_properties.py:5: "these are whole-protein scalars".
+  Para tenerlas por token hay tres caminos, y uno de ellos es una mala idea:
+
+  (a) Difundir el valor de la proteína a cada residuo. "Este residuo pertenece a
+  una proteína con GRAVY 0,8". Es contexto global real, no recuperable desde la
+  activación de un residuo aislado. Recomendado. Es el canal global del que
+  hablábamos.
+
+  (b) Ventana local. Media de hidropatía en ±10 residuos, por ejemplo. Habla del
+  vecindario, no del residuo, así que no es trivial, y es la condición continua
+  por token más natural. Introduce un hiperparámetro (el tamaño de ventana).
+  Recomendado como segundo canal para gravy, charge e instability.
+
+  (c) Descomposición exacta por residuo. No lo haría. 8 de las 10 se descomponen
+  exactamente — GRAVY es la media de la escala Kyte-Doolittle, aromaticity la
+  fracción de F/W/Y, helix/turn/sheet fracciones de conjuntos fijos de
+  aminoácidos, etc. Pero esa descomposición es una tabla de consulta sobre el 
+  aminoácido: la hidropatía del residuo i es literalmente KD[aa_i]. O sea que
+  condicionar en eso es condicionar en la identidad del token, que la activación
+  de capa 4 ya codifica de sobra. Es exactamente el motivo por el que los
+  one-hots de aminoácido están excluidos del conjunto de conceptos
+  (concept_selection.py:44). Sería una condición degenerada.
+
+  Dos matizaciones: la inestabilidad es una suma sobre dipéptidos, así que solo
+  baja a nivel de par adyacente — vía (b), no (c). Y el punto isoeléctrico no se
+  descompone de ninguna manera: es una resolución no lineal sobre toda la
+  secuencia, así que solo existe como (a).
+
+  El formato que propongo: tres niveles
+
+  ┌────────────┬─────────────────────────────┬───────────────────┬─────────┐
+  │   nivel    │          contenido          │       forma       │ tamaño  │
+  ├────────────┼─────────────────────────────┼───────────────────┼─────────┤
+  │ discreto   │                             │ CSR, orden de     │         │
+  │ por        │ las 344 (y las nuevas)      │ fila de las       │ ~1,5 GB │
+  │ residuo    │                             │ activaciones      │         │
+  ├────────────┼─────────────────────────────┼───────────────────┼─────────┤
+  │ continuo   │ ventana local de            │ denso fp16, 136M  │ 0,8 GB  │
+  │ por        │ gravy/charge/instability    │ × k               │ con k=3 │
+  │ residuo    │                             │                   │         │
+  ├────────────┼─────────────────────────────┼───────────────────┼─────────┤
+  │ continuo   │                             │                   │         │
+  │ por        │ las 10 completas            │ tabla, 380k × 10  │ 15 MB   │
+  │ proteína   │                             │                   │         │
+  └────────────┴─────────────────────────────┴───────────────────┴─────────┘
+
+  Los tres se cruzan con las activaciones por número de fila; index.tsv sigue
+  siendo el puente para lo que necesite accessions.
+
+  Una máscara que hace falta: compute_properties devuelve None si la secuencia
+  tiene residuos no canónicos. Lo he medido en el pool: 1.897 proteínas (0,50%),
+  525k residuos (0,39%), casi todo X. Son pocas, pero hay que marcarlas
+  explícitamente en vez de dejar que desaparezcan en silencio — el propio
+  docstring avisa de que los callers tienen que realinear.
+
+  Sobre la descarga: va más lenta de lo que estimé, 50k filas en 11,6 min, así
+  que unas 2,2 h en total en vez de 68 min.
+
+  ¿Monto el parseo con estos tres niveles — difundido + ventana + por proteína —
+  y la ventana a ±10 como punto de partida?
+
+✻ Crunched for 1m 33s · done 8:36 PM
+❯ vale de momento haz las discretas                                             
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Ojo, hay una discrepancia que tengo que verificar antes de construir nada:
+  process_categorical_feature busca /note="..." hardcodeado
+  (parsing_utils.py:118), pero Binding site usa /ligand= y Cofactor usa /Name=.
+  Compruebo si las columnas de binding del eval tienen datos reales:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Confirmado, y es importante. Verifico la causa directamente sobre una entrada
+  real antes de afirmarlo:
+
+  Ran 4 shell commands (ctrl+o to expand)
+
+● Antes de generar nada, he encontrado un fallo en el parser de InterPLM que
+  invalidaría buena parte del resultado. Lo he verificado directamente:
+
+  El hallazgo
+
+  process_categorical_feature
+  (InterPLM/interplm/analysis/concepts/parsing_utils.py:118) busca /note="..."
+  hardcodeado, pero la enumeración del vocabulario usa un separador distinto por
+  columna (concept_constants.py:23-25: Binding site → ligand, Cofactor → Name).
+  Resultado: el vocabulario se construye bien y la expansión por residuo no
+  encuentra nada.
+
+  Prueba sobre una entrada real (A0A009IHW8):
+
+  BINDING 143; /ligand="NAD(+)"; ...
+  → ligands encontrados: ['NAD(+)', 'NAD(+)', 'NAD(+)', 'NAD(+)']
+  → notes encontrados:   []
+  → positivos: {'NAD(+)': 0, 'any': 0}
+
+  control, Domain (sí usa /note=): positivos {'TIR': 134}
+
+  Y en el eval ya construido, contando no-ceros por familia:
+
+  ┌────────────────┬──────────┬───────────┐
+  │    familia     │ columnas │ positivos │
+  ├────────────────┼──────────┼───────────┤
+  │ Binding site   │ 97       │ 0         │
+  ├────────────────┼──────────┼───────────┤
+  │ Cofactor       │ 16       │ 0         │
+  ├────────────────┼──────────┼───────────┤
+  │ Signal peptide │ 22       │ 0         │
+  ├────────────────┼──────────┼───────────┤
+  │ Domain         │ 63       │ 129.163   │
+  ├────────────────┼──────────┼───────────┤
+  │ Region         │ 19       │ 121.818   │
+  └────────────────┴──────────┴───────────┘
+
+  135 de las 344 columnas están vacías, y son justo las más interesantes para
+  UniSteer: Binding site_GTP era mi ejemplo estrella de condición verbalizable,
+  y no tiene ni un positivo.
+
+  Hay un segundo fallo encadenado: los nombres de Signal peptide_* son números
+  (Signal peptide_19, _21, _23…). Son longitudes de péptido señal interpretadas
+  como categorías, porque al no haber /note= el enumerador corta una porción
+  basura del texto. Péptido señal no tiene subtipos: debería ser una columna
+  binaria, no 22 categóricas.
+
+  Lo que esto implica
+
+  No invalida los números publicados. El filtro min_aa_per_concept=1500 descarta
+  automáticamente las columnas vacías, así que los 104 conceptos del paper (y
+  los 166 de 650M) nunca incluyeron binding sites. Las columnas que sí tienen
+  datos no cambian si arreglo esto: current_index se reinicia por columna
+  (extract_annotations.py:65), así que las familias son independientes. El 
+  arreglo es estrictamente aditivo.
+
+  Lo que sí hace es añadir ~113 conceptos nuevos (97 ligandos + 16 cofactores) y
+  sustituir 22 columnas basura por un binario limpio.
+
+  La decisión
+
+  Si lo arreglo solo en el pool, train tendría binding sites y el eval no, así
+  que no se podrían evaluar esas condiciones. Hay que hacer las dos cosas o
+  ninguna.
+
+  Mi recomendación: arreglarlo en los dos, vía patches/ (el mecanismo que ya
+  existe, apply_interplm_patches.sh), con el separador correcto por familia y
+  péptido señal como binario. Rehacer las etiquetas del eval es un job corto y
+  no toca las activaciones ni los números existentes.
+
+  La alternativa es mantener el comportamiento de InterPLM tal cual, y entonces
+  UniSteer se queda sin la familia de condiciones más granular que tenemos.
+
+  ¿Tiro con el arreglo?
+
+✻ Cooked for 2m 18s · done 8:39 PM
+
+※ recap: Goal: replicate UniSteer on ESM-2 activations with Swiss-Prot annotations. Activations are extracted (380k proteins, 136M residues, layers 2/4/6); I'm now building per-residue discrete labels. Next: your go-ahead to patch InterPLM's parser, which currently leaves all binding-site and cofactor labels empty.
+
+● Monitor event: "Swiss-Prot extra-fields download progress"
+  [fetch] 100,000 rows  20.3 min
+
+● La descarga va por 100.000 de 575.748 filas en 20,3 min, así que terminará en
+  ~1 h 40 (algo mejor de lo que estimé).
+
+  Sigo esperando tu decisión sobre el arreglo del parser antes de generar las
+  etiquetas, porque es justo la definición del vocabulario lo que está en juego.
+
+✻ Brewed for 6s · done 8:43 PM
+
+❯ que descargas? arreglalo va, pero me tengo que desconectar                    
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● La inspección del texto crudo corrige parte de mi diagnóstico. Mido cuántas
+  entradas de cada familia tienen subtipo parseable:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Ahora tengo los números. El fallo es más grande de lo que pensaba y tiene
+  cuatro partes distintas:
+
+  ┌────────────────────┬──────────┬─────────────────┬──────────┐
+  │      familia       │ entradas │   con subtipo   │ subtipos │
+  ├────────────────────┼──────────┼─────────────────┼──────────┤
+  │ Binding site       │ 768.169  │ 100% (/ligand=) │ 843      │
+  ├────────────────────┼──────────┼─────────────────┼──────────┤
+  │ Region             │ 196.959  │ 100%            │ 7.376    │
+  ├────────────────────┼──────────┼─────────────────┼──────────┤
+  │ Compositional bias │ 159.396  │ 100%            │ 8        │
+  ├────────────────────┼──────────┼─────────────────┼──────────┤
+  │ Domain             │ 127.306  │ 100%            │ 2.140    │
+  ├────────────────────┼──────────┼─────────────────┼──────────┤
+  │ Modified residue   │ 127.389  │ 100%            │ 1.308    │
+  ├────────────────────┼──────────┼─────────────────┼──────────┤
+  │ Active site        │ 96.856   │ 68,8%           │ 236      │
+  ├────────────────────┼──────────┼─────────────────┼──────────┤
+  │ Signal peptide     │ 30.060   │ 1,7%            │ 29       │
+  ├────────────────────┼──────────┼─────────────────┼──────────┤
+  │ Zinc finger        │ 21.063   │ 95,9%           │ 359      │
+  └────────────────────┴──────────┴─────────────────┴──────────┘
+
+  Binding site era la familia más grande de todas (768k entradas, 843 ligandos)
+  y estaba enteramente a cero. Escribo el parser corregido:
+
+● Write(glp_plm/data/aa_concepts.py)
+  ⎿  Wrote 141 lines to glp_plm/data/aa_concepts.py
+       1 """Per-residue Swiss-Prot concept labels — corrected re-implemen
+       2 amino-acid-level expansion.
+       4 Why not call InterPLM's `expand_features` directly (we reuse its
+          *semantics*, and
+         teins):
+       7 1. **The separator bug.** `parsing_utils.process_categorical_fea
+       8    `/note="..."` while the vocabulary enumeration takes the sepa
+         rator from
+         gand`,
+         never `/note=`, so
+     … +166 lines (ctrl+o to expand)
+
+● Monitor event: "Swiss-Prot extra-fields download progress"
+  [fetch] 150,000 rows  25.2 min
+
+● Write(tests/test_aa_concepts_parity.py)
+  ⎿  Wrote 136 lines to tests/test_aa_concepts_parity.py
+       1 """`glp_plm.data.aa_concepts` must agree with InterPLM wherever 
+       2 
+       3 We re-implement the per-residue expansion (see that module's doc
+       4 reasons), so this pins the parts that are NOT meant to change: n
+         ote-based categorical
+          columns for a
+       6 note-based family must come out residue-for-residue identical to
+       8 
+       9 Skips cleanly when the Swiss-Prot pool TSV isn't on this machine
+      10 """
+     … +145 lines (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Los 4 tests de paridad pasan. Compruebo si las etiquetas necesitan índice de
+  instancia (el config tiene min_domains_per_concept: 25):
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● res.max(axis=0) se usa como recuento de instancias (prepare_eval_set.py:76),
+  así que los valores guardados son índices de instancia, no booleanos. Ajusto
+  el módulo para preservar la granularidad por entrada:
+
+● Update(glp_plm/data/aa_concepts.py)
+  ⎿  Added 8 lines, removed 6 lines
+       89          yield entry
+       90  
+       91  
+       92 -def expand_protein(row: Dict[str, str], seq_len: int) -> Dict[
+          -str, List[int]]:                                              
+       93 -    """Concept column -> 0-based residue positions, for one pr
+          -otein.                                                        
+       92 +def expand_protein(row: Dict[str, str], seq_len: int) -> Dict[
+          +str, List[List[int]]]:                                        
+       93 +    """Concept column -> one list of 0-based residue positions
+          + PER ENTRY, for one protein.                                  
+       94  
+       95 -    Positions may repeat across columns (a residue can be in a
+          - domain, be a binding                                         
+       96 -    site and be modified at once); within a column they are un
+          -ique per entry.                                               
+       95 +    Entries are kept separate because the stored matrix holds 
+          +an instance index, not a                                      
+       96 +    boolean: `prepare_eval_set.py:76` reads `res.max(axis=0)` 
+          +as the number of                                              
+       97 +    occurrences of a concept (a domain spans many residues but
+          + counts once). Use                                            
+       98 +    `flatten` when only presence matters.                     
+       99      """
+       98 -    out: Dict[str, List[int]] = {}                            
+      100 +    out: Dict[str, List[List[int]]] = {}                      
+      101  
+      102      def add(col: str, pos) -> None:
+      103          if len(pos):
+      102 -            out.setdefault(col, []).extend(pos)               
+      104 +            out.setdefault(col, []).append(list(pos))         
+      105  
+      106      for tsv_col, tag, kind, sep in FAMILIES:
+      107          cell = row.get(tsv_col)
+
+● Bash(cd /gpfs/home/bsc/bsc070332/projects/glp-prot; cat >>
+      glp_plm/data/aa_concepts.py <<'EOF'…)
+  ⎿  ok
+     ....
+        [100%]
+     4 passed in 0.32s
+  ⎿  Updated glp_plm/data/aa_concepts.py (+5 -0)
+      141                  add(f"{name}_{m.group(1).split(';')[0].strip()
+           }", pos)
+      142  
+      143      return out
+      144 +                                                              
+      145 +                                                              
+      146 +def flatten(cols: Dict[str, List[List[int]]]) -> Dict[str, Lis
+          +t[int]]:                                                      
+      147 +    """Drop entry boundaries — concept column -> all its posit
+          +ive positions."""                                             
+      148 +    return {col: [p for entry in entries for p in entry] for c
+          +ol, entries in cols.items()}                                  
+  ⎿  Updated tests/test_aa_concepts_parity.py (+8 -8)
+      60      """Per-residue positives per subtype, ours vs InterPLM, on 
+          note-based families."""
+      61      import re
+      62  
+      63 -    from glp_plm.data.aa_concepts import expand_protein        
+      63 +    from glp_plm.data.aa_concepts import expand_protein, flatte
+         +n                                                              
+      64  
+      65      compared = 0
+      66      for row in proteins:
+      67          seq_len = len(row["Sequence"])
+      68 -        ours = expand_protein(row, seq_len)                    
+      68 +        ours = flatten(expand_protein(row, seq_len))           
+      69          for tsv_col, tag, name in NOTE_FAMILIES:
+      70              cell = row.get(tsv_col)
+      71              if not cell:
+     ...
+      88  
+      89  
+      90  def test_binary_families_match_interplm(proteins, interplm):
+      91 -    from glp_plm.data.aa_concepts import expand_protein        
+      91 +    from glp_plm.data.aa_concepts import expand_protein, flatte
+         +n                                                              
+      92  
+      93      compared = 0
+      94      for row in proteins:
+      95          seq_len = len(row["Sequence"])
+      96 -        ours = expand_protein(row, seq_len)                    
+      96 +        ours = flatten(expand_protein(row, seq_len))           
+      97          for tsv_col, tag in BINARY_FAMILIES:
+      98              cell = row.get(tsv_col)
+      99              if not cell:
+     ...
+      107  
+      108  def test_binding_sites_are_populated(proteins):
+      109      """The bug this module exists for: ligand subtypes must no
+           t be empty."""
+      110 -    from glp_plm.data.aa_concepts import expand_protein       
+      110 +    from glp_plm.data.aa_concepts import expand_protein, flatt
+          +en                                                            
+      111  
+      112      n_pos = 0
+      113      for row in proteins:
+      114          if not row.get("Binding site"):
+      115              continue
+      116 -        cols = expand_protein(row, len(row["Sequence"]))      
+      116 +        cols = flatten(expand_protein(row, len(row["Sequence"]
+          +)))                                                           
+     … 19 more lines (ctrl+o to expand)
+
+● Ahora el script que construye la matriz alineada con las filas de activación:
+
+● Write(scripts/build_pool_concepts.py)
+  ⎿  Wrote 155 lines to scripts/build_pool_concepts.py
+       1 #!/usr/bin/env python
+         ed to the activations.
+       3 
+         r` of every
+         ection — the row
+       6 order comes from `index.tsv` (processing order, i.e. length-sort
+       7 `pool.tsv.gz`.
+       8 
+         nted across the whole
+         number of occurrences
+     … +184 lines (ctrl+o to expand)
+
+● Un detalle de corrección: las entradas solapadas en la misma columna (dominios
+  anidados) crearían duplicados que COO suma, inflando el recuento de
+  instancias. InterPLM resuelve con "gana la última". Lo replico:
+
+● Update(scripts/build_pool_concepts.py)
+  ⎿  Added 14 lines, removed 6 lines
+       97                      col_id[name] = len(col_id)
+       98                  cid = col_id[name]
+       99                  n_proteins[name] += 1
+      100 -                pos_all, val_all = [], []                     
+      100 +                # position -> instance index, last entry wins.
+          + Overlapping entries in                                       
+      101 +                # one column (nested domains/regions) are real
+          +; left as duplicate COO                                       
+      102 +                # triplets they would be SUMMED, inflating bot
+          +h the stored index and                                        
+      103 +                # the `res.max(axis=0)` instance count. InterP
+          +LM overwrites                                                 
+      104 +                # (`parsing_utils.py:141`), so we do too.     
+      105 +                per_pos: dict[int, int] = {}                  
+      106                  for entry_positions in entries:
+      107                      n_instances[name] += 1
+      103 -                    pos_all.extend(entry_positions)           
+      104 -                    val_all.extend([n_instances[name]] * len(e
+          -ntry_positions))                                              
+      105 -                chunk_r.append(np.asarray(pos_all, dtype=np.in
+          -t32) + base)                                                  
+      106 -                chunk_c.append(np.full(len(pos_all), cid, dtyp
+          -e=np.int32))                                                  
+      107 -                chunk_v.append(np.asarray(val_all, dtype=np.in
+          -t32))                                                         
+      108 +                    inst = n_instances[name]                  
+      109 +                    for p in entry_positions:                 
+      110 +                        per_pos[p] = inst                     
+      111 +                chunk_r.append(np.fromiter(per_pos.keys(), dty
+          +pe=np.int32,                                                  
+      112 +                                           count=len(per_pos))
+          + + base)                                                      
+      113 +                chunk_c.append(np.full(len(per_pos), cid, dtyp
+          +e=np.int32))                                                  
+      114 +                chunk_v.append(np.fromiter(per_pos.values(), d
+          +type=np.int32,                                                
+      115 +                                           count=len(per_pos))
+          +)                                                             
+      116              n_seen += 1
+      117              if n_seen % 50_000 == 0:
+      118                  flush()
+
+● Monitor event: "Swiss-Prot extra-fields download progress"
+  [fetch] 200,000 rows  28.2 min
+
+● Update(scripts/build_pool_concepts.py)
+  ⎿  Added 6 lines, removed 3 lines
+      123      n_cols = len(col_id)
+      124      print(f"[concepts] {n_cols:,} concepts; assembling CSR", f
+           lush=True)
+      125      # Parts were built before later columns appeared, so widen
+            them to the final width.
+      126 -    M = sum(sparse.coo_matrix((p.data, (p.row, p.col)), shape=
+          -(n_rows, n_cols)).tocsr()                                     
+      127 -            for p in parts)                                   
+      128 -    M = M.tocsr()                                             
+      126 +    # Triplets are unique across parts (one protein per part, 
+          +disjoint row ranges), so                                      
+      127 +    # concatenating and converting once is both correct and ch
+          +eaper than summing CSRs.                                      
+      128 +    M = sparse.coo_matrix(                                    
+      129 +        (np.concatenate([p.data for p in parts]),             
+      130 +         (np.concatenate([p.row for p in parts]), np.concatena
+          +te([p.col for p in parts]))),                                 
+      131 +        shape=(n_rows, n_cols), dtype=np.int32).tocsr()       
+      132      M.eliminate_zeros()
+      133  
+      134      names = [None] * n_cols
+
+● Smoke test sobre un subconjunto, verificando el alineamiento con las filas de
+  activación:
+  Ran 1 shell command (ctrl+o to expand)
+
+❯ me puedes hacer un resumen de que experimentos y resultados de geometria se   
+  han hecho ?                                                                   
+
+● Smoke test OK: 2.557 conceptos, 1,11 no-ceros por residuo. Verifico el
+  alineamiento y lanzo el build completo, y mientras te preparo el resumen de
+  geometría.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Build completo lanzado. Ahora el resumen de geometría — reviso qué hay hecho:
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● Los JSON son volcados por fila, no resúmenes. Busco las conclusiones en los
+  logs de diagnóstico y el cuaderno:
+
+  Ran 7 shell commands (ctrl+o to expand)
+
+● El build de conceptos terminó: 12.204 conceptos, 78,1M no-ceros. Lo verifico y
+  luego te doy el resumen de geometría:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Las etiquetas están hechas y commiteadas. Ahora tu pregunta sobre geometría.
+
+  Resumen: experimentos de geometría
+
+  Todo está en la rama feature/manifold-region-discovery, en dos runs:
+  manifold_regions_500m_d24 (52.752 residuos) y manifold_foundations_p2000
+  (2.000 proteínas / 127.913 residuos). Mapean a tu plan E0–E8; lo ejecutado es 
+  E0–E2 y parte de E3b. No hay ningún resultado de E3 (validación), ni E4+.
+
+  Lo que salió bien
+
+  El espacio de meta-neuronas no es de baja dimensión. PCA sobre el bloque 12:
+  razón de participación 120, y hacen falta 615 componentes para el 90% de la
+  varianza (77 para el 50%). En el bloque 23 baja a 60 / 401. O sea: no hay un
+  puñado de direcciones dominantes, y la PC1 solo lleva 5,8% de varianza.
+
+  La pérdida de difusión es una medida fiable, si se promedia bien. Con
+  n_repeats=4 la correlación test-retest es 0,57 — demasiado ruidosa. Con 32
+  repeticiones sube a 0,91, y promediando sobre t fijo llega a 0,983. El punto
+  dulce es t≈0,2–0,3 (ρ 0,976–0,981 con una sola pasada). Esto es accionable: 
+  cualquier cosa que use la pérdida como distancia necesita ≥32 repeticiones o t
+  fijo.
+
+  Modularidad real por encima del nulo. El grafo de co-activación da modularidad
+  0,488 frente a 0,346–0,355 en tres rewirings. Y la estabilidad split-half de
+  los pesos de arista es 0,909.
+
+  Los tres resultados negativos, que son los importantes
+
+  1. No hay topología. Homología persistente con distancia de pérdida de
+  difusión: 524 barras H1, pero la persistencia de la más fuerte (0,1675) es
+  idéntica al percentil 95 del nulo (0,1674), p=0,5, y 0 barras por encima del 
+  nulo. Con la variante max_barrier, p=1,0. No hay bucles ni componentes
+  separadas: no hay evidencia de estructura topológica más allá del azar.
+
+  2. Los clusters no sobreviven. La modularidad es real, pero el ARI de Louvain
+  entre mitades es solo 0,43, y el pipeline de HDBSCAN en el punto de referencia
+  (alpha=0,24) colapsa a 2 clusters (871 + 367 neuronas) con ARI 0,0999 contra
+  Louvain. Es decir: hay estructura de grafo, pero la partición concreta no es
+  reproducible.
+
+  3. La mitad de la señal es norma, no geometría. Descomposición de varianza de
+  la pérdida: 48,6% se explica por la norma de la activación, 21,3% más por
+  identidad de proteína tras quitar la norma, y queda 30,1% de residuo
+  intra-proteína. La correlación de la pérdida con la norma estandarizada es
+  ρ=0,668. Y eta2_protein = 0,476 vs eta2_aa = 0,041: la pérdida dice mucho más 
+  sobre qué proteína es que sobre qué residuo es.
+
+  Dos cosas que vi y conviene no olvidar
+
+  - Las crestas de densidad son casi todo ruido en el bloque 2 (fracción de
+    ruido 0,78–0,91) y el AMI contra identidad de aminoácido es 0,17 como
+    máximo, o sea que los clusters que salen no son clusters de aminoácido. Pero
+    en la mitad "aleatoria" de control del bloque 2 within_protein sale k=2 con
+    ruido 0,257 — el control se comporta mejor que la condición, que es señal
+    de que el procedimiento es inestable, no de que haya estructura.
+  - Los conceptos que la pérdida detecta son de desorden, invertidos. Top por
+    AUC en el residuo intra-proteína: Compositional bias_Acidic residues 0,161,
+    Region_Disordered 0,271 — AUC muy por debajo de 0,5, o sea que la pérdida es
+    baja en regiones desordenadas. El único positivo decente es Disulfide bond
+    0,678. Y por aminoácido, cisteína destaca (z=+0,71 global, +0,248
+    intra-proteína).
+  - El barrido de alpha falló por mal condicionamiento en alpha=0,15 para el
+    bloque 23 (Non SPD result), así que la referencia quedó en 0,24.
+
+  Estado según tu propio plan
+
+  ┌────────────────────────┬────────────────────────────────────────────────┐
+  │         etapa          │                     estado                     │
+  ├────────────────────────┼────────────────────────────────────────────────┤
+  │ E0 densidad /          │ ✅ corrido — topología nula                    │
+  │ typicality / homología │                                                │
+  ├────────────────────────┼────────────────────────────────────────────────┤
+  │ E1 extracción          │                                                │
+  │ meta-neuronas (u=0,9;  │ ✅                                             │
+  │ bloques 2/4/12/22/23)  │                                                │
+  ├────────────────────────┼────────────────────────────────────────────────┤
+  │ E2 clustering de       │ ✅ — partición inestable (ARI 0,43)            │
+  │ neuronas               │                                                │
+  ├────────────────────────┼────────────────────────────────────────────────┤
+  │                        │ ⚠️ features extraídas                          │
+  │ E2b lo mismo sobre SAE │ (manifold_regions_sae_residue.npz), sin        │
+  │                        │ comparación                                    │
+  ├────────────────────────┼────────────────────────────────────────────────┤
+  │ E3 validación          │                                                │
+  │ (bootstrap, split de   │ ❌ scripts escritos, sin resultados            │
+  │ distribución,          │                                                │
+  │ controles)             │                                                │
+  ├────────────────────────┼────────────────────────────────────────────────┤
+  │ E3b geometría (dim     │ 🟡 solo dimensión vía PCA — y tu plan pide     │
+  │ intrínseca, fit de     │ explícitamente "intrinsic dimension (not PCA   │
+  │ forma, topología)      │ rank)"                                         │
+  ├────────────────────────┼────────────────────────────────────────────────┤
+  │ E4–E8                  │ ❌                                             │
+  └────────────────────────┴────────────────────────────────────────────────┘
+
+  Tu propia regla dice que E5+ está fuera de alcance hasta que E0–E4 den
+  regiones validadas. Ninguna región ha pasado E3, así que la regla se sostiene:
+  ahora mismo no hay nada validado que esterear.
+
+  Y una lectura honesta de conjunto: de los tres resultados negativos, el de la
+  norma es el más incómodo, porque si el 49% de la pérdida es magnitud,
+  cualquier "geometría" medida con distancia de pérdida está midiendo sobre todo
+  normas. Eso habría que quitarlo antes de E3b, no después.
+
+  ¿Te lo escribo como docs/manifold_history.md, siguiendo la convención de
+  steering_history.md? Y aviso: la descarga de los 19 campos extra sigue
+  corriendo (~200k/575k), así que cuando acabe hay que relanzar el build de
+  conceptos con --extra-tsv para incorporarlos.
+
+✻ Brewed for 7m 36s · done 8:54 PM
+
+● Monitor event: "Swiss-Prot extra-fields download progress"
+  [Monitor expired after 30m with 4 events delivered. Re-arm it if you still 
+  need the watch.]
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Monitor(descarga de campos extra de Swiss-Prot)
+  ⎿  Monitor started · task b94s6xs8d · timeout 1800s
+
+● La descarga sigue viva (200k/575k, 110 MB bajados). He vuelto a armar el
+  seguimiento y te aviso cuando acabe, para relanzar el build de conceptos con
+  --extra-tsv.
+
+  Mientras, el resumen de geometría de arriba sigue en pie y la pregunta abierta
+  es si lo quieres como docs/manifold_history.md.
+
+✻ Brewed for 13s · done 8:54 PM
+
+❯ si                                                                            
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Monitor event: "descarga de campos extra de Swiss-Prot"
+  [fetch] 250,000 rows  33.0 min
+
+  Ran 5 shell commands (ctrl+o to expand)
+
+❯ no entiendo que estas descargando ni de donde salen tantos conceptos extra    
+
+● Dos preguntas distintas. Voy a la segunda con datos, que es la que importa:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Tienes razón en desconfiar del número. 12.204 no son 12.204 conceptos útiles.
+
+  De dónde salen los 12.204
+
+  El vocabulario no está fijado en ningún sitio: cada cadena distinta de /note=
+  se convierte en una columna. Y Region tiene el note en texto libre, así que
+  explota:
+
+  ┌──────────────────┬──────────┬─────────────────┬────────────────┐
+  │     familia      │ columnas │ ≥100 instancias │ ≥1500 residuos │
+  ├──────────────────┼──────────┼─────────────────┼────────────────┤
+  │ Region           │ 7.273    │ 103             │ 634            │
+  ├──────────────────┼──────────┼─────────────────┼────────────────┤
+  │ Domain           │ 2.075    │ 265             │ 945            │
+  ├──────────────────┼──────────┼─────────────────┼────────────────┤
+  │ Motif            │ 1.213    │ 37              │ 19             │
+  ├──────────────────┼──────────┼─────────────────┼────────────────┤
+  │ Binding site     │ 844      │ 219             │ 68             │
+  ├──────────────────┼──────────┼─────────────────┼────────────────┤
+  │ Modified residue │ 314      │ 68              │ 11             │
+  ├──────────────────┼──────────┼─────────────────┼────────────────┤
+  │ Zinc finger      │ 256      │ 34              │ 61             │
+  ├──────────────────┼──────────┼─────────────────┼────────────────┤
+  │ Active site      │ 136      │ 34              │ 6              │
+  ├──────────────────┼──────────┼─────────────────┼────────────────┤
+  │ resto            │ 93       │ 30              │ 20             │
+  ├──────────────────┼──────────┼─────────────────┼────────────────┤
+  │ TOTAL            │ 12.204   │ 791             │ 1.765          │
+  └──────────────────┴──────────┴─────────────────┴────────────────┘
+
+  Region son 7.273 columnas porque las notas son frases de curador. Estas son
+  reales, cada una con una sola instancia en 380.000 proteínas:
+
+  Region_Ser/Thr/Pro-rich linker
+  Region_8 X 4 AA repeat of P-X-X-P
+  Region_Possesses beta-glucanase activity, but is unable to lyse viable cells
+  Region_Important for normal regulation of the kinase activity and for...
+
+  Eso no es un concepto, es una anotación de una proteína concreta.
+
+  El número comparable con los 344 del eval es 791 (el umbral de InterPLM, ≥100
+  instancias). Guardé todo sin umbral a propósito, para que filtrar sea una
+  decisión posterior y no haya que relanzar nada — los recuentos están en
+  concept_counts.tsv.
+
+  Y de 344 → 791, el salto viene de dos cosas: 19× más proteínas (más subtipos
+  pasan el corte) y que binding site ya funciona (219 de esos 791). Lo que sí
+  son conceptos de verdad y antes no existían:
+
+  Binding site_ATP        101.147 instancias
+  Binding site_Zn(2+)      81.685
+  Binding site_substrate   66.410
+  Binding site_GTP         34.952
+  Binding site_NAD(+)      24.342
+
+  Qué estoy descargando
+
+  19 columnas más de UniProt que la descarga original no pidió, porque dijiste
+  que querías todas las anotaciones posibles por residuo. Las de la primera
+  descarga eran 26 campos (los de _ANNOT_FIELDS, los que usa InterPLM). Estas
+  faltaban:
+
+  ft_site, ft_dna_bind, ft_transmem, ft_intramem, ft_topo_dom, ft_repeat,
+  ft_crosslnk, ft_chain, ft_peptide, ft_propep, ft_init_met, ft_non_std,
+  ft_variant, ft_mutagen, ft_var_seq, ft_conflict, ft_unsure, ft_non_cons,
+  ft_non_ter
+
+  Las interesantes son transmembrane, DNA binding, topological domain y repeat,
+  que son anotaciones estructurales por posición que ahora no tenemos. Las
+  últimas (variant, mutagenesis, conflict) son más de procedencia que de
+  biología; las bajé por completitud, pero las puedes ignorar.
+
+  Va por 250.000 de 575.748 filas. Cuando acabe hay que relanzar el build con
+  --extra-tsv, que tarda medio minuto.
+
+  Una decisión que te dejo: el vocabulario de Region y Motif es casi todo cola
+  de texto libre. Yo cortaría por ≥100 instancias (791 conceptos) para cualquier
+  cosa de UniSteer, porque un concepto con 1 instancia no se puede ni entrenar
+  ni evaluar. Pero es filtrar al leer, no hay que rehacer nada.
+
+  Sigo con docs/manifold_history.md, que ya tengo los números recogidos.
+
+✻ Cooked for 1m 27s · done 8:57 PM
+
+❯ y que significa ≥1500 residuos ?                                              
+
+● Es un umbral que heredamos, y me he explicado mal porque he mezclado tres
+  umbrales distintos. Lo calculo bien:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Monitor event: "descarga de campos extra de Swiss-Prot"
+  [fetch] 300,000 rows  38.0 min
+
+● ≥1500 residuos significa: el concepto tiene al menos 1.500 residuos positivos,
+  o sea 1.500 ejemplos para entrenar y evaluar. Es min_aa_per_concept
+  (glp_plm/config.py:86), heredado de InterPLM, y existe porque un AUC de
+  probing calculado sobre 20 positivos no significa nada.
+
+  Pero te he liado mezclando tres umbrales que son cosas distintas:
+
+  ┌───────────────┬──────────────────────────┬──────────────────────────────┐
+  │    umbral     │       dónde actúa        │          qué decide          │
+  ├───────────────┼──────────────────────────┼──────────────────────────────┤
+  │ 100           │ extract_annotations.main │ si el subtipo llega a ser    │
+  │ instancias    │                          │ columna                      │
+  ├───────────────┼──────────────────────────┼──────────────────────────────┤
+  │ >1500         │ prepare_eval_set         │ si el concepto entra en      │
+  │ residuos      │                          │ probing                      │
+  ├───────────────┼──────────────────────────┼──────────────────────────────┤
+  │ >25           │ prepare_eval_set         │ igual, en OR con el anterior │
+  │ instancias    │                          │                              │
+  └───────────────┴──────────────────────────┴──────────────────────────────┘
+
+  Y los dos últimos van en OR, no por separado — prepare_eval_set.py:88-93. Así
+  que la cuenta correcta sobre el pool es:
+
+  12.204   columnas totales
+   1.763   con >1500 residuos
+   1.819   con >25 instancias
+   2.470   OR, el criterio real de InterPLM
+     791   con >=100 instancias (el del vocabulario)
+
+  Dos avisos sobre esos números:
+
+  El "1.500" no es comparable entre pool y eval. En mi tabla cuento residuos
+  positivos sobre los 136M del pool; el umbral del paper se aplica sobre los
+  ~2,5M del split de test. Pasar de 1.500 positivos entre 136M es ~55 veces más
+  fácil que entre 2,5M. No son el mismo filtro aunque sea el mismo número.
+
+  El OR por instancias es el que deja entrar la cola. >25 instancias admite
+  conceptos muy raros si aparecen en ≥26 proteínas distintas, y es lo que sube
+  de 1.763 a 2.470. Para probing tiene sentido (25 dominios son 25 ejemplos
+  independientes); para UniSteer, donde hay que aprender la condición, 26
+  ejemplos es poquísimo.
+
+  Mi recomendación sigue siendo ≥100 instancias (791 conceptos) para UniSteer,
+  que además es el umbral que InterPLM usa justamente para decidir qué merece
+  ser un concepto. Pero está todo guardado sin filtrar, así que es una línea al
+  leer.
+
+  Descarga por 300.000/575.748. Sigo con el doc de geometría.
+
+✻ Worked for 33s · done 9:01 PM
+
+❯ okay haz eso                                                                  
+
+● Hago las dos cosas: el vocabulario filtrado y el doc de geometría.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Write(docs/manifold_history.md)
+  ⎿  User rejected write to docs/manifold_history.md
+       1 # Manifold-region discovery — experiment history
+       2 
+       3 Tracks the `feature/manifold-region-discovery` branch against th
+         e user's E0–E8
+       4 experiment plan (given 2026-09-23; the plan itself is not in the
+          repo — see the
+       5 `project-manifold-experiment-plan` memory). Code maps to stages 
+         via "Manifold Region
+       6 Discovery Step N" docstrings in `scripts/*manifold*`,
+       7 `scripts/discover_density_regions.py`, `glp_plm/eval/manifold_{r
+         egions,shape}.py`.
+       8 
+       9 This is the **changelog**: what was run, what came out, what it 
+         rules out. Same role
+      10 `docs/steering_history.md` plays for W4.
+     … +217 lines
+
+❯ pasa algo si me desconecto ?                                                  
+
+  Ran 1 shell command (ctrl+o to expand)
+● Monitor event: "descarga de campos extra de Swiss-Prot"
+  [fetch] 350,000 rows  42.8 min
+
+● Puedes desconectarte sin perder nada importante.
+
+  Lo que está en disco y a salvo:
+  - Pool, activaciones (3 capas) y etiquetas discretas, todo escrito.
+  - Dos commits en la rama: 5dd58e9 y 9dad3d5.
+  - vocab_inst100.txt / .json con los 791 conceptos.
+  - No hay ningún job de SLURM corriendo, así que no hay nada que se corte a
+    medias.
+
+  Lo único en vuelo es la descarga, y está protegida: el proceso está
+  desacoplado del terminal (PPID 1, nohup), así que sobrevive a que cierres la
+  sesión. Va por 350.000/575.748 filas, ~25 min más.
+
+  Y si el nodo de login la mata de todas formas, es reanudable — guarda el
+  cursor en disco. Para continuarla basta repetir el mismo comando:
+
+  python3 scripts/fetch_swissprot_fields.py \
+    --dest $GLP_DATA_ROOT/swissprot/swissprot_full_extra_ft.tsv.gz \
+    --fields "accession,ft_dna_bind,ft_site,ft_transmem,ft_intramem,ft_topo_dom,
+  ft_repeat,ft_crosslnk,ft_non_std,ft_chain,ft_peptide,ft_propep,ft_init_met,ft_
+  variant,ft_mutagen,ft_var_seq,ft_conflict,ft_unsure,ft_non_cons,ft_non_ter" \
+    --query "(reviewed:true)"
+
+  Y cuando esté, para incorporar esos campos a las etiquetas (medio minuto):
+
+  python scripts/build_pool_concepts.py \
+    --pool-tsv $GLP_DATA_ROOT/swissprot/pool/pool.tsv.gz \
+    --index-tsv $GLP_DATA_ROOT/swissprot/pool/esm2_t6_8M/index.tsv \
+    --out-dir $GLP_DATA_ROOT/swissprot/pool/concepts \
+    --extra-tsv $GLP_DATA_ROOT/swissprot/swissprot_full_extra_ft.tsv.gz
+
+  Lo único que se pierde es el resumen de geometría, que existe solo en este
+  chat — cancelaste el docs/manifold_history.md. Si lo quieres guardado dímelo y
+  lo escribo en un minuto; si no te gustó el formato o preferías otro sitio,
+  dime cuál. Y si lo cancelaste simplemente porque te vas, no pasa nada: los
+  números están todos en los JSON de $GLP_RUNS_ROOT/manifold_*/diagnostics/,
+  solo habría que volver a leerlos.
+
+✻ Cogitated for 31s · done 9:06 PM

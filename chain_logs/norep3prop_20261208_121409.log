@@ -1,0 +1,79 @@
+[2026-12-08 12:14:09] preflight ok: configs, both 1B checkpoints, four contrasts, both eval stores,
+[2026-12-08 12:14:09]              and all sixteen with-replacement control cells folded
+[2026-12-08 12:14:09] ################ stage: 8M/1B, charge, cells 10:0.01 10:0.025 10:0.05 10:0.10, WITHOUT replacement
+[2026-12-08 12:14:10] gen/8m1b/charge/norep (attempt 1) -> job 49879849
+[2026-12-08 12:35:15] job 49879849 finished: COMPLETED
+[2026-12-08 12:35:15] gate ok: steering_diffmean_charge_mwin_random_charge_r10_m10_n20_norep_8m1b_prior1b is a without-replacement random charge cell (f 0.1)
+[2026-12-08 12:35:15] ################ stage: 8M/1B, instability, cells 10:0.01 10:0.025 10:0.05 10:0.10, WITHOUT replacement
+[2026-12-08 12:35:15] gen/8m1b/instability/norep (attempt 1) -> job 49880220
+[2026-12-08 12:55:19] job 49880220 finished: COMPLETED
+[2026-12-08 12:55:19] gate ok: steering_diffmean_instability_mwin_random_instability_r10_m10_n20_norep_8m1b_prior1b is a without-replacement random instability cell (f 0.1)
+[2026-12-08 12:55:19] ################ stage: 650M/1B, charge, cell 10:0.01, WITHOUT replacement
+[2026-12-08 12:55:19] gen/650m/charge/10:0.01 (attempt 1) -> job 49880722
+[2026-12-08 13:24:23] job 49880722 finished: COMPLETED
+[2026-12-08 13:24:23] gate ok: steering_diffmean_charge_mwin_random_charge_r10_m01_n20_norep_650m1b is a without-replacement random charge cell (f 0.01)
+[2026-12-08 13:24:23] ################ stage: 650M/1B, charge, cell 10:0.025, WITHOUT replacement
+[2026-12-08 13:24:23] gen/650m/charge/10:0.025 (attempt 1) -> job 49881520
+[2026-12-08 13:46:27] job 49881520 finished: COMPLETED
+[2026-12-08 13:46:27] ################ stage: 650M/1B, charge, cell 10:0.05, WITHOUT replacement
+[2026-12-08 13:46:27] gen/650m/charge/10:0.05 (attempt 1) -> job 49881972
+[2026-12-08 14:09:30] job 49881972 finished: COMPLETED
+[2026-12-08 14:09:30] ################ stage: 650M/1B, charge, cell 10:0.10, WITHOUT replacement
+[2026-12-08 14:09:30] gen/650m/charge/10:0.10 (attempt 1) -> job 49883200
+[2026-12-08 14:34:34] job 49883200 finished: COMPLETED
+[2026-12-08 14:34:34] ################ stage: 650M/1B, instability, cell 10:0.01, WITHOUT replacement
+[2026-12-08 14:34:34] gen/650m/instability/10:0.01 (attempt 1) -> job 49884026
+[2026-12-08 15:08:40] job 49884026 finished: COMPLETED
+[2026-12-08 15:08:40] ################ stage: 650M/1B, instability, cell 10:0.025, WITHOUT replacement
+[2026-12-08 15:08:40] gen/650m/instability/10:0.025 (attempt 1) -> job 49885089
+[2026-12-08 15:38:45] job 49885089 finished: COMPLETED
+[2026-12-08 15:38:45] ################ stage: 650M/1B, instability, cell 10:0.05, WITHOUT replacement
+[2026-12-08 15:38:45] gen/650m/instability/10:0.05 (attempt 1) -> job 49885855
+[2026-12-08 16:03:51] job 49885855 finished: COMPLETED
+[2026-12-08 16:03:51] ################ stage: 650M/1B, instability, cell 10:0.10, WITHOUT replacement
+[2026-12-08 16:03:51] gen/650m/instability/10:0.10 (attempt 1) -> job 49886358
+[2026-12-08 16:31:55] job 49886358 finished: COMPLETED
+[2026-12-08 16:31:55] ################ folding 8m batch 1: runs/esm8m_1b_stream_d24_steer/steering_diffmean_charge_mwin_random_charge_r10_m01_n20_norep_8m1b_prior1b runs/esm8m_1b_stream_d24_steer/steering_diffmean_charge_mwin_random_charge_r10_m025_n20_norep_8m1b_prior1b
+[2026-12-08 16:31:55] fold/8m/1 (attempt 1) -> job 49887195
+[2026-12-08 17:22:03] job 49887195 finished: COMPLETED
+[2026-12-08 17:22:03] ################ folding 8m batch 2: runs/esm8m_1b_stream_d24_steer/steering_diffmean_charge_mwin_random_charge_r10_m05_n20_norep_8m1b_prior1b runs/esm8m_1b_stream_d24_steer/steering_diffmean_charge_mwin_random_charge_r10_m10_n20_norep_8m1b_prior1b
+[2026-12-08 17:22:03] fold/8m/2 (attempt 1) -> job 49888566
+[2026-12-08 18:11:10] job 49888566 finished: COMPLETED
+[2026-12-08 18:11:10] ################ folding 8m batch 3: runs/esm8m_1b_stream_d24_steer/steering_diffmean_instability_mwin_random_instability_r10_m01_n20_norep_8m1b_prior1b runs/esm8m_1b_stream_d24_steer/steering_diffmean_instability_mwin_random_instability_r10_m025_n20_norep_8m1b_prior1b
+[2026-12-08 18:11:10] fold/8m/3 (attempt 1) -> job 49889708
+[2026-12-08 18:59:19] job 49889708 finished: COMPLETED
+[2026-12-08 18:59:19] ################ folding 8m batch 4: runs/esm8m_1b_stream_d24_steer/steering_diffmean_instability_mwin_random_instability_r10_m05_n20_norep_8m1b_prior1b runs/esm8m_1b_stream_d24_steer/steering_diffmean_instability_mwin_random_instability_r10_m10_n20_norep_8m1b_prior1b
+[2026-12-08 18:59:19] fold/8m/4 (attempt 1) -> job 49890718
+[2026-12-08 19:49:26] job 49890718 finished: COMPLETED
+[2026-12-08 19:49:26] ################ folding 650m batch 1: runs/esm650m_1b_stream_d24_steer/steering_diffmean_charge_mwin_random_charge_r10_m01_n20_norep_650m1b runs/esm650m_1b_stream_d24_steer/steering_diffmean_charge_mwin_random_charge_r10_m025_n20_norep_650m1b
+[2026-12-08 19:49:26] fold/650m/1 (attempt 1) -> job 49892265
+[2026-12-08 20:36:36] job 49892265 finished: COMPLETED
+[2026-12-08 20:36:36] ################ folding 650m batch 2: runs/esm650m_1b_stream_d24_steer/steering_diffmean_charge_mwin_random_charge_r10_m05_n20_norep_650m1b runs/esm650m_1b_stream_d24_steer/steering_diffmean_charge_mwin_random_charge_r10_m10_n20_norep_650m1b
+[2026-12-08 20:36:36] fold/650m/2 (attempt 1) -> job 49893701
+[2026-12-08 21:22:43] job 49893701 finished: COMPLETED
+[2026-12-08 21:22:43] ################ folding 650m batch 3: runs/esm650m_1b_stream_d24_steer/steering_diffmean_instability_mwin_random_instability_r10_m01_n20_norep_650m1b runs/esm650m_1b_stream_d24_steer/steering_diffmean_instability_mwin_random_instability_r10_m025_n20_norep_650m1b
+[2026-12-08 21:22:43] fold/650m/3 (attempt 1) -> job 49894711
+[2026-12-08 22:13:50] job 49894711 finished: COMPLETED
+[2026-12-08 22:13:50] ################ folding 650m batch 4: runs/esm650m_1b_stream_d24_steer/steering_diffmean_instability_mwin_random_instability_r10_m05_n20_norep_650m1b runs/esm650m_1b_stream_d24_steer/steering_diffmean_instability_mwin_random_instability_r10_m10_n20_norep_650m1b
+[2026-12-08 22:13:50] fold/650m/4 (attempt 1) -> job 49896090
+[2026-12-08 23:04:00] job 49896090 finished: COMPLETED
+[2026-12-08 23:04:00] ################ inventory (want rows=560, folded=560 per cell)
+[2026-12-08 23:04:00]   esm8m_1b_stream_d24_steer/steering_diffmean_charge_mwin_random_charge_r10_m01_n20_norep_8m1b_prior1b: rows=560 folded=560
+[2026-12-08 23:04:00]   esm8m_1b_stream_d24_steer/steering_diffmean_charge_mwin_random_charge_r10_m025_n20_norep_8m1b_prior1b: rows=560 folded=560
+[2026-12-08 23:04:00]   esm8m_1b_stream_d24_steer/steering_diffmean_charge_mwin_random_charge_r10_m05_n20_norep_8m1b_prior1b: rows=560 folded=560
+[2026-12-08 23:04:00]   esm8m_1b_stream_d24_steer/steering_diffmean_charge_mwin_random_charge_r10_m10_n20_norep_8m1b_prior1b: rows=560 folded=560
+[2026-12-08 23:04:00]   esm8m_1b_stream_d24_steer/steering_diffmean_instability_mwin_random_instability_r10_m01_n20_norep_8m1b_prior1b: rows=560 folded=560
+[2026-12-08 23:04:00]   esm8m_1b_stream_d24_steer/steering_diffmean_instability_mwin_random_instability_r10_m025_n20_norep_8m1b_prior1b: rows=560 folded=560
+[2026-12-08 23:04:00]   esm8m_1b_stream_d24_steer/steering_diffmean_instability_mwin_random_instability_r10_m05_n20_norep_8m1b_prior1b: rows=560 folded=560
+[2026-12-08 23:04:00]   esm8m_1b_stream_d24_steer/steering_diffmean_instability_mwin_random_instability_r10_m10_n20_norep_8m1b_prior1b: rows=560 folded=560
+[2026-12-08 23:04:00]   esm650m_1b_stream_d24_steer/steering_diffmean_charge_mwin_random_charge_r10_m01_n20_norep_650m1b: rows=560 folded=560
+[2026-12-08 23:04:00]   esm650m_1b_stream_d24_steer/steering_diffmean_charge_mwin_random_charge_r10_m025_n20_norep_650m1b: rows=560 folded=560
+[2026-12-08 23:04:00]   esm650m_1b_stream_d24_steer/steering_diffmean_charge_mwin_random_charge_r10_m05_n20_norep_650m1b: rows=560 folded=560
+[2026-12-08 23:04:00]   esm650m_1b_stream_d24_steer/steering_diffmean_charge_mwin_random_charge_r10_m10_n20_norep_650m1b: rows=560 folded=560
+[2026-12-08 23:04:00]   esm650m_1b_stream_d24_steer/steering_diffmean_instability_mwin_random_instability_r10_m01_n20_norep_650m1b: rows=560 folded=560
+[2026-12-08 23:04:01]   esm650m_1b_stream_d24_steer/steering_diffmean_instability_mwin_random_instability_r10_m025_n20_norep_650m1b: rows=560 folded=560
+[2026-12-08 23:04:01]   esm650m_1b_stream_d24_steer/steering_diffmean_instability_mwin_random_instability_r10_m05_n20_norep_650m1b: rows=560 folded=560
+[2026-12-08 23:04:01]   esm650m_1b_stream_d24_steer/steering_diffmean_instability_mwin_random_instability_r10_m10_n20_norep_650m1b: rows=560 folded=560
+[2026-12-08 23:04:01] ALL DONE -- with the gravy cells this completes the A/B as a 2x3 (hosts x properties).
+[2026-12-08 23:04:01] Pair each norep cell with its r10_f<same>% control and plot against MEASURED
+[2026-12-08 23:04:01] sites_coverage, per §38.1. Nothing in the repo draws that panel yet.

@@ -1,0 +1,30 @@
+[2026-12-09 00:46:05] waiting for chain_rel_n40_1b.sh (acc_debug is one job at a time)
+[2026-12-09 06:36:24] no rel1b driver and empty queue; proceeding
+[2026-12-09 06:36:24] pilot (attempt 1, rows 0/480) -> job 49906359
+[2026-12-09 06:40:24] job 49906359: COMPLETED
+[2026-12-09 06:40:24] pilot complete: 480 rows
+[2026-12-09 06:40:24] ################ pilot read (gain and degeneracy by alpha, naive arm)
+
+--- naive arm (attributable = minus this arm's own alpha=0: gated +0.0209 / ungated +0.0209)
+  alpha   gain gated  gain ungated   degenerate  n kept
+      0      +0.0000       +0.0000         0.0%      40
+      5      +0.0688       +0.0688         0.0%      40
+      7      +0.1305       +0.1305         0.0%      40
+     10      +0.0955       +0.2208        37.5%      25
+     15      -0.0788       +0.2589        50.0%      20
+     20      -0.1391       +0.2584        52.5%      19
+
+--- corrected arm (attributable = minus this arm's own alpha=0: gated +0.0501 / ungated +0.0501)
+  alpha   gain gated  gain ungated   degenerate  n kept
+      0      +0.0000       +0.0000         0.0%      40
+      5      +0.0928       +0.0928         0.0%      40
+      7      +0.1528       +0.1528         0.0%      40
+     10      +0.1937       +0.1979         2.5%      39
+     15      +0.2565       +0.2645         2.5%      39
+     20      +0.2808       +0.2944         7.5%      37
+
+Read: the alpha axis fixes bracketing only if the naive arm's gated gain is
+still rising at the top alpha AND its degenerate fraction stays near the gate's
+calibrated ~3-4% on real proteins. A rise that appears only ungated is the
+failure mode this pilot exists to catch.
+[2026-12-09 06:40:24] ALL DONE

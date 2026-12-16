@@ -1,0 +1,6 @@
+[2026-11-26 14:36:45] preflight ok: configs, contrast, helpers, existing 650M f10 cell
+[2026-11-26 14:36:45] ################ stage 1: 8M, cells 10:2.5% 10:5% 10:10%, rule random, both arms
+[2026-11-26 14:36:45] sbatch refused (attempt 1): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-11-26 14:41:46] gen/8m -> job 49431741
+[2026-11-26 15:08:51] job 49431741 finished: COMPLETED
+chain_logs/chain_dose_r10.sh: line 105: leaf: unbound variable

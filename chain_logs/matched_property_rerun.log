@@ -1,0 +1,9 @@
+ESM-2-8M - prior 500M 2.5% (~34 ed, n=39): baseline prop=+0.090 pLDDT=66.8 | corrected prop=+0.242 pLDDT=64.0
+ESM-2-8M - prior 500M 5% (~67 ed, n=39): baseline prop=+0.114 pLDDT=56.3 | corrected prop=+0.530 pLDDT=55.4
+ESM-2-8M - prior 500M 10% (~134 ed, n=39): baseline prop=+0.435 pLDDT=52.0 | corrected prop=+0.849 pLDDT=53.0
+ESM-2-650M - prior 1B 2.5% (~34 ed, n=39): baseline prop=+0.053 pLDDT=67.9 | corrected prop=+0.187 pLDDT=69.7
+ESM-2-650M - prior 1B 5% (~67 ed, n=39): baseline prop=+0.003 pLDDT=66.3 | corrected prop=+0.324 pLDDT=64.9
+ESM-2-650M - prior 1B 10% (~134 ed, n=39): baseline prop=+0.209 pLDDT=60.7 | corrected prop=+0.524 pLDDT=58.9
+ESM-2-8M - prior 500M: matched-property delta = +9.44 pLDDT [-0.34, +14.27] at 2.6x fewer edits (3969/4000 draws usable)
+ESM-2-650M - prior 1B: matched-property delta = +7.99 pLDDT [+2.82, +12.03] at 3.3x fewer edits (2608/4000 draws usable)
+wrote docs/figures/c2_matched_property.png

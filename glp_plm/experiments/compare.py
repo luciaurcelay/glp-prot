@@ -12,7 +12,7 @@ an optional `pca_proj_vs_steps.npz` — but never constructs a `RunLogger` (whos
 constructor would stamp git provenance into a run someone else may still be writing).
 
 FLOPs follow Kaplan et al. (2020): C = 6 N D, N = params, D = tokens = activations seen
-(n_train_activations x epochs). Loss is smoothed (mean of the last ~500 steps) because
+(n_train_activations x epochs). Loss is smoothed (mean of the last 2000 steps) because
 the flow-matching loss is single-step noisy (random t~U(0,1), eps per step) at a
 magnitude comparable to the inter-run gaps.
 """
@@ -30,7 +30,8 @@ from glp_plm.experiments import style
 # GLP paper's LLM-activation compute-scaling fit, for reference overlay (their units).
 GLP_REF = {"E": 0.52, "A": 435.1, "alpha": 0.169}
 
-LOSS_SMOOTH_WINDOW = 500   # steps averaged for the "final" loss (kills single-step noise)
+LOSS_SMOOTH_WINDOW = 2000  # steps averaged for the "final" loss (kills single-step noise);
+# 2000 not 500 so the 1B run, which logs every 50 steps, averages 40 samples, not 10
 
 
 def _human_count(n: Optional[int]) -> str:
@@ -99,9 +100,13 @@ def _load_run(run_dir: str | Path, label: Optional[str] = None) -> RunInfo:
     # smoothed final loss
     smoothed_loss = None
     if (m / "train.jsonl").exists():
-        losses = [json.loads(l)["loss"] for l in (m / "train.jsonl").read_text().splitlines() if l.strip()]
-        if losses:
-            tail = losses[-LOSS_SMOOTH_WINDOW:]
+        # Window by STEP, not by log entry: runs log at different cadences (every step
+        # vs log_every_n_steps=50 for the streamed 1B run), and 500 entries at 50-step
+        # logging is the last 25k steps of a still-annealing LR -- biased high.
+        rows = [json.loads(l) for l in (m / "train.jsonl").read_text().splitlines() if l.strip()]
+        if rows:
+            last = rows[-1]["step"]
+            tail = [r["loss"] for r in rows if r["step"] > last - LOSS_SMOOTH_WINDOW]
             smoothed_loss = sum(tail) / len(tail)
 
     fd_sweep: List[Dict[str, Any]] = []
@@ -148,10 +153,25 @@ def _scale_colors(runs: List[RunInfo]) -> Dict[int, str]:
 
 
 # --- figures ----------------------------------------------------------------
-def flops_vs_loss(runs: List[RunInfo], out_dir: Path) -> Optional[str]:
-    """Compute-scaling: smoothed diffusion loss vs FLOPs (C=6ND), points colored by
-    data scale, with a power-law fit L(C)=E+A*C^-a and the GLP reference overlaid."""
-    import matplotlib.pyplot as plt
+def fit_power_law(C, L):
+    """L = E + A*C^-a, fitted with C rescaled by its geo-mean for stability; returns
+    (E, A, a) with A back in raw-C units, comparable to GLP_REF."""
+    import numpy as np
+    from scipy.optimize import curve_fit
+
+    C, L = np.asarray(C, float), np.asarray(L, float)
+    C0 = float(np.exp(np.mean(np.log(C))))
+    f = lambda c, E, A, a: E + A * (c / C0) ** (-a)
+    p0 = [float(L.min()) * 0.9, float(L.max() - L.min()), 0.17]
+    (E, A, a), _ = curve_fit(f, C, L, p0=p0, maxfev=20000,
+                             bounds=([0, 0, 0.0], [L.min(), np.inf, 2.0]))
+    return float(E), float(A * C0 ** a), float(a)
+
+
+def draw_flops_vs_loss(ax, runs: List[RunInfo]) -> Optional[str]:
+    """Draw the compute-scaling panel onto `ax` (no title); returns the fit summary, or
+    None if fewer than two runs have both FLOPs and a loss. Shared by `flops_vs_loss`
+    and scripts/plot_scaling_pair.py."""
     import numpy as np
 
     pts = [r for r in runs if r.flops and r.smoothed_loss is not None]
@@ -161,7 +181,6 @@ def flops_vs_loss(runs: List[RunInfo], out_dir: Path) -> Optional[str]:
     L = np.array([r.smoothed_loss for r in pts], float)
     scol = _scale_colors(pts)
 
-    fig, ax = plt.subplots(figsize=(6.5, 4.5))
     # points, one color per data scale; connect within a scale (ordered by depth)
     for n in sorted({r.n_activations for r in pts}):
         grp = sorted([r for r in pts if r.n_activations == n], key=lambda r: r.flops)
@@ -175,13 +194,7 @@ def flops_vs_loss(runs: List[RunInfo], out_dir: Path) -> Optional[str]:
     # report A back in raw-C units so alpha/E/A are comparable to the GLP reference.
     fit_txt = ""
     try:
-        from scipy.optimize import curve_fit
-        C0 = float(np.exp(np.mean(np.log(C))))
-        f = lambda c, E, A, a: E + A * (c / C0) ** (-a)
-        p0 = [float(L.min()) * 0.9, float(L.max() - L.min()), 0.17]
-        (E, A, a), _ = curve_fit(f, C, L, p0=p0, maxfev=20000,
-                                 bounds=([0, 0, 0.0], [L.min(), np.inf, 2.0]))
-        A_raw = A * C0 ** a
+        E, A_raw, a = fit_power_law(C, L)
         xs = np.logspace(np.log10(C.min()) - 0.15, np.log10(C.max()) + 0.15, 200)
         ax.plot(xs, E + A_raw * xs ** (-a), color=style.INK, lw=1.6, ls="-",
                 label=f"power-law fit (α={a:.3f})", zorder=2)
@@ -197,9 +210,22 @@ def flops_vs_loss(runs: List[RunInfo], out_dir: Path) -> Optional[str]:
 
     ax.set_xscale("log")
     ax.set_xlabel("compute  C = 6ND  (FLOPs)")
-    ax.set_ylabel("diffusion loss (last-500-step mean)")
-    ax.set_title("Compute scaling: diffusion loss vs FLOPs")
+    ax.set_ylabel(f"diffusion loss (last-{LOSS_SMOOTH_WINDOW}-step mean)")
     ax.legend(fontsize=8)
+    return fit_txt
+
+
+def flops_vs_loss(runs: List[RunInfo], out_dir: Path) -> Optional[str]:
+    """Compute-scaling: smoothed diffusion loss vs FLOPs (C=6ND), points colored by
+    data scale, with a power-law fit L(C)=E+A*C^-a and the GLP reference overlaid."""
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(6.5, 4.5))
+    fit_txt = draw_flops_vs_loss(ax, runs)
+    if fit_txt is None:
+        plt.close(fig)
+        return None
+    ax.set_title("Compute scaling: diffusion loss vs FLOPs")
     print(f"[compare] {fit_txt}")
     return str(style.save_fig(fig, out_dir / "flops_vs_loss.png"))
 

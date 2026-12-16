@@ -1,0 +1,330 @@
+[2026-12-09 17:40:44] waiting for the r10 schedule grid and the alpha pilot to finish
+[2026-12-09 18:25:48] queue clear and no drivers; proceeding
+[2026-12-09 18:25:48] alpha grid from the preregistered rule: 0,1,5  (3 alphas -> 240 rows/cell)
+[2026-12-09 18:25:48] preflight ok
+[2026-12-09 18:25:48] ################ 8m/1B repl gravy -- 9 cells, alphas 0,1,5
+[2026-12-09 18:25:48]   cells [4:2 4:4 4:8 8:2 8:4 8:8 16:2 16:4 16:8] complete
+[2026-12-09 18:25:48]   fold 8m/repl/gravy batch 1 -> job 49926698
+[2026-12-09 18:53:56] job 49926698 finished: COMPLETED
+[2026-12-09 18:53:56]   fold 8m/repl/gravy batch 2 -> job 49927232
+[2026-12-09 19:13:58] job 49927232 finished: COMPLETED
+[2026-12-09 19:13:58]   fold 8m/repl/gravy batch 3 -> job 49927614
+[2026-12-09 19:38:05] job 49927614 finished: COMPLETED
+[2026-12-09 19:38:05]   fold 8m/repl/gravy batch 4 -> job 49928323
+[2026-12-09 19:50:07] job 49928323 finished: COMPLETED
+[2026-12-09 19:50:07]   block done: 8m/repl/gravy
+[2026-12-09 19:50:07] ################ 8m/1B repl charge -- 9 cells, alphas 0,1,5
+[2026-12-09 19:50:07]   gen 8m/repl/charge [4:2 4:4 4:8 8:2 8:4 8:8 16:2 16:4 16:8] attempt 1 -> job 49928609
+[2026-12-09 20:09:10] job 49928609 finished: COMPLETED
+[2026-12-09 20:09:10]   cells [4:2 4:4 4:8 8:2 8:4 8:8 16:2 16:4 16:8] complete
+[2026-12-09 20:09:11]   fold 8m/repl/charge batch 1 -> job 49929086
+[2026-12-09 20:39:16] job 49929086 finished: COMPLETED
+[2026-12-09 20:39:16]   fold 8m/repl/charge batch 2 -> job 49929864
+[2026-12-09 21:06:20] job 49929864 finished: COMPLETED
+[2026-12-09 21:06:20]   fold 8m/repl/charge batch 3 -> job 49930647
+[2026-12-09 21:26:25] job 49930647 finished: COMPLETED
+[2026-12-09 21:26:26]   fold 8m/repl/charge batch 4 -> job 49931018
+[2026-12-09 21:49:29] job 49931018 finished: COMPLETED
+[2026-12-09 21:49:29]   fold 8m/repl/charge batch 5 -> job 49931951
+[2026-12-09 21:59:31] job 49931951 finished: COMPLETED
+[2026-12-09 21:59:31]   block done: 8m/repl/charge
+[2026-12-09 21:59:31] ################ 8m/1B repl instability -- 9 cells, alphas 0,1,5
+[2026-12-09 21:59:31]   gen 8m/repl/instability [4:2 4:4 4:8 8:2 8:4 8:8 16:2 16:4 16:8] attempt 1 -> job 49932122
+[2026-12-09 22:18:34] job 49932122 finished: COMPLETED
+[2026-12-09 22:18:35]   cells [4:2 4:4 4:8 8:2 8:4 8:8 16:2 16:4 16:8] complete
+[2026-12-09 22:18:35]   fold 8m/repl/instability batch 1 -> job 49932457
+[2026-12-09 22:41:39] job 49932457 finished: COMPLETED
+[2026-12-09 22:41:39]   fold 8m/repl/instability batch 2 -> job 49933134
+[2026-12-09 23:04:42] job 49933134 finished: COMPLETED
+[2026-12-09 23:04:42]   fold 8m/repl/instability batch 3 -> job 49933632
+[2026-12-09 23:27:48] job 49933632 finished: COMPLETED
+[2026-12-09 23:27:48]   fold 8m/repl/instability batch 4 -> job 49934140
+[2026-12-09 23:51:51] job 49934140 finished: COMPLETED
+[2026-12-09 23:51:51]   fold 8m/repl/instability batch 5 -> job 49934792
+[2026-12-10 00:04:53] job 49934792 finished: COMPLETED
+[2026-12-10 00:04:53]   block done: 8m/repl/instability
+[2026-12-10 00:04:53] ################ 8m/1B norep gravy -- 9 cells, alphas 0,1,5
+[2026-12-10 00:04:53]   gen 8m/norep/gravy [4:2 4:4 4:8 8:2 8:4 8:8 16:2 16:4 16:8] attempt 1 -> job 49935086
+[2026-12-10 00:22:56] job 49935086 finished: COMPLETED
+[2026-12-10 00:22:57]   cells [4:2 4:4 4:8 8:2 8:4 8:8 16:2 16:4 16:8] complete
+[2026-12-10 00:22:57]   fold 8m/norep/gravy batch 1 -> job 49935597
+[2026-12-10 00:45:04] job 49935597 finished: COMPLETED
+[2026-12-10 00:45:04]   fold 8m/norep/gravy batch 2 -> job 49936263
+[2026-12-10 01:05:07] job 49936263 finished: COMPLETED
+[2026-12-10 01:05:07]   fold 8m/norep/gravy batch 3 -> job 49936670
+[2026-12-10 01:26:13] job 49936670 finished: COMPLETED
+[2026-12-10 01:26:13]   fold 8m/norep/gravy batch 4 -> job 49937151
+[2026-12-10 01:45:16] job 49937151 finished: COMPLETED
+[2026-12-10 01:45:16]   fold 8m/norep/gravy batch 5 -> job 49937512
+[2026-12-10 01:55:18] job 49937512 finished: COMPLETED
+[2026-12-10 01:55:18]   block done: 8m/norep/gravy
+[2026-12-10 01:55:18] ################ 8m/1B norep charge -- 9 cells, alphas 0,1,5
+[2026-12-10 01:55:19]   gen 8m/norep/charge [4:2 4:4 4:8 8:2 8:4 8:8 16:2 16:4 16:8] attempt 1 -> job 49937690
+[2026-12-10 02:13:20] job 49937690 finished: COMPLETED
+[2026-12-10 02:13:21]   cells [4:2 4:4 4:8 8:2 8:4 8:8 16:2 16:4 16:8] complete
+[2026-12-10 02:13:21]   fold 8m/norep/charge batch 1 -> job 49938062
+[2026-12-10 02:35:26] job 49938062 finished: COMPLETED
+[2026-12-10 02:35:26]   fold 8m/norep/charge batch 2 -> job 49938445
+[2026-12-10 02:56:29] job 49938445 finished: COMPLETED
+[2026-12-10 02:56:29]   fold 8m/norep/charge batch 3 -> job 49938802
+[2026-12-10 03:18:35] job 49938802 finished: COMPLETED
+[2026-12-10 03:18:35]   fold 8m/norep/charge batch 4 -> job 49939222
+[2026-12-10 03:40:39] job 49939222 finished: COMPLETED
+[2026-12-10 03:40:39]   fold 8m/norep/charge batch 5 -> job 49939772
+[2026-12-10 03:50:40] job 49939772 finished: COMPLETED
+[2026-12-10 03:50:40]   block done: 8m/norep/charge
+[2026-12-10 03:50:40] ################ 8m/1B norep instability -- 9 cells, alphas 0,1,5
+[2026-12-10 03:50:40]   gen 8m/norep/instability [4:2 4:4 4:8 8:2 8:4 8:8 16:2 16:4 16:8] attempt 1 -> job 49939919
+[2026-12-10 04:08:42] job 49939919 finished: COMPLETED
+[2026-12-10 04:08:42]   cells [4:2 4:4 4:8 8:2 8:4 8:8 16:2 16:4 16:8] complete
+[2026-12-10 04:08:43]   fold 8m/norep/instability batch 1 -> job 49940286
+[2026-12-10 04:31:47] job 49940286 finished: COMPLETED
+[2026-12-10 04:31:47]   fold 8m/norep/instability batch 2 -> job 49940795
+[2026-12-10 04:52:51] job 49940795 finished: COMPLETED
+[2026-12-10 04:52:51]   fold 8m/norep/instability batch 3 -> job 49941285
+[2026-12-10 05:13:55] job 49941285 finished: COMPLETED
+[2026-12-10 05:13:55]   fold 8m/norep/instability batch 4 -> job 49941738
+[2026-12-10 05:36:57] job 49941738 finished: COMPLETED
+[2026-12-10 05:36:57]   fold 8m/norep/instability batch 5 -> job 49942237
+[2026-12-10 05:48:00] job 49942237 finished: COMPLETED
+[2026-12-10 05:48:00]   block done: 8m/norep/instability
+[2026-12-10 05:48:00] ################ 650m/1B repl gravy -- 9 cells, alphas 0,1,5
+[2026-12-10 05:48:00]   gen 650m/repl/gravy [4:2 4:4 4:8] attempt 1 -> job 49942607
+[2026-12-10 06:10:05] job 49942607 finished: COMPLETED
+[2026-12-10 06:10:05]   cells [4:2 4:4 4:8] complete
+[2026-12-10 06:10:05]   gen 650m/repl/gravy [8:2 8:4 8:8] attempt 1 -> job 49943007
+[2026-12-10 06:36:09] job 49943007 finished: COMPLETED
+[2026-12-10 06:36:09]   cells [8:2 8:4 8:8] complete
+[2026-12-10 06:36:09]   gen 650m/repl/gravy [16:2 16:4 16:8] attempt 1 -> job 49943580
+[2026-12-10 07:13:15] job 49943580 finished: COMPLETED
+[2026-12-10 07:13:15]   cells [16:2 16:4 16:8] complete
+[2026-12-10 07:13:15]   fold 650m/repl/gravy batch 1 -> job 49944357
+[2026-12-10 07:35:17] job 49944357 finished: COMPLETED
+[2026-12-10 07:35:17]   fold 650m/repl/gravy batch 2 -> job 49944858
+[2026-12-10 07:54:22] job 49944858 finished: COMPLETED
+[2026-12-10 07:54:22]   fold 650m/repl/gravy batch 3 -> job 49945303
+[2026-12-10 08:14:24] job 49945303 finished: COMPLETED
+[2026-12-10 08:14:24]   fold 650m/repl/gravy batch 4 -> job 49946394
+[2026-12-10 08:36:27] job 49946394 finished: COMPLETED
+[2026-12-10 08:36:28]   fold 650m/repl/gravy batch 5 -> job 49947585
+[2026-12-10 08:48:30] job 49947585 finished: COMPLETED
+[2026-12-10 08:48:30]   block done: 650m/repl/gravy
+[2026-12-10 08:48:30] ################ 650m/1B repl charge -- 9 cells, alphas 0,1,5
+[2026-12-10 08:48:30]   gen 650m/repl/charge [4:2 4:4 4:8] attempt 1 -> job 49947947
+[2026-12-10 09:08:31] job 49947947 finished: COMPLETED
+[2026-12-10 09:08:31]   cells [4:2 4:4 4:8] complete
+[2026-12-10 09:08:31]   gen 650m/repl/charge [8:2 8:4 8:8] attempt 1 -> job 49948564
+[2026-12-10 09:34:34] job 49948564 finished: COMPLETED
+[2026-12-10 09:34:34]   cells [8:2 8:4 8:8] complete
+[2026-12-10 09:34:34]   gen 650m/repl/charge [16:2 16:4 16:8] attempt 1 -> job 49949458
+[2026-12-10 10:12:41] job 49949458 finished: COMPLETED
+[2026-12-10 10:12:41]   cells [16:2 16:4 16:8] complete
+[2026-12-10 10:12:42]   fold 650m/repl/charge batch 1 -> job 49951671
+[2026-12-10 10:35:46] job 49951671 finished: COMPLETED
+[2026-12-10 10:35:46]   fold 650m/repl/charge batch 2 -> job 49952734
+[2026-12-10 10:55:49] job 49952734 finished: COMPLETED
+[2026-12-10 10:55:49]   fold 650m/repl/charge batch 3 -> job 49953319
+[2026-12-10 11:19:53] job 49953319 finished: COMPLETED
+[2026-12-10 11:19:53]   fold 650m/repl/charge batch 4 -> job 49954072
+[2026-12-10 11:39:56] job 49954072 finished: COMPLETED
+[2026-12-10 11:39:56]   fold 650m/repl/charge batch 5 -> job 49954830
+[2026-12-10 11:54:59] job 49954830 finished: COMPLETED
+[2026-12-10 11:54:59]   block done: 650m/repl/charge
+[2026-12-10 11:54:59] ################ 650m/1B repl instability -- 9 cells, alphas 0,1,5
+[2026-12-10 11:54:59]   gen 650m/repl/instability [4:2 4:4 4:8] attempt 1 -> job 49955370
+[2026-12-10 12:16:02] job 49955370 finished: COMPLETED
+[2026-12-10 12:16:02]   cells [4:2 4:4 4:8] complete
+[2026-12-10 12:16:02]   gen 650m/repl/instability [8:2 8:4 8:8] attempt 1 -> job 49956534
+[2026-12-10 12:47:06] job 49956534 finished: COMPLETED
+[2026-12-10 12:47:06]   cells [8:2 8:4 8:8] complete
+[2026-12-10 12:47:06]   gen 650m/repl/instability [16:2 16:4 16:8] attempt 1 -> job 49958617
+[2026-12-10 13:28:03] job 49958617 finished: COMPLETED
+[2026-12-10 13:28:03]   cells [16:2 16:4 16:8] complete
+[2026-12-10 13:28:03]   fold 650m/repl/instability batch 1 -> job 49960243
+[2026-12-10 13:52:03] job 49960243 finished: COMPLETED
+[2026-12-10 13:52:03]   fold 650m/repl/instability batch 2 -> job 49961042
+[2026-12-10 14:14:11] job 49961042 finished: COMPLETED
+[2026-12-10 14:14:11]   fold 650m/repl/instability batch 3 -> job 49961948
+[2026-12-10 14:40:17] job 49961948 finished: COMPLETED
+[2026-12-10 14:40:17]   fold 650m/repl/instability batch 4 -> job 49962881
+[2026-12-10 15:09:22] job 49962881 finished: COMPLETED
+[2026-12-10 15:09:22]   fold 650m/repl/instability batch 5 -> job 49963863
+[2026-12-10 15:28:26] job 49963863 finished: COMPLETED
+[2026-12-10 15:28:26]   block done: 650m/repl/instability
+[2026-12-10 15:28:26] ################ 650m/1B norep gravy -- 9 cells, alphas 0,1,5
+[2026-12-10 15:28:26]   gen 650m/norep/gravy [4:2 4:4 4:8] attempt 1 -> job 49964557
+[2026-12-10 15:48:29] job 49964557 finished: COMPLETED
+[2026-12-10 15:48:29]   cells [4:2 4:4 4:8] complete
+[2026-12-10 15:48:29]   gen 650m/norep/gravy [8:2 8:4 8:8] attempt 1 -> job 49965113
+[2026-12-10 16:13:35] job 49965113 finished: COMPLETED
+[2026-12-10 16:13:35]   cells [8:2 8:4 8:8] complete
+[2026-12-10 16:13:35]   gen 650m/norep/gravy [16:2 16:4 16:8] attempt 1 -> job 49966508
+[2026-12-10 16:51:49] job 49966508 finished: COMPLETED
+[2026-12-10 16:51:49]   cells [16:2 16:4 16:8] complete
+[2026-12-10 16:51:49]   fold 650m/norep/gravy batch 1 -> job 49968441
+[2026-12-10 17:13:53] job 49968441 finished: COMPLETED
+[2026-12-10 17:13:53]   fold 650m/norep/gravy batch 2 -> job 49969234
+[2026-12-10 17:35:58] job 49969234 finished: COMPLETED
+[2026-12-10 17:35:58]   fold 650m/norep/gravy batch 3 -> job 49969929
+[2026-12-10 17:59:04] job 49969929 finished: COMPLETED
+[2026-12-10 17:59:04]   fold 650m/norep/gravy batch 4 -> job 49970533
+[2026-12-10 18:31:10] job 49970533 finished: COMPLETED
+[2026-12-10 18:31:10]   fold 650m/norep/gravy batch 5 -> job 49971323
+[2026-12-10 18:44:12] job 49971323 finished: COMPLETED
+[2026-12-10 18:44:12]   block done: 650m/norep/gravy
+[2026-12-10 18:44:12] ################ 650m/1B norep charge -- 9 cells, alphas 0,1,5
+[2026-12-10 18:44:12]   gen 650m/norep/charge [4:2 4:4 4:8] attempt 1 -> job 49971699
+[2026-12-10 19:04:17] job 49971699 finished: COMPLETED
+[2026-12-10 19:04:17]   cells [4:2 4:4 4:8] complete
+[2026-12-10 19:04:17]   gen 650m/norep/charge [8:2 8:4 8:8] attempt 1 -> job 49972093
+[2026-12-10 19:31:20] job 49972093 finished: COMPLETED
+[2026-12-10 19:31:20]   cells [8:2 8:4 8:8] complete
+[2026-12-10 19:31:20]   gen 650m/norep/charge [16:2 16:4 16:8] attempt 1 -> job 49972769
+[2026-12-10 20:08:29] job 49972769 finished: COMPLETED
+[2026-12-10 20:08:29]   cells [16:2 16:4 16:8] complete
+[2026-12-10 20:08:29]   fold 650m/norep/charge batch 1 -> job 49973937
+[2026-12-10 20:31:34] job 49973937 finished: COMPLETED
+[2026-12-10 20:31:34]   fold 650m/norep/charge batch 2 -> job 49974719
+[2026-12-10 20:54:39] job 49974719 finished: COMPLETED
+[2026-12-10 20:54:39]   fold 650m/norep/charge batch 3 -> job 49975189
+[2026-12-10 21:17:45] job 49975189 finished: COMPLETED
+[2026-12-10 21:17:46]   fold 650m/norep/charge batch 4 -> job 49975907
+[2026-12-10 21:37:49] job 49975907 finished: COMPLETED
+[2026-12-10 21:37:49]   fold 650m/norep/charge batch 5 -> job 49976413
+[2026-12-10 21:47:52] job 49976413 finished: COMPLETED
+[2026-12-10 21:47:52]   block done: 650m/norep/charge
+[2026-12-10 21:47:52] ################ 650m/1B norep instability -- 9 cells, alphas 0,1,5
+[2026-12-10 21:47:52]   gen 650m/norep/instability [4:2 4:4 4:8] attempt 1 -> job 49976778
+[2026-12-10 22:09:57] job 49976778 finished: COMPLETED
+[2026-12-10 22:09:57]   cells [4:2 4:4 4:8] complete
+[2026-12-10 22:09:57]   gen 650m/norep/instability [8:2 8:4 8:8] attempt 1 -> job 49977913
+[2026-12-10 22:36:02] job 49977913 finished: COMPLETED
+[2026-12-10 22:36:02]   cells [8:2 8:4 8:8] complete
+[2026-12-10 22:36:02]   gen 650m/norep/instability [16:2 16:4 16:8] attempt 1 -> job 49978631
+[2026-12-10 23:14:12] job 49978631 finished: COMPLETED
+[2026-12-10 23:14:12]   cells [16:2 16:4 16:8] complete
+[2026-12-10 23:14:12]   fold 650m/norep/instability batch 1 -> job 49980276
+[2026-12-10 23:37:17] job 49980276 finished: COMPLETED
+[2026-12-10 23:37:17]   fold 650m/norep/instability batch 2 -> job 49980800
+[2026-12-11 00:00:22] job 49980800 finished: COMPLETED
+[2026-12-11 00:00:22]   fold 650m/norep/instability batch 3 -> job 49981391
+[2026-12-11 00:25:26] job 49981391 finished: COMPLETED
+[2026-12-11 00:25:26]   fold 650m/norep/instability batch 4 -> job 49982099
+[2026-12-11 00:46:31] job 49982099 finished: COMPLETED
+[2026-12-11 00:46:32]   fold 650m/norep/instability batch 5 -> job 49982552
+[2026-12-11 00:59:33] job 49982552 finished: COMPLETED
+[2026-12-11 00:59:33]   block done: 650m/norep/instability
+[2026-12-11 00:59:33] ################ inventory (want rows=240 and folded=240 per cell)
+[2026-12-11 00:59:33]   steering_diffmean_hydro_hre_random_gravy_r4_t2_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:33]   steering_diffmean_hydro_hre_random_gravy_r4_t4_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:33]   steering_diffmean_hydro_hre_random_gravy_r4_t8_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:33]   steering_diffmean_hydro_hre_random_gravy_r8_t2_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:33]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:33]   steering_diffmean_hydro_hre_random_gravy_r8_t8_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:34]   steering_diffmean_hydro_hre_random_gravy_r16_t2_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:34]   steering_diffmean_hydro_hre_random_gravy_r16_t4_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:34]   steering_diffmean_hydro_hre_random_gravy_r16_t8_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:34]   steering_diffmean_charge_hre_random_charge_r4_t2_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:34]   steering_diffmean_charge_hre_random_charge_r4_t4_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:34]   steering_diffmean_charge_hre_random_charge_r4_t8_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:34]   steering_diffmean_charge_hre_random_charge_r8_t2_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:34]   steering_diffmean_charge_hre_random_charge_r8_t4_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:34]   steering_diffmean_charge_hre_random_charge_r8_t8_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:34]   steering_diffmean_charge_hre_random_charge_r16_t2_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:34]   steering_diffmean_charge_hre_random_charge_r16_t4_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:34]   steering_diffmean_charge_hre_random_charge_r16_t8_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:34]   steering_diffmean_instability_hre_random_instability_r4_t2_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:34]   steering_diffmean_instability_hre_random_instability_r4_t4_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:34]   steering_diffmean_instability_hre_random_instability_r4_t8_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:34]   steering_diffmean_instability_hre_random_instability_r8_t2_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:34]   steering_diffmean_instability_hre_random_instability_r8_t4_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:34]   steering_diffmean_instability_hre_random_instability_r8_t8_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:34]   steering_diffmean_instability_hre_random_instability_r16_t2_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:34]   steering_diffmean_instability_hre_random_instability_r16_t4_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:34]   steering_diffmean_instability_hre_random_instability_r16_t8_n20_me8m1b: rows=240 folded=240
+[2026-12-11 00:59:34]   steering_diffmean_hydro_hre_random_gravy_r4_t2_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:35]   steering_diffmean_hydro_hre_random_gravy_r4_t4_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:35]   steering_diffmean_hydro_hre_random_gravy_r4_t8_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:35]   steering_diffmean_hydro_hre_random_gravy_r8_t2_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:35]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:35]   steering_diffmean_hydro_hre_random_gravy_r8_t8_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:35]   steering_diffmean_hydro_hre_random_gravy_r16_t2_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:35]   steering_diffmean_hydro_hre_random_gravy_r16_t4_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:35]   steering_diffmean_hydro_hre_random_gravy_r16_t8_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:35]   steering_diffmean_charge_hre_random_charge_r4_t2_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:35]   steering_diffmean_charge_hre_random_charge_r4_t4_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:35]   steering_diffmean_charge_hre_random_charge_r4_t8_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:35]   steering_diffmean_charge_hre_random_charge_r8_t2_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:35]   steering_diffmean_charge_hre_random_charge_r8_t4_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:35]   steering_diffmean_charge_hre_random_charge_r8_t8_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:35]   steering_diffmean_charge_hre_random_charge_r16_t2_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:35]   steering_diffmean_charge_hre_random_charge_r16_t4_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:35]   steering_diffmean_charge_hre_random_charge_r16_t8_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:35]   steering_diffmean_instability_hre_random_instability_r4_t2_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:35]   steering_diffmean_instability_hre_random_instability_r4_t4_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:35]   steering_diffmean_instability_hre_random_instability_r4_t8_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:36]   steering_diffmean_instability_hre_random_instability_r8_t2_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:36]   steering_diffmean_instability_hre_random_instability_r8_t4_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:36]   steering_diffmean_instability_hre_random_instability_r8_t8_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:36]   steering_diffmean_instability_hre_random_instability_r16_t2_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:36]   steering_diffmean_instability_hre_random_instability_r16_t4_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:36]   steering_diffmean_instability_hre_random_instability_r16_t8_n20_me8m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:36]   steering_diffmean_hydro_hre_random_gravy_r4_t2_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:36]   steering_diffmean_hydro_hre_random_gravy_r4_t4_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:36]   steering_diffmean_hydro_hre_random_gravy_r4_t8_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:36]   steering_diffmean_hydro_hre_random_gravy_r8_t2_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:36]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:36]   steering_diffmean_hydro_hre_random_gravy_r8_t8_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:36]   steering_diffmean_hydro_hre_random_gravy_r16_t2_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:36]   steering_diffmean_hydro_hre_random_gravy_r16_t4_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:36]   steering_diffmean_hydro_hre_random_gravy_r16_t8_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:36]   steering_diffmean_charge_hre_random_charge_r4_t2_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:36]   steering_diffmean_charge_hre_random_charge_r4_t4_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:36]   steering_diffmean_charge_hre_random_charge_r4_t8_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:36]   steering_diffmean_charge_hre_random_charge_r8_t2_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:36]   steering_diffmean_charge_hre_random_charge_r8_t4_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:36]   steering_diffmean_charge_hre_random_charge_r8_t8_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:36]   steering_diffmean_charge_hre_random_charge_r16_t2_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:37]   steering_diffmean_charge_hre_random_charge_r16_t4_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:37]   steering_diffmean_charge_hre_random_charge_r16_t8_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:37]   steering_diffmean_instability_hre_random_instability_r4_t2_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:37]   steering_diffmean_instability_hre_random_instability_r4_t4_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:37]   steering_diffmean_instability_hre_random_instability_r4_t8_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:37]   steering_diffmean_instability_hre_random_instability_r8_t2_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:37]   steering_diffmean_instability_hre_random_instability_r8_t4_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:37]   steering_diffmean_instability_hre_random_instability_r8_t8_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:37]   steering_diffmean_instability_hre_random_instability_r16_t2_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:37]   steering_diffmean_instability_hre_random_instability_r16_t4_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:37]   steering_diffmean_instability_hre_random_instability_r16_t8_n20_me650m1b: rows=240 folded=240
+[2026-12-11 00:59:37]   steering_diffmean_hydro_hre_random_gravy_r4_t2_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:37]   steering_diffmean_hydro_hre_random_gravy_r4_t4_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:38]   steering_diffmean_hydro_hre_random_gravy_r4_t8_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:38]   steering_diffmean_hydro_hre_random_gravy_r8_t2_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:38]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:38]   steering_diffmean_hydro_hre_random_gravy_r8_t8_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:38]   steering_diffmean_hydro_hre_random_gravy_r16_t2_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:38]   steering_diffmean_hydro_hre_random_gravy_r16_t4_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:38]   steering_diffmean_hydro_hre_random_gravy_r16_t8_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:38]   steering_diffmean_charge_hre_random_charge_r4_t2_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:38]   steering_diffmean_charge_hre_random_charge_r4_t4_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:38]   steering_diffmean_charge_hre_random_charge_r4_t8_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:38]   steering_diffmean_charge_hre_random_charge_r8_t2_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:38]   steering_diffmean_charge_hre_random_charge_r8_t4_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:38]   steering_diffmean_charge_hre_random_charge_r8_t8_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:38]   steering_diffmean_charge_hre_random_charge_r16_t2_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:38]   steering_diffmean_charge_hre_random_charge_r16_t4_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:38]   steering_diffmean_charge_hre_random_charge_r16_t8_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:38]   steering_diffmean_instability_hre_random_instability_r4_t2_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:38]   steering_diffmean_instability_hre_random_instability_r4_t4_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:38]   steering_diffmean_instability_hre_random_instability_r4_t8_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:39]   steering_diffmean_instability_hre_random_instability_r8_t2_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:39]   steering_diffmean_instability_hre_random_instability_r8_t4_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:39]   steering_diffmean_instability_hre_random_instability_r8_t8_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:39]   steering_diffmean_instability_hre_random_instability_r16_t2_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:39]   steering_diffmean_instability_hre_random_instability_r16_t4_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:39]   steering_diffmean_instability_hre_random_instability_r16_t8_n20_me650m1b_norep: rows=240 folded=240
+[2026-12-11 00:59:39] ALL DONE -- read with plot_hre_matched_efficacy.py per (host, schedule):
+[2026-12-11 00:59:39]   python scripts/plot_hre_matched_efficacy.py --steer-root runs/esm8m_1b_stream_d24_steer --name-tag _me8m1b \
+[2026-12-11 00:59:39]       --arm-contrast random --metric plddt --alphas 1,5
+[2026-12-11 00:59:39] The script's STEER_ROOT/NAME_TAG/--property select one block; it has no schedule axis,
+[2026-12-11 00:59:39] so the with-vs-without comparison needs one added (same shape as --name-tag).

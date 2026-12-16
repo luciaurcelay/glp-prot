@@ -92,6 +92,27 @@ def load_concept_table(concepts_dir: str | Path) -> List[Dict]:
     return concept_table(names, [inst[n] for n in names])
 
 
+def selected_label_matrix(concepts_dir: str | Path, selection: ConceptSelection):
+    """-> (labels, names, stored columns per output, instances per output).
+
+    `labels` is the (n_residues, n_out) uint8 CSR multi-hot: each output is the OR of
+    its stored columns. Presence only — the stored values are per-column instance
+    indices, which collide once ordinal columns are merged."""
+    d = Path(concepts_dir)
+    names, columns, n_instances = selection.resolve(load_concept_table(d))
+    M = sparse.load_npz(d / "aa_concepts.npz").tocsr()
+    S = sparse.csr_matrix(
+        (np.ones(sum(map(len, columns)), np.float32),
+         (np.concatenate(columns) if columns else np.zeros(0, np.int64),
+          np.repeat(np.arange(len(columns)), list(map(len, columns))))),
+        shape=(M.shape[1], len(columns)))
+    M = sparse.csr_matrix((np.ones(M.nnz, np.float32), M.indices, M.indptr),
+                          shape=M.shape)
+    L = (M @ S).tocsr()
+    L.data[:] = 1
+    return L.astype(np.uint8), names, columns, n_instances
+
+
 def protein_split(accessions: Sequence[str], val_fraction: float, seed: int = 0) -> np.ndarray:
     """Boolean mask, True = validation. Hash of (seed, accession): stable across runs
     and independent of row order, so adding proteins never reshuffles the split."""
@@ -153,22 +174,10 @@ class PoolConceptDataset(torch.utils.data.Dataset):
                                      zip(self.offsets[keep], self.lengths[keep])])
                      if keep.any() else np.zeros(0, np.int64))
 
-        # --- labels: OR of each output's stored columns, as a (n_residues, n_out) CSR
-        table = load_concept_table(pool / "concepts")
-        self.concepts, self.columns, self.n_instances = selection.resolve(table)
+        # --- labels
+        self.labels, self.concepts, self.columns, self.n_instances = \
+            selected_label_matrix(pool / "concepts", selection)
         self.selection = selection
-        M = sparse.load_npz(pool / "concepts" / "aa_concepts.npz").tocsr()
-        S = sparse.csr_matrix(
-            (np.ones(sum(map(len, self.columns)), np.float32),
-             (np.concatenate(self.columns) if self.columns else np.zeros(0, np.int64),
-              np.repeat(np.arange(len(self.columns)), list(map(len, self.columns))))),
-            shape=(M.shape[1], len(self.columns)))
-        M = sparse.csr_matrix((np.ones(M.nnz, np.float32), M.indices, M.indptr),
-                              shape=M.shape)              # presence, not instance index
-        L = (M @ S).tocsr()
-        L.data[:] = 1
-        self.labels = L.astype(np.uint8)
-        del M, L
 
         # --- activations
         self.acts, self.scalers = [], []

@@ -1,0 +1,28 @@
+[2026-11-24 10:51:52] preflight OK
+[2026-11-24 10:51:52] waiting for chain_logs/a7_20261124_103820.log to report ALL DONE
+[2026-11-24 13:55:53] predecessor finished
+[2026-11-24 13:55:53] ################ 8M-1B probing, 1-D AUC on the frozen concept set
+[2026-11-24 13:55:53] probing/auc -> job 49375239
+[2026-11-24 14:25:59] job 49375239 finished: COMPLETED
+[2026-11-24 14:25:59] ################ 8M-1B probing, continuous properties (Spearman)
+[2026-11-24 14:25:59] probing/continuous -> job 49375744
+[2026-11-24 15:17:09] job 49375744 finished: COMPLETED
+[2026-11-24 15:17:09] ################ 8M-1B generation, rule=random, alphas 0,0.25,0.5,1,2,3,5
+[2026-11-24 15:17:09] gen/8m1b/random -> job 49377258
+[2026-11-24 15:20:10] job 49377258 finished: COMPLETED
+[2026-11-24 15:20:10] ################ 8M-1B generation, rule=off_manifold, alphas 0,0.25,0.5,1,2,3,5
+[2026-11-24 15:20:10] gen/8m1b/off_manifold -> job 49377308
+[2026-11-24 15:41:15] job 49377308 finished: COMPLETED
+[2026-11-24 15:41:15] ################ 8M-1B folding: runs/esm8m_1b_stream_d24_steer/steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_8m1b_a7 runs/esm8m_1b_stream_d24_steer/steering_diffmean_hydro_hre_off_manifold_gravy_r8_t4_n20_8m1b_a7
+[2026-11-24 15:41:15] fold/8m1b -> job 49377752
+[2026-11-24 16:08:24] job 49377752 finished: COMPLETED
+[2026-11-24 16:08:24] ################ inventory
+[2026-11-24 16:08:24]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_8m1b_a7: rows=80 folded=80 alphas=[ 0.0 ]
+[2026-11-24 16:08:24]   steering_diffmean_hydro_hre_off_manifold_gravy_r8_t4_n20_8m1b_a7: rows=80 folded=80 alphas=[ 0.0 ]
+[2026-11-24 16:08:24] probing written to /gpfs/projects/bsc70/bsc070332/glp-prot-runs/esm8m_1b_stream_d24/metrics/:
+    -rw-rw-r--+ 1 bsc070332 bsc70   1930 Nov 24 15:16 probing_continuous.csv
+    -rw-rw-r--+ 1 bsc070332 bsc70  12892 Nov 24 15:16 probing_continuous.json
+    -rw-rw-r--+ 1 bsc070332 bsc70   9208 Nov 24 15:16 probing_continuous_partial.jsonl
+    -rw-rw-r--+ 1 bsc070332 bsc70 141459 Nov 24 14:25 probing_frozen110.json
+    -rw-rw-r--+ 1 bsc070332 bsc70 106829 Nov 24 14:25 probing_partial_frozen110.jsonl
+[2026-11-24 16:08:24] ALL DONE

@@ -1,0 +1,63 @@
+[2026-12-01 10:25:20] preflight ok: configs, contrast, helpers, existing 650M f10 cell, folded random counterparts
+[2026-12-01 10:25:20] ################ stage 1: 8M/1B, cells 10:2.5% 10:5% 10:10%, rule random, both arms
+[2026-12-01 10:25:20] sbatch refused (attempt 1): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 10:30:20] sbatch refused (attempt 2): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 10:35:21] sbatch refused (attempt 3): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 10:40:21] sbatch refused (attempt 4): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 10:45:22] sbatch refused (attempt 5): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 10:50:23] sbatch refused (attempt 6): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 10:55:23] sbatch refused (attempt 7): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 11:00:23] sbatch refused (attempt 8): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 11:05:25] sbatch refused (attempt 9): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 11:10:25] sbatch refused (attempt 10): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 11:15:25] sbatch refused (attempt 11): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 11:20:26] sbatch refused (attempt 12): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 11:25:28] sbatch refused (attempt 13): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 11:30:28] sbatch refused (attempt 14): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 11:35:28] sbatch refused (attempt 15): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 11:40:28] sbatch refused (attempt 16): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 11:45:30] sbatch refused (attempt 17): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 11:50:30] sbatch refused (attempt 18): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 11:55:30] sbatch refused (attempt 19): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 12:00:30] sbatch refused (attempt 20): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 12:05:30] sbatch refused (attempt 21): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 12:10:31] sbatch refused (attempt 22): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 12:15:32] sbatch refused (attempt 23): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 12:20:32] sbatch refused (attempt 24): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 12:25:32] sbatch refused (attempt 25): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 12:30:33] sbatch refused (attempt 26): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 12:35:35] sbatch refused (attempt 27): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 12:40:35] sbatch refused (attempt 28): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 12:45:35] gen/8m1b/random -> job 49565451
+[2026-12-01 12:55:39] job 49565451 finished: COMPLETED
+[2026-12-01 12:55:39] ################ stage 1: 8M/1B, cells 10:2.5% 10:5% 10:10%, rule off_manifold, both arms
+[2026-12-01 12:55:39] gen/8m1b/off_manifold -> job 49565838
+[2026-12-01 13:17:44] job 49565838 finished: COMPLETED
+[2026-12-01 13:17:45] gate ok: steering_diffmean_hydro_hre_random_gravy_r10_f5_n20_8m1b_prior1b is a fractional random cell (mask_fraction 0.05)
+[2026-12-01 13:17:45] gate ok: steering_diffmean_hydro_hre_random_gravy_r10_f5_n20_8m1b_prior1b differs from the 500M cell, so the 1B prior was used
+[2026-12-01 13:17:45] ################ stage: 650M/1B, cell 10:2.5%, rule off_manifold
+[2026-12-01 13:17:45] gen/650m 10:2.5% -> job 49566856
+[2026-12-01 13:42:48] job 49566856 finished: COMPLETED
+[2026-12-01 13:42:48] ################ stage: 650M/1B, cell 10:5%, rule off_manifold
+[2026-12-01 13:42:48] gen/650m 10:5% -> job 49567608
+[2026-12-01 14:02:52] job 49567608 finished: COMPLETED
+[2026-12-01 14:02:52] ################ folding 6 cells (8M), in two allocations: runs/esm8m_1b_stream_d24_steer/steering_diffmean_hydro_hre_random_gravy_r10_f2.5_n20_8m1b_prior1b runs/esm8m_1b_stream_d24_steer/steering_diffmean_hydro_hre_random_gravy_r10_f5_n20_8m1b_prior1b runs/esm8m_1b_stream_d24_steer/steering_diffmean_hydro_hre_random_gravy_r10_f10_n20_8m1b_prior1b runs/esm8m_1b_stream_d24_steer/steering_diffmean_hydro_hre_off_manifold_gravy_r10_f2.5_n20_8m1b_prior1b runs/esm8m_1b_stream_d24_steer/steering_diffmean_hydro_hre_off_manifold_gravy_r10_f5_n20_8m1b_prior1b runs/esm8m_1b_stream_d24_steer/steering_diffmean_hydro_hre_off_manifold_gravy_r10_f10_n20_8m1b_prior1b
+[2026-12-01 14:02:52] fold/8m/a -> job 49568242
+[2026-12-01 14:38:00] job 49568242 finished: COMPLETED
+[2026-12-01 14:38:00] fold/8m/b -> job 49569639
+[2026-12-01 15:18:09] job 49569639 finished: COMPLETED
+[2026-12-01 15:18:09] ################ folding 2 cells (650M): runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_hre_off_manifold_gravy_r10_f2.5_n20_650m1b runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_hre_off_manifold_gravy_r10_f5_n20_650m1b
+[2026-12-01 15:18:10] fold/650m -> job 49571725
+[2026-12-01 15:50:16] job 49571725 finished: COMPLETED
+[2026-12-01 15:50:16] ################ inventory (want rows=240, folded=240 per cell)
+[2026-12-01 15:50:16]   steering_diffmean_hydro_hre_random_gravy_r10_f2.5_n20_8m1b_prior1b: rows=240 folded=240
+[2026-12-01 15:50:16]   steering_diffmean_hydro_hre_random_gravy_r10_f5_n20_8m1b_prior1b: rows=240 folded=240
+[2026-12-01 15:50:16]   steering_diffmean_hydro_hre_random_gravy_r10_f10_n20_8m1b_prior1b: rows=240 folded=240
+[2026-12-01 15:50:16]   steering_diffmean_hydro_hre_off_manifold_gravy_r10_f2.5_n20_8m1b_prior1b: rows=240 folded=240
+[2026-12-01 15:50:16]   steering_diffmean_hydro_hre_off_manifold_gravy_r10_f5_n20_8m1b_prior1b: rows=240 folded=240
+[2026-12-01 15:50:16]   steering_diffmean_hydro_hre_off_manifold_gravy_r10_f10_n20_8m1b_prior1b: rows=240 folded=240
+[2026-12-01 15:50:16]   steering_diffmean_hydro_hre_off_manifold_gravy_r10_f2.5_n20_650m1b: rows=240 folded=240
+[2026-12-01 15:50:16]   steering_diffmean_hydro_hre_off_manifold_gravy_r10_f5_n20_650m1b: rows=240 folded=240
+[2026-12-01 15:50:17]   steering_diffmean_hydro_hre_off_manifold_gravy_r10_f10_n20_650m1b: rows=240 folded=240
+[2026-12-01 15:50:17] ALL DONE -- then: python scripts/plot_matched_property.py (GPS-0 line) and
+[2026-12-01 15:50:17] python scripts/plot_c1_property.py.

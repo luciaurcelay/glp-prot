@@ -1,0 +1,2 @@
+[2026-12-09 15:35:03] watchdog up (poll 300s, grace 1800s, max 6 restarts)
+[2026-12-09 15:40:03] no driver, empty queue, and a norep log says ALL DONE -- exiting

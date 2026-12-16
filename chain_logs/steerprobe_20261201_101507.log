@@ -1,0 +1,23 @@
+[2026-12-01 10:15:07] preflight ok: config, contrast, checkpoint, scaler, cell-tag helper, 3 reference cells, flag
+[2026-12-01 10:15:07] ################ cell poff4 -> steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_coff4_650m1b_poff4
+[2026-12-01 10:15:07] sbatch refused (attempt 1): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 10:20:09] sbatch refused (attempt 2): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 10:25:10] sbatch refused (attempt 3): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 10:30:10] sbatch refused (attempt 4): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 10:35:11] sbatch refused (attempt 5): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 10:40:11] sbatch refused (attempt 6): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 10:45:12] sbatch refused (attempt 7): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-01 10:50:12] gen/poff4 -> job 49560843
+[2026-12-01 11:56:28] job 49560843 finished: TIMEOUT
+[2026-12-01 11:56:28] WARNING: gen/poff4 not COMPLETED (continuing; both stages resume)
+[2026-12-01 11:56:28] ################ cell prnd4 -> steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_crnd4_650m1b_prnd4
+[2026-12-01 11:56:29] gen/prnd4 -> job 49563460
+[2026-12-01 12:18:34] job 49563460 finished: COMPLETED
+[2026-12-01 12:18:34] ################ folding 2 cells: runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_coff4_650m1b_poff4 runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_crnd4_650m1b_prnd4
+[2026-12-01 12:18:34] fold -> job 49564410
+[2026-12-01 12:45:38] job 49564410 finished: COMPLETED
+[2026-12-01 12:45:38] ################ inventory (want rows=240, folded=240 per cell)
+[2026-12-01 12:45:38]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_coff4_650m1b_poff4: rows=108 folded=108  [scope/sel/m: probe off_manifold 4]
+[2026-12-01 12:45:39]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_crnd4_650m1b_prnd4: rows=240 folded=240  [scope/sel/m: probe random 4]
+[2026-12-01 12:45:39] ALL DONE -- no analysis script covers the scope axis yet; the four corners have to be
+[2026-12-01 12:45:39] read by hand against _650m1b_a7 (masked) and the two §63 all-scope cells.

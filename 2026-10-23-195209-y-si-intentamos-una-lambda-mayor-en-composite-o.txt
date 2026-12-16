@@ -1,0 +1,870 @@
+ ▐▛███▛█   Claude Code v2.1.309
+▝▜██████▀  Opus 5 · Claude Pro
+ ▝▝   ▝▝   /gpfs/home/bsc/bsc070332/projects/glp-prot
+
+⚠ Your login expires in 3 days · run /login to renew
+
+❯ y si intentamos una lambda mayor en composite ? o sea entiendo que será       
+  equivalente a relatedness con 0 y equivalente a off-manifold con 1 no ?       
+
+● Opus 5.5's safeguards stopped the response above · continuing once 
+  with that noted
+
+● Opus 5.5's safeguards flagged this session. You may be seeing this for the first time: Opus 5.5 is more capable and has stronger safeguards as a result, which can sometimes flag biology-research-adjacent work. We're improving these safeguards to reduce the amount of incorrectly flagged messages. Opus 5 is answering instead, or you can edit and retry with Opus 5.5. Send feedback with /feedback or learn more
+
+  Details: `[bio]`
+  ⎿  Tip: You can configure model switch behavior in /config
+
+● Déjame mirar cómo está definido el composite en el código.
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+● Dos cosas, y la segunda es la que manda:
+
+  1. El endpoint no es λ=1, es λ→∞. El score es rank_property + λ·rank_density
+  (scripts/run_steering.py:783), así que λ=0 ≡ relatedness y λ→∞ ≡ off_manifold.
+  λ=1 es el punto medio (pesos iguales), que es el default. Eso está pineado en
+  tests/test_composite_selection.py:80-86 (λ=0 reproduce relatedness, λ=1e6
+  reproduce off_manifold).
+
+  2. Esa λ mayor ya se probó — ayer — y el composite quedó descartado. §39 de
+  docs/steering_history.md es exactamente esa pregunta: el gap entre λ=1 y λ=∞
+  era grande y no medido, así que se preregistraron λ∈{3,10} para bracketearlo.
+  Las 18 celdas corrieron y se foldearon el 2026-10-22 (§39.1). pLDDT vs uniform
+  random a eficacia emparejada, brazo corregido, con distancia composicional
+  como covariable:
+
+  ┌─────┬──────────────┬────────────────────────┬────────────────────────┐
+  │  λ  │    regla     │       vs random        │    vs off-manifold     │
+  ├─────┼──────────────┼────────────────────────┼────────────────────────┤
+  │ 0   │ relatedness  │ −0.44                  │ −2.31 [−4.28, −0.52] * │
+  ├─────┼──────────────┼────────────────────────┼────────────────────────┤
+  │ 1   │ composite    │ +0.42                  │ −1.39 [−3.29, +0.72]   │
+  ├─────┼──────────────┼────────────────────────┼────────────────────────┤
+  │ 3   │ composite    │ +0.53                  │ −1.30 [−2.87, +0.31]   │
+  ├─────┼──────────────┼────────────────────────┼────────────────────────┤
+  │ 10  │ composite    │ +0.74                  │ −1.05 [−2.19, +0.01]   │
+  ├─────┼──────────────┼────────────────────────┼────────────────────────┤
+  │ ∞   │ off-manifold │ +1.78 [+0.18, +3.89] * │ —                      │
+  └─────┴──────────────┴────────────────────────┴────────────────────────┘
+
+  El eje es monótono creciente en los cinco puntos: no hay máximo interior, el
+  óptimo está en el borde (densidad sola). Toda λ con peso en el eje de
+  propiedad importa el daño medido de relatedness, que es la única regla por
+  debajo de random, en ambos brazos.
+
+  Y la regla de decisión preregistrada dice literalmente "No third λ is tried 
+  under any outcome" — probar λ=3, ver un null, y entonces probar λ=5 es cómo un
+  null se convierte en falso positivo. Este proyecto ya descartó 3A y 3B bajo
+  reglas preregistradas en vez de hacer eso, así que λ=30 o λ=100 no se corre.
+
+  Dos cosas más que acotan el valor de insistir ahí: el efecto entero es
+  pLDDT-only (pTM es null para todas las reglas, ±0.01 de random), así que ni
+  off-manifold es un resultado de foldabilidad; y en GRAVY pLDDT es precisamente
+  la métrica gameable (finding 3).
+
+  Lo que §39 dejó apuntado como el experimento que sí falsifica algo, al mismo
+  coste que esas dos λ: off-manifold en charge, donde pTM discrimina (el junk es
+  poli-ácido y lee como desordenado) en vez de ser ciego como en
+  hidrofobicidad. ¿Lanzamos eso?
+
+✻ Cogitated for 36s · done 6:23 PM
+
+❯ me parece muy muy raro que este composite no funciona; si miras el            
+  ablation_2x3.png, ves que hay una clara ventaja de relatedness en la property 
+  gain y una clara ventaja de off-manifold en plddt, deberia de poder           
+  conseguirse una mezcla; quiza poniendo el lambda muy muy alto ?               
+
+● Déjame mirar la figura y sus números antes de contestar, porque tu intuición y
+  la tabla de §39 están midiendo cosas distintas.
+
+  Listed 1 directory, ran 1 shell command (ctrl+o to expand)
+
+● Ahora los números crudos detrás de esas barras, incluyendo las celdas de
+  composite:
+
+  Searched for 2 patterns, read 1 file, listed 1 directory, ran 4 shell commands (ctrl+o to expand)
+
+● Tu lectura de la figura es correcta, y los números crudos detrás de esas
+  barras la confirman. Pero hay un paso lógico que rompe la idea de "λ muy muy
+  alto".
+
+  λ muy muy alto ES off-manifold. No es una aproximación: es el límite.
+  tests/test_composite_selection.py:85 pinea que λ=1e6 devuelve exactamente los
+  mismos residuos que off_manifold. Subir λ no te lleva a un sitio nuevo donde
+  conviven las dos ventajas — te lleva, monótonamente, a renunciar al eje de
+  propiedad. Que es precisamente cómo off-manifold gana pLDDT.
+
+  Aquí están las dos barras de ablation_2x3.png con el eje λ completo
+  intercalado (gravy, α=5, media sobre las 9 celdas (R,T), filas limpias):
+
+  ┌─────┬──────────────┬────────────────┬───────────────┐
+  │  λ  │    regla     │ ΔGRAVY (corr.) │ pLDDT (corr.) │
+  ├─────┼──────────────┼────────────────┼───────────────┤
+  │ 0   │ relatedness  │ 0.598          │ 63.50         │
+  ├─────┼──────────────┼────────────────┼───────────────┤
+  │ 1   │ composite    │ 0.618          │ 64.25         │
+  ├─────┼──────────────┼────────────────┼───────────────┤
+  │ 3   │ composite    │ 0.637          │ 64.21         │
+  ├─────┼──────────────┼────────────────┼───────────────┤
+  │ 10  │ composite    │ 0.577          │ 65.16         │
+  ├─────┼──────────────┼────────────────┼───────────────┤
+  │ ∞   │ off-manifold │ 0.494          │ 66.90         │
+  ├─────┼──────────────┼────────────────┼───────────────┤
+  │ —   │ random       │ 0.533          │ 64.91         │
+  └─────┴──────────────┴────────────────┴───────────────┘
+
+  El pLDDT sí es monótono creciente en λ. Y el composite sí está mezclando — no
+  está roto.
+
+  Por qué §39 dijo que no funciona: la barra preregistrada era a eficacia 
+  emparejada, y ese estimador quita exactamente la eficacia que la mezcla
+  compra. Traduce todo a "a igual ΔGRAVY, ¿quién foldea mejor?", y ahí
+  off-manifold gana. Dicho de otro modo: el eje λ traza la frontera de 
+  trade-off, no la supera. No hay esquina que cortar; el composite está sobre la
+  curva, no por encima.
+
+  Ahora, lo que tu intuición sí acierta y no está escrito en ningún sitio. λ=3
+  domina a relatedness — la regla publicada — en ambos ejes: más ΔGRAVY (0.637
+  vs 0.598) y mejor pLDDT (64.21 vs 63.50). §39.1 nunca lo reportó porque su
+  comparación preregistrada era contra off-manifold, no contra relatedness. Y es
+  consistente con la tabla de §39.1 vs random: relatedness −0.44, λ=3 +0.53.
+
+  Dos avisos antes de que eso se convierta en un claim: son medias de 9 celdas
+  sin CI, y las diferencias son pequeñas — los intervalos de §39.1 se solapan
+  ampliamente. Y es post-hoc: sale de mirar la figura después del resultado.
+
+  Lo que se puede hacer sin romper nada: añadir la columna vs relatedness (con
+  el bootstrap pareado y la covariable de composición, el mismo estimador) sobre
+  los datos que ya están en disco. No es una λ nueva — la regla de "no third λ"
+  prohíbe generar, no contrastar lo ya generado — así que no viola la
+  preregistración, siempre que se etiquete como análisis post-hoc. Si el CI
+  excluye cero, el claim defendible no es "composite gana" sino "el eje de
+  propiedad puro es la peor elección de las tres, y la regla publicada está
+  dominada". ¿Lo calculo?
+
+✻ Crunched for 1m 45s · done 6:31 PM
+
+❯ a ver, añade compostite al png ablation                                       
+
+● Primero compruebo qué celdas de composite existen para ambas propiedades,
+  porque la figura tiene fila gravy y fila charge:
+
+  Searched for 1 pattern, ran 2 shell commands (ctrl+o to expand)
+
+● composite λ=1 existe para las dos propiedades (9 celdas cada una). λ=3 y λ=10
+  solo existen para gravy — así que meterlos rompería la simetría de filas que
+  la figura usa como réplica. Añado λ=1 a ambas filas. Déjame ver el resto del
+  script:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Update(scripts/plot_ablation_2x3.py)
+  ⎿  Added 1 line, removed 1 line
+       4  Activation steering in a PLM fails two separate ways -- the edi
+          t lands off the manifold
+       5  and the output head mostly ignores it, and the decoding loop de
+          stroys the fold while
+       6  rewriting. The claim is that one density model fixes one each, 
+          and this is the figure that
+       7 -shows it, because the two effects fall on different axes of the
+         - same 2x3 design.                                              
+       7 +shows it, because the two effects fall on different axes of the
+         + same 2x4 design.                                              
+       8  
+       9  Read it as a dissociation, which is why the panels are side by 
+          side and share their rules:
+      10  
+
+● Update(scripts/plot_ablation_2x3.py)
+  ⎿  Added 11 lines
+      15  
+      16  Each row is a property, so the dissociation is shown replicated
+           rather than asserted.
+      17  
+      18 +Three of the four rules are one rule. `composite` scores sites 
+         +by                                                             
+      19 +`rank_property + lambda*rank_density`, so relatedness IS lambda
+         +=0 and off-manifold IS                                         
+      20 +lambda->inf (`run_steering.py:783`, pinned by `tests/test_compo
+         +site_selection.py`). They                                      
+      21 +are ordered by lambda here so the fold panel's monotonicity is 
+         +visible: the pLDDT the                                         
+      22 +prior buys is bought by DROPPING property weight, which is why 
+         +no lambda holds both                                           
+      23 +ends. `random` is the control and sits outside that axis, first
+         +.                                                              
+      24 +                                                               
+      25 +Only lambda=1 is drawn. lambda=3 and 10 were run on gravy only 
+         +(27 cells vs charge's 9),                                      
+      26 +and a rule present in one row but not the other would break the
+         + replication the two rows                                      
+      27 +exist to show; `plot_lambda_sweep.py` is where the full axis li
+         +ves.                                                           
+      28 +                                                               
+      29  Two things the bars do NOT show and the caption must say. The s
+          election gain is quoted
+      30  here raw, and raw it is partly a trade -- off-manifold steers s
+          omewhat less than random,
+      31  which is why the paper's number is the matched-efficacy regress
+          ion (+1.8 GRAVY, +2.8
+
+● Update(scripts/plot_ablation_2x3.py)
+  ⎿  Added 5 lines
+      32  charge pLDDT, composition as covariate) and not the height diff
+          erence drawn here. And
+      33  pLDDT is the gamed metric on hydrophobicity; pTM moves in only 
+          one of eight comparisons.
+      34  
+      35 +Raw, the composite bar can look like the mixture that wins. It 
+         +is not: at matched                                             
+      36 +efficacy every lambda's estimate against off-manifold is NEGATI
+         +VE and composite was                                           
+      37 +discarded under a preregistered rule (steering_history.md §39.1
+         +). What these raw bars                                         
+      38 +show is that the lambda axis traces the trade-off curve, not th
+         +at it beats it.                                                
+      39 +                                                               
+      40  Usage:
+      41      python scripts/plot_ablation_2x3.py
+      42  """
+
+● Ahora la regla en sí y el comentario del eje zoom:
+
+● Update(scripts/plot_ablation_2x3.py)
+  ⎿  Added 5 lines, removed 2 lines
+      54  from plot_two_levers import LEAF, condition
+      55  from glp_plm.experiments import style
+      56  
+      57 -RULES = [("random", "random"), ("relatedness", "relatedness\n(p
+         -ublished)"),                                                   
+      58 -         ("off_manifold", "off-manifold\n(the prior)")]        
+      57 +#: Control first, then the one composite axis in increasing lam
+         +bda: relatedness (0),                                          
+      58 +#: composite (1), off-manifold (inf). See the module docstring 
+         +on why only lambda=1.                                          
+      59 +RULES = [("random", "random"), ("relatedness", "relatedness\n($
+         +\\lambda$=0, published)"),                                     
+      60 +         ("composite", "composite\n($\\lambda$=1)"),           
+      61 +         ("off_manifold", "off-manifold\n($\\lambda\\to\\infty$
+         +, the prior)")]                                                
+      62  #: Clean-row pLDDT of the 40 held-out natural starts this grid 
+          generates from (§38.1),
+      63  #: quoted so the zoomed fold axis cannot be read as a large eff
+          ect.
+      64  NATURAL_PLDDT = 75.5
+
+● Update(scripts/plot_ablation_2x3.py)
+  ⎿  Added 2 lines, removed 2 lines
+      101                  hi = max(data[k]["fold"] for k in data)
+      102                  pad = max(1.0, 0.35 * (hi - lo))
+      103                  ax.set_ylim(lo - pad, hi + pad)   # folding di
+           fferences are a few points
+      104 -                # The fold axis cannot start at zero or the th
+          -ree-point differences that                                    
+      105 -                # are the whole result vanish -- but zoomed, t
+          -hree points on a 0-100                                        
+      104 +                # The fold axis cannot start at zero or the fe
+          +w-point differences that                                      
+      105 +                # are the whole result vanish -- but zoomed, a
+          + few points on a 0-100                                        
+      106                  # scale look dramatic. The reference says how 
+           far off-scale the starting
+      107                  # proteins are, so a reader sees both the effe
+           ct and its size: every
+      108                  # condition here sits well below natural, and 
+           the rules differ by a few
+
+● Bash(source scripts/cluster/env_mn5.sh >/dev/null 2>&1 && python
+      scripts/plot_ablation_2x3.py)
+  ⎿  wrote docs/figures/ablation_2x3.png
+  ⎿  1 file changed (binary, mode only or too large to show)
+
+  Read 1 file (ctrl+o to expand)
+
+● La figura está. Pero la fila de charge dice algo que corrige lo que te conté
+  antes — déjame sacar los números exactos:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Update(scripts/plot_ablation_2x3.py)
+  ⎿  Added 5 lines, removed 3 lines
+      18  Three of the four rules are one rule. `composite` scores sites 
+          by
+      19  `rank_property + lambda*rank_density`, so relatedness IS lambda
+          =0 and off-manifold IS
+      20  lambda->inf (`run_steering.py:783`, pinned by `tests/test_compo
+          site_selection.py`). They
+      21 -are ordered by lambda here so the fold panel's monotonicity is 
+         -visible: the pLDDT the                                         
+      22 -prior buys is bought by DROPPING property weight, which is why 
+         -no lambda holds both                                           
+      23 -ends. `random` is the control and sits outside that axis, first
+         -.                                                              
+      21 +are ordered by lambda here because that is the axis, not becaus
+         +e the panels are monotone                                      
+      22 +along it: on gravy the fold panel is (63.50 / 64.25 / 66.90, co
+         +rrected), on charge it is                                      
+      23 +NOT -- the interior point sits below both ends (65.21 / 64.41 /
+         + 67.27). Read the two rows                                     
+      24 +against each other before describing the lambda axis; §39's mon
+         +otone version was fitted                                       
+      25 +on gravy alone. `random` is the control and sits outside that a
+         +xis, first.                                                    
+      26  
+      27  Only lambda=1 is drawn. lambda=3 and 10 were run on gravy only 
+          (27 cells vs charge's 9),
+      28  and a rule present in one row but not the other would break the
+           replication the two rows
+
+❯ claro ves, lo unico que se mantiene mas o menos entre graficas es             
+  off-manifold corrected, pero sin tanta property gain como relatedness o       
+  composite; y si se hiciera al reves rollo off-manifold + lambda * relatedness 
+  y lambda fuese entre 0-1 ? otra alternativa sería, si para relatedness lo     
+  que se hace es proyectar una activacion de token hacia un vector de direccion 
+  steering, traer esa proyeccion hacia el manifold                              
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Figura hecha (docs/figures/ablation_2x3.png, ahora 2×4). Y la fila de charge
+  corrige lo que te dije antes: la monotonía en λ era un hecho de gravy, no del
+  eje.
+
+  ┌─────┬──────────────┬─────────────┬──────────────────────────────────────┐
+  │  λ  │    regla     │ gravy pLDDT │             charge pLDDT             │
+  ├─────┼──────────────┼─────────────┼──────────────────────────────────────┤
+  │ 0   │ relatedness  │ 63.50       │ 65.21                                │
+  ├─────┼──────────────┼─────────────┼──────────────────────────────────────┤
+  │ 1   │ composite    │ 64.25       │ 64.41 ← por debajo de ambos extremos │
+  ├─────┼──────────────┼─────────────┼──────────────────────────────────────┤
+  │ ∞   │ off-manifold │ 66.90       │ 67.27                                │
+  └─────┴──────────────┴─────────────┴──────────────────────────────────────┘
+
+  En charge el punto interior cae por debajo de los dos extremos, y relatedness
+  no está por debajo de random (65.21 vs 64.22). Tenías razón en lo que
+  observas: lo único que se mantiene entre gráficas es off-manifold. Lo he
+  dejado escrito en el docstring para que §39 no se lea como un hecho de las dos
+  propiedades.
+
+  ---
+
+  Tu propuesta 1 (invertir: rank_density + μ·rank_property, μ∈[0,1]) es la misma
+  familia. El score es una suma ponderada de dos rangos normalizados
+  (run_steering.py:815), y un ranking no cambia si escalas el score por una
+  constante positiva. Divide por μ:
+
+  rank_dens + μ·rank_prop  ≡  rank_prop + (1/μ)·rank_dens, o sea μ = 1/λ.
+
+  Así que tu μ∈[0,1] es exactamente el tramo λ∈[1,∞) que ya está medido, y
+  además es la mitad más densamente muestreada: μ=1 → λ=1, μ=0.33 → λ=3, μ=0.1 →
+  λ=10, μ=0 → off-manifold. Cuatro puntos en disco. Tu instinto de atacar desde
+  el extremo de off-manifold es el correcto; la parametrización solo lo hace
+  más legible, no añade información.
+
+  Tu propuesta 2 es otra cosa, y creo que es la buena. Ojo a una distinción que
+  hace toda la diferencia: relatedness no proyecta nada para editar — usa el
+  coseno con v solo para elegir dónde enmascarar. El eje de propiedad vive hoy
+  en la etapa de selección. Y lo que dice la figura que acabamos de hacer es
+  justo que la selección es el eje que no produce property gain (panel
+  izquierdo: las barras saltan entre brazos, no entre reglas).
+
+  Eso explica por qué el composite falló de una forma que no es "poca λ": estaba
+  mezclando en el eje equivocado. Lo que propones — meter la propiedad en el
+  operador de edición y dejar la selección puramente al prior — es mover la
+  propiedad al eje que sí la produce.
+
+  Y está implementado y sin correr: glp_guide (run_steering.py:318, --steer-mode
+  guided). Hace literalmente eso — una sola integración reversa on-manifold con
+  target_fn = proyección sobre v, aplicada en cada paso de Euler, sin clamp y
+  sin corrección posterior que deshacer. Es el Step 4 que CLAUDE.md lista como
+  "the next experiment and nothing in it has run".
+
+  La combinación que nadie ha lanzado y que sale de tu razonamiento es
+  --steer-mode guided + --mask-selection off_manifold: prior en las dos
+  palancas, propiedad solo en la edición.
+
+  Un aviso antes de lanzar, que ya está anotado en el plan: el control η=0 no es
+  la identidad (SDEdit sigue corriendo), así que hay que redefinirlo antes — si
+  no, el "sin guía" arrastra el drift composicional de §14.5 y la eficacia
+  aparente se infla. ¿Miro docs/PLAN_steps_3_4.md y te propongo el control
+  concreto?
+
+✻ Baked for 5m 40s · done 6:41 PM
+
+※ recap: Goal: find a site-selection rule mixing relatedness's property gain with off-manifold's pLDDT. Composite failed because it mixes on the selection axis, which doesn't produce property gain. Next: define the η=0 control from PLAN_steps_3_4.md, then run guided steering with off_manifold selection. (disable recaps in /config)
+
+❯ no me he enterado con eso                                                     
+
+● Perdona, lo dije en jerga. En simple:
+
+  Para afirmar "la guía funciona" necesitas un brazo de control: el mismo
+  proceso sin guía. El parámetro natural es η=0 (fuerza de empuje cero).
+
+  El problema es que η=0 no deja el activación como estaba. En --steer-mode 
+  guided no hay edición que corregir: el operador es una integración
+  on-manifold. Con η=0 esa integración sigue corriendo — es SDEdit puro. Y ya
+  sabes por §14.5 qué hace SDEdit puro sin ninguna dirección de steering: mueve
+  GRAVY +1.15 por sí solo (enriquece Leu +5.9pp, Val +5.4pp).
+
+  O sea: tu "control sin guía" ya tiene un efecto de propiedad grande. Si
+  comparas η=5 contra la proteína natural de partida, le atribuyes a la guía ese
+  +1.15 que no es suyo.
+
+  Es exactamente el mismo error que CLAUDE.md ya tiene fichado para el modo
+  normal (finding 1: "never quote the raw corrected-vs-naive gap"), y allí se
+  resolvió diferenciando cada fila contra el α=0 de su propio brazo
+  (steering_attributable).
+
+  Así que la pregunta previa al lanzamiento es solo: ¿contra qué se diferencia 
+  aquí? Dos opciones:
+
+  - η=0 del mismo brazo — réplica directa de lo que ya se hace. Mide "lo que
+    añade empujar", limpio.
+  - Un η=0 con dirección aleatoria (misma norma, vector random) — controla
+    además el hecho de que proyectar sobre algo ya sesga, no solo proyectar
+    sobre v.
+
+  Yo iría con la primera, que es la que ya está validada en el proyecto, y la
+  segunda solo si la primera da señal.
+
+  ¿Miro el plan y te lo dejo concretado, o prefieres que montemos directamente
+  la celda guided + off_manifold con el control η=0?
+
+✻ Cooked for 18s · done 6:48 PM
+
+❯ pero esto para que? recuerda que lo que estoy intentando es encontrar una     
+  metrica de selection + guidance que obtenga los mejores resultados en         
+  property y en plddt, best of both worlds                                      
+
+● Vale, ahora te sigo — y tienes razón en que me fui a un detalle sin conectarlo
+  con tu objetivo. La conexión es esta:
+
+  Lo que el barrido de λ demostró no es "no se puede tener los dos". Es que no 
+  se puede tener los dos en el eje de selección. Ese eje es una frontera: subes
+  property, bajas pLDDT. Por eso ninguna λ, ni directa ni invertida, te da best
+  of both worlds — todas están sobre la curva.
+
+  Para salirte de la curva necesitas una segunda palanca que no esté en esa 
+  curva. Y eso es exactamente lo que dice el panel izquierdo de la figura que
+  acabamos de hacer: el property gain lo produce el operador de edición (las
+  barras saltan entre brazos, no entre reglas), no la selección. Dos ejes
+  distintos:
+
+  - selección → pLDDT (off-manifold, +2 a +3 pts, lo único que replica en ambas
+    propiedades)
+  - edición/guidance → property (el salto naive→corrected, grande en los dos
+    paneles)
+
+  Si esas dos palancas son independientes, off_manifold + guided es el best of
+  both worlds que buscas — no un punto intermedio, sino las dos ganancias a la
+  vez. Esa es la hipótesis que vale la pena correr, y nunca se ha corrido.
+
+  Y para eso es el control η=0. No es burocracia: es lo que te permite saber si 
+  lo conseguiste. Sin él, el +1.15 de ΔGRAVY que SDEdit produce solo (§14.5) se
+  cuela dentro de tu "property gain" y la celda guided+off_manifold parecerá
+  best of both worlds aunque la guía no haya hecho nada. Es el mismo modo de
+  fallo que ya mordió una vez en este proyecto (finding 1). O sea: el control es
+  lo que distingue tu resultado de un artefacto, no un paso previo opcional.
+
+  Una advertencia que te debo porque afecta a la mitad de tu objetivo: pLDDT es 
+  la métrica gameable en gravy, y pTM es null para todas las reglas (±0.01 de
+  random). Así que "mejores resultados en pLDDT" puede no ser una victoria de
+  foldabilidad. Si quieres que el eje de pLDDT signifique algo, la propiedad
+  donde pTM sí discrimina es charge — está anotado en §39 como "the better
+  experiment, deferred not forgotten".
+
+  Mi propuesta concreta, 4 celdas:
+
+  ┌──────────────┬───────────┬──────────────────────────────────────────────┐
+  │  selección   │   modo    │                   qué mide                   │
+  ├──────────────┼───────────┼──────────────────────────────────────────────┤
+  │ random       │ guided    │ el suelo / el drift de SDEdit                │
+  │              │ η=0       │                                              │
+  ├──────────────┼───────────┼──────────────────────────────────────────────┤
+  │ random       │ guided    │ ¿la guía da property?                        │
+  │              │ η>0       │                                              │
+  ├──────────────┼───────────┼──────────────────────────────────────────────┤
+  │ off_manifold │ guided    │ ¿la selección da pLDDT sin edición?          │
+  │              │ η=0       │                                              │
+  ├──────────────┼───────────┼──────────────────────────────────────────────┤
+  │ off_manifold │ guided    │ best of both worlds, si las palancas se      │
+  │              │ η>0       │ suman                                        │
+  └──────────────┴───────────┴──────────────────────────────────────────────┘
+
+  Eso es un 2×2 que responde tu pregunta directamente y trae su propio control
+  dentro. En charge, para que el pLDDT sea interpretable.
+
+  ¿Lo monto?
+
+✻ Worked for 27s · done 6:53 PM
+
+❯ no, justo son dos palancas pero quiero un metodo que de bien en las dos       
+  palancas, como off-manifold-selector + correction, que es lo unico que se     
+  traslada a ambos plots                                                        
+
+● Ah, ahora sí. Y tienes razón: off_manifold + corrección es lo único que se
+  traslada a ambos plots. Entonces la pregunta no es mezclar selectores — es
+  recuperar property gain sin tocar el selector. Y para eso la palanca es α, no
+  λ.
+
+  De hecho eso ya está medido, aunque nunca se dijo así. Déjame confirmarlo con
+  los datos:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Esto cambia la respuesta. Mira α=1, brazo corregido:
+
+  ┌───────────┬─────┬──────────────────────────┬────────────────┐
+  │ propiedad │  α  │       relatedness        │  off-manifold  │
+  ├───────────┼─────┼──────────────────────────┼────────────────┤
+  │ gravy     │ 1   │ eff +0.090 · pLDDT 66.37 │ +0.103 · 68.78 │
+  ├───────────┼─────┼──────────────────────────┼────────────────┤
+  │ gravy     │ 5   │ eff +0.598 · pLDDT 63.50 │ +0.494 · 66.90 │
+  ├───────────┼─────┼──────────────────────────┼────────────────┤
+  │ charge    │ 1   │ eff +0.015 · pLDDT 65.46 │ +0.023 · 67.39 │
+  ├───────────┼─────┼──────────────────────────┼────────────────┤
+  │ charge    │ 5   │ eff +0.099 · pLDDT 65.21 │ +0.063 · 67.27 │
+  └───────────┴─────┴──────────────────────────┴────────────────┘
+
+  A α=1, off_manifold + corrección domina estrictamente a relatedness en los dos
+  ejes y en las dos propiedades. Más property gain y más pLDDT. No es un punto
+  intermedio de la frontera: es best of both worlds, y ya está en disco.
+
+  El trade que ves en la figura solo aparece a α=5, donde la eficacia de
+  off-manifold se satura (1.0→5.0: off-manifold crece 0.103→0.494, relatedness
+  0.090→0.598). Es decir: off-manifold no es "menos eficaz", es que su curva de
+  eficacia aplana antes.
+
+  Eso reformula tu pregunta de forma mucho más barata. No necesitas un selector
+  nuevo — ya tienes el método. Necesitas saber dónde se cruzan las dos curvas de
+  eficacia, porque por debajo de ese cruce off-manifold domina en todo. Y entre
+  α=1 y α=5 no hay nada medido: mismo agujero que tenía el eje λ, pero en la
+  palanca que sí funciona.
+
+  Dos cosas antes de que esto se convierta en un claim:
+
+  - Son medias de 9 celdas sin intervalos. La dominancia a α=1 es de
+    estimaciones puntuales. Hay que pasarle el bootstrap pareado antes de
+    afirmarla.
+  - La versión formal de "domina" ya existe y apunta igual: la regresión a
+    eficacia emparejada da off-manifold +1.78 pLDDT [+0.18, +3.89] con
+    composición como covariable (§39.1). O sea, a igual property gain,
+    off-manifold foldea mejor — que es exactamente "best of both worlds" dicho
+    como estadístico.
+
+  Lo que propongo, y es un barrido de un solo parámetro sobre un solo selector:
+  off_manifold, α ∈ {2, 3}, las dos propiedades. Rellena el hueco 1→5 y localiza
+  el cruce.
+
+  Con una condición, porque aquí es fácil repetir el error de §39 en otro eje:
+  fijar la regla de decisión antes de correr (qué α se elige y bajo qué
+  criterio), o elegir α post-hoc mirando los resultados es justo lo que
+  convierte un null en falso positivo.
+
+  ¿Te escribo la preregistración y lo lanzo?
+
+✻ Cogitated for 57s · done 6:59 PM
+
+❯ hmm, a ver generame el plot para ese alpha                                    
+
+● Bash(source scripts/cluster/env_mn5.sh >/dev/null 2>&1 && python
+      scripts/plot_ablation_2x3.py --alpha 1 --out
+      docs/figures/ablation_2x3_alpha1.png)
+  ⎿  wrote docs/figures/ablation_2x3_alpha1.png
+  ⎿  1 file changed (binary, mode only or too large to show)
+
+  Read 1 file (ctrl+o to expand)
+
+● Antes de que leamos esto como confirmación, los números exactos — la leyenda
+  tapa la barra de random, que resulta ser la clave:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Fijémonos en lo que de verdad dice, porque no es lo que sugerí la vuelta
+  anterior:
+
+  gravy, α=1: la eficacia está plana entre reglas — random 0.108, off-manifold
+  0.103, relatedness 0.090, composite 0.082. Es decir, off-manifold empata con
+  random en property (y sí supera a relatedness), pero no lidera. Lo que sí
+  separa fuerte es el pLDDT: 65.62 → 66.37 → 67.43 → 68.78, monótono en λ y +3.2
+  puntos sobre random.
+
+  charge, α=1: aquí sí domina limpio. off-manifold es el mejor de los cuatro en 
+  los dos ejes: efic
+
+❯ i mean yeah okay pero es que la gain es nimia                                 
+
+● Sí, tienes razón, y eso mata el argumento. 0.10 vs 0.53 de ΔGRAVY: a α=1 casi
+  no se está esteerando. La "dominancia" allí es un free lunch a eficacia ~cero
+  — trivialmente cierta y sin valor. Me precipité al presentarla como best of
+  both worlds.
+
+  Lo honesto, juntando todo lo medido:
+
+  A eficacia útil (α=5) no hay best of both worlds entre reglas de selección. La
+  frontera es real, y ninguna reparametrización la esquiva — ni λ, ni 1/λ,
+  porque son la misma familia.
+
+  Lo único que sigue siendo un claim de ambos mundos a eficacia útil es la
+  regresión a eficacia emparejada: +1.78 pLDDT [+0.18, +3.89]. Pero seamos
+  claros sobre su tamaño: el intervalo roza el cero, es solo pLDDT, y pTM es
+  null para todas las reglas. No es un resultado de foldabilidad.
+
+  Y creo que tu observación da el diagnóstico. Off-manifold satura: 1→5 crece
+  0.103→0.494 mientras relatedness crece 0.090→0.598. ¿Por qué? Porque elige los
+  sitios ciego a la propiedad. Subir α empuja más fuerte sobre residuos que
+  pueden no ser relevantes para GRAVY, así que el α extra compra poco. Eso
+  explica por qué ninguna mezcla de selectores lo arregló: el techo está en qué 
+  residuos toca, no en cómo pesas los rangos.
+
+  De ahí se sigue algo que no es volver a lo de antes por pereza: si el techo lo
+  pone la selección ciega a la propiedad, la propiedad tiene que entrar por la 
+  edición. No como alternativa al off-manifold selector — manteniéndolo, que es
+  lo que tú pides, y metiendo la propiedad en la única palanca que no está en la
+  frontera.
+
+  Dicho eso, antes de nada hay un dato barato que falta y que decide si todo
+  esto importa: dónde se cruzan las curvas. Off-manifold lidera a α=1 y pierde a
+  α=5, en las dos propiedades. Si el cruce cae en α≈3 con eficacia ya decente,
+  tienes un punto de operación real; si cae en α≈1.2 con eficacia nimia, no lo
+  hay y el asunto está cerrado.
+
+  Eso son off_manifold + relatedness, α ∈ {2,3}, dos propiedades — 4 celdas por
+  propiedad sobre la rejilla que ya existe. Es la medición que convierte esta
+  conversación en un sí o un no.
+
+  ¿Lanzo esa?
+
+✻ Brewed for 34s · done 7:01 PM
+
+❯ otra idea de selector: computar cosine entre direccion y activacion steered,  
+  entonces ahi elegir las off-manifold                                          
+
+● Esa es distinta de todo lo anterior — y escapa a mi objeción de "es la misma
+  familia", porque no es una suma ponderada de rangos. Déjame mirar si el código
+  puede darnos la activación steered en el punto de selección:
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Sí se puede, y es barata: density_fn opera sobre activaciones directamente,
+  así que h_steered = h_clean + α·v no necesita otro forward de ESM — un solo
+  paso del GLP sobre la activación editada.
+
+  Y es genuinamente nueva. No cae en la familia λ, porque no es una suma
+  ponderada de rangos: es un score distinto, evaluado en un punto distinto del
+  espacio. Todo lo que hemos barrido hasta ahora puntúa h_clean — mira el
+  código, la selección hace forward(..., override=None) explícitamente. O sea,
+  las reglas actuales preguntan "¿qué residuos están hoy mal?", una propiedad de
+  la proteína de partida. La tuya pregunta "¿qué residuos quedarían mal después
+  de editar?", que es una propiedad de la edición.
+
+  Y eso ataca justo el diagnóstico de la vuelta anterior. Off-manifold satura
+  porque elige ciego a la propiedad; density(h + α·v) depende de v, así que es
+  property-aware automáticamente, sin mezclar rangos. Es la forma de que la
+  propiedad entre en la selección sin pagar el peaje de la frontera.
+
+  Dos cosas técnicas que decidirían si funciona, y conviene fijarlas antes:
+
+  1. Hay que usar la diferencia, no el valor absoluto. Si puntúas density(h + 
+  α·v) a secas y α·v es pequeño comparado con la dispersión de densidad basal,
+  el score está dominado por el término basal y la regla degenera a off_manifold
+  — habrías corrido una celda cara para reproducir una que ya tienes. Lo que la
+  hace una regla nueva es
+
+  Δ = density(h + α·v) − density(h)
+
+  o sea, cuánto daño causa la edición en ese residuo, limpio de lo mal que ya
+  estaba.
+
+  2. La parte del coseno probablemente no aporta. cos(v, h + α·v) es casi una
+  transformación monótona de cos(v, h) — sumar α·v alinea con v de forma
+  ordenada. Así que ese componente tendería a reproducir relatedness. La novedad
+  está en la densidad evaluada en el punto steered, no en el coseno.
+
+  Y hay una ambigüedad de signo que es una hipótesis de verdad, no un detalle:
+  dijiste "elegir las off-manifold", o sea Δ alto = editar donde la edición
+  rompe más. La alternativa es Δ bajo = editar donde la edición cabe en el
+  manifold — gastar el presupuesto donde el cambio es plausible. Son hipótesis
+  opuestas y sinceramente no sé cuál gana.
+
+  Antes de lanzar celdas, el proyecto ya tiene un patrón barato para esto (§38.6
+  lo hizo con el composite): medir la correlación de rangos entre la regla 
+  nueva y las tres existentes sobre residuos held-out. Si Δ correlaciona 0.9 con
+  off_manifold, es la misma regla y te ahorras el experimento; si es ortogonal
+  a las dos, es una dirección nueva de verdad y entonces sí vale las celdas.
+
+  Eso son minutos, no horas de GPU. ¿Lo mido?
+
+✻ Brewed for 52s · done 7:03 PM
+
+❯ pero sin la parte de coseno entonces no hay nada de la property, que es la    
+  gracia a mover; si, como dices seria identificar los residuos que menos daño  
+  recibirán por el steering, pero idealmente aquellos que resultarán en más     
+  property gain                                                                 
+
+● Tienes toda la razón, y además creo que la objeción apunta a algo mejor que el
+  coseno. Déjame comprobar una cosa en el código:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Tienes razón, y creo que tu objeción llega a algo mejor que el coseno. Porque
+  el coseno también es un proxy — y uno que este proyecto ya sabe que falla.
+
+  La propiedad no vive en el espacio de activaciones. Vive en qué aminoácido 
+  emite la cabeza. Y el modo de fallo nº1 de todo esto es precisamente que la
+  edición cae fuera del manifold y la cabeza la ignora: puedes tener un coseno
+  enorme con v y que el residuo emitido no se mueva ni un ápice. relatedness no
+  comprueba eso en ningún momento.
+
+  Pero la ganancia esperada se puede calcular exacta, y las piezas ya están
+  todas en el repo:
+
+  gain_i  =  Σ_a p(a | pos i, h + α·v)·prop(a)  −  Σ_a p(a | pos i, h)·prop(a)
+
+  - forward(..., override = h + α·v) da los logits bajo la activación steered
+    (run_steering.py:576)
+  - la ruta confidence ya construye el softmax por posición sobre los AA válidos
+    (:755-759) — está escrito
+  - prop(a) es _kd_table() para GRAVY, los pesos de Henderson-Hasselbalch para
+    charge (steering_properties.py:139,148)
+
+  Eso es, para cada residuo, cuánto ΔGRAVY se espera ganar si lo esteereas ahí —
+  en unidades del resultado, no en coseno. Un forward extra por ronda,
+  exactamente lo que ya paga confidence.
+
+  Y es mejor que el coseno justo donde el coseno es ciego: un residuo cuya
+  edición la cabeza va a ignorar sale con gain_i ≈ 0 automáticamente, aunque su
+  coseno sea extremo. Cosa que, por construcción, también le mete algo de
+  "on-manifoldness" sin que tengas que pedirla — si la edición no cabe, no se
+  realiza, y el score lo ve.
+
+  Con lo cual el selector que buscas tiene forma de ganancia menos coste, y
+  ninguno de los dos términos es un rango:
+
+  score_i = gain_i − μ · [density(h+α·v) − density(h)]
+
+  ganancia esperada de propiedad, penalizada por el daño que la edición causa en
+  ese residuo. En unidades interpretables las dos, así que μ significa algo
+  (cuánta densidad estás dispuesto a pagar por unidad de GRAVY) — no es el λ
+  adimensional de antes.
+
+  Dos honestidades antes de construirlo:
+
+  - Es greedy a una ronda. El loop resamplea 30 veces con el contexto cambiando;
+    que la ganancia por ronda sume linealmente a lo largo de la trayectoria no
+    está garantizado.
+  - Sigue siendo selección, así que el resultado de frontera le aplica salvo que
+    rompa la saturación. La razón por la que podría romperla es exactamente la
+    del diagnóstico: la saturación venía de sitios ciegos a la propiedad, y este
+    score es lo más property-aware posible.
+
+  El paso barato primero, antes de gastar celdas: calcular gain_i sobre residuos
+  held-out y medir su correlación de rangos con el coseno de relatedness. Si
+  sale ~0.9, el coseno era buen proxy y no hay nada nuevo. Si sale baja — y yo
+  apostaría a que sí, por lo de la cabeza que ignora — entonces relatedness
+  lleva todo este tiempo midiendo la cosa equivocada, y eso ya es un resultado
+  por sí solo, independientemente de cómo acabe el selector.
+
+  ¿Monto esa medición?
+
+✻ Baked for 53s · done 7:08 PM
+
+❯ midelo si; tambien otra opcion podria ser intentar usar el geodesico aqui en  
+  lugar de un steering lineal                                                   
+
+● Voy con la medición. Primero localizo cómo se construyen las tres piezas
+  (steerer, vector de contraste, density_fn) para reusarlas en vez de
+  reimplementarlas:
+
+  Searched for 4 patterns, ran 8 shell commands (ctrl+o to expand)
+
+● Todas las piezas localizadas. Veo la clase ESMSteerer para usar override y
+  valid_aa_ids correctamente:
+
+  Ran 1 shell command (ctrl+o to expand)
+● Ya tengo todo. Escribo la medición:
+
+  Made 1 scratchpad edit +159, ran 2 shell commands (ctrl+o to expand)
+
+● Bug: L=3 en las tres. heldout no son strings planos. Miro la estructura:
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● Funciona. Lanzo las 20 secuencias held-out:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● OOM en el nodo de login (exit 137, justo tras cargar). Reintento con los
+  mismos parámetros que el smoke, que sí cabía:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Se muere durante la carga de modelos, antes de la primera secuencia — presión
+  de memoria del nodo de login, no del script (el smoke pasó por ahí mismo). Lo
+  mando a acc_debug:
+
+  Listed 1 directory, ran 2 shell commands (ctrl+o to expand)
+
+● Hay un job tuyo corriendo en acc_debug (glp-fold-many, 5 min de 2h) y la QOS
+  admite uno a la vez, así que no puedo encolar sin tocarlo. Reintento en login,
+  que falló de forma intermitente:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● El nodo de login está sin memoria ahora mismo (muere en la carga de modelos, a
+  12 y a 20 secuencias; el smoke de 3 pasó hace un rato). Así que de momento
+  tengo el smoke: 3 proteínas, 418 residuos, α=5. Te doy los números con esa
+  salvedad por delante, porque ya apuntan fuerte:
+
+  ┌──────────────────┬─────┬────────┬────────┬────────────────┬──────────────┐
+  │  ρ de Spearman   │ cos │  dens  │ Δdens  │ gain(unmasked) │ gain(masked) │
+  ├──────────────────┼─────┼────────┼────────┼────────────────┼──────────────┤
+  │ cos              │ 1   │ −0.156 │ +0.453 │ −0.106         │ −0.025       │
+  │ (relatedness)    │     │        │        │                │              │
+  ├──────────────────┼─────┼────────┼────────┼────────────────┼──────────────┤
+  │ dens             │     │ 1      │ −0.303 │ −0.196         │ −0.074       │
+  │ (off-manifold)   │     │        │        │                │              │
+  ├──────────────────┼─────┼────────┼────────┼────────────────┼──────────────┤
+  │ Δdens (daño)     │     │        │ 1      │ −0.109         │ −0.078       │
+  ├──────────────────┼─────┼────────┼────────┼────────────────┼──────────────┤
+  │ gain(unmasked)   │     │        │        │ 1              │ +0.025       │
+  └──────────────────┴─────┴────────┴────────┴────────────────┴──────────────┘
+
+  Dos lecturas, y la segunda no me la esperaba:
+
+  1. El coseno no lleva información sobre la ganancia. ρ ≈ −0.03 / −0.11 contra
+  las dos variantes de gain. Si esto aguanta a n=40, relatedness lleva todo este
+  tiempo seleccionando sobre una señal no relacionada con el resultado — que es
+  exactamente tu objeción, confirmada. Y encaja con lo que ya sabíamos: la
+  cabeza ignora las ediciones off-manifold, así que un coseno grande en espacio
+  de activaciones no se traduce en cambio de aminoácido.
+
+  2. Las dos variantes de gain no correlacionan entre sí (+0.025). O sea,
+  "ganancia esperada de propiedad" no es una cantidad bien definida: depende por
+  completo de si condicionas al residuo actual o lo enmascaras. Eso es un
+  problema de diseño del selector que propusimos, no un detalle de
+  implementación — hay que decidir cuál es la faithful antes de construirlo, y
+  la respuesta correcta probablemente es "enmascarando el 10% como hace el
+  loop", que es más caro que un forward.
+
+  Insisto en que son 3 proteínas. No lo escribas en ningún sitio hasta el n=40.
+
+  Sobre el geodésico. Ojo con la palabra: un geodésico en sentido estricto
+  necesita una métrica sobre la variedad de activaciones, y el GLP no te da una
+  — te da una densidad y un campo de velocidades. Lo que sí puedes hacer es la
+  versión de flujo: en vez del salto recto h + α·v, integrar a lo largo del
+  campo del propio modelo empujando hacia la propiedad en cada paso. Y eso ya
+  está escrito: es glp_guide / --steer-mode guided (run_steering.py:318), que
+  aplica el empuje en cada paso de Euler de la integración on-manifold en lugar
+  de una vez.
+
+  O sea, tu intuición geodésica y el Step 4 son la misma cosa, y el código
+  existe sin correr. Un geodésico de verdad (métrica pullback / Fisher) sería
+  una construcción bastante mayor, y no creo que sea el siguiente paso antes de
+  saber si la versión de flujo hace algo.
+
+  Para cerrar la medición necesito la GPU, y acc_debug la tiene ocupada con tu
+  glp-fold-many (le quedan ~1h50). Tengo el sbatch listo (40 secuencias, α ∈
+  {1,5}, ~minutos). ¿Lo encolo cuando termine el fold, o prefieres que lo meta
+  en otra QOS?
+
+✻ Crunched for 6m 1s · done 7:16 PM

@@ -1,0 +1,73 @@
+[2026-12-09 00:53:43] preflight ok: configs, both 1B checkpoints, six contrasts all carrying mean_act_norm
+[2026-12-09 00:53:43] ################ 8m/1B, gravy, repl, relative alpha, n40 x 2 dirs, r10
+[2026-12-09 00:53:43] gen/8m/repl/gravy (attempt 1, rows 0/1120) -> job 49900208
+[2026-12-09 01:02:45] job 49900208 finished: COMPLETED
+[2026-12-09 01:02:45] gen/8m/repl/gravy complete: 1120 rows
+[2026-12-09 01:02:45] gate ok: steering_diffmean_hydro_rel_gravy_n40_r10_8m1b
+[2026-12-09 01:02:45] ################ 8m/1B, charge, repl, relative alpha, n40 x 2 dirs, r10
+[2026-12-09 01:02:45] gen/8m/repl/charge (attempt 1, rows 0/1120) -> job 49900332
+[2026-12-09 01:11:46] job 49900332 finished: COMPLETED
+[2026-12-09 01:11:46] gen/8m/repl/charge complete: 1120 rows
+[2026-12-09 01:11:46] ################ 8m/1B, instability, repl, relative alpha, n40 x 2 dirs, r10
+[2026-12-09 01:11:46] gen/8m/repl/instability (attempt 1, rows 0/1120) -> job 49900497
+[2026-12-09 01:20:47] job 49900497 finished: COMPLETED
+[2026-12-09 01:20:47] gen/8m/repl/instability complete: 1120 rows
+[2026-12-09 01:20:47] ################ 8m/1B, gravy, norep, relative alpha, n40 x 2 dirs, r10
+[2026-12-09 01:20:47] gen/8m/norep/gravy (attempt 1, rows 0/1120) -> job 49900593
+[2026-12-09 01:29:49] job 49900593 finished: COMPLETED
+[2026-12-09 01:29:50] gen/8m/norep/gravy complete: 1120 rows
+[2026-12-09 01:29:50] gate ok: steering_diffmean_hydro_rel_gravy_n40_r10_norep_8m1b
+[2026-12-09 01:29:50] ################ 8m/1B, charge, norep, relative alpha, n40 x 2 dirs, r10
+[2026-12-09 01:29:50] gen/8m/norep/charge (attempt 1, rows 0/1120) -> job 49900690
+[2026-12-09 01:38:50] job 49900690 finished: COMPLETED
+[2026-12-09 01:38:50] gen/8m/norep/charge complete: 1120 rows
+[2026-12-09 01:38:50] ################ 8m/1B, instability, norep, relative alpha, n40 x 2 dirs, r10
+[2026-12-09 01:38:50] gen/8m/norep/instability (attempt 1, rows 0/1120) -> job 49900769
+[2026-12-09 01:48:53] job 49900769 finished: COMPLETED
+[2026-12-09 01:48:53] gen/8m/norep/instability complete: 1120 rows
+[2026-12-09 01:48:53] ################ 650m/1B, gravy, repl, relative alpha, n40 x 2 dirs, r10
+[2026-12-09 01:48:53] gen/650m/repl/gravy (attempt 1, rows 0/1120) -> job 49900941
+[2026-12-09 02:38:01] job 49900941 finished: COMPLETED
+[2026-12-09 02:38:01] gen/650m/repl/gravy complete: 1120 rows
+[2026-12-09 02:38:01] gate ok: steering_diffmean_hydro_rel_gravy_n40_r10_650m1b
+[2026-12-09 02:38:01] ################ 650m/1B, charge, repl, relative alpha, n40 x 2 dirs, r10
+[2026-12-09 02:38:01] gen/650m/repl/charge (attempt 1, rows 0/1120) -> job 49901919
+[2026-12-09 03:26:11] job 49901919 finished: COMPLETED
+[2026-12-09 03:26:11] gen/650m/repl/charge complete: 1120 rows
+[2026-12-09 03:26:11] ################ 650m/1B, instability, repl, relative alpha, n40 x 2 dirs, r10
+[2026-12-09 03:26:11] gen/650m/repl/instability (attempt 1, rows 0/1120) -> job 49902655
+[2026-12-09 04:13:18] job 49902655 finished: COMPLETED
+[2026-12-09 04:13:18] gen/650m/repl/instability complete: 1120 rows
+[2026-12-09 04:13:18] ################ 650m/1B, gravy, norep, relative alpha, n40 x 2 dirs, r10
+[2026-12-09 04:13:18] gen/650m/norep/gravy (attempt 1, rows 0/1120) -> job 49903533
+[2026-12-09 05:00:26] job 49903533 finished: COMPLETED
+[2026-12-09 05:00:27] gen/650m/norep/gravy complete: 1120 rows
+[2026-12-09 05:00:27] gate ok: steering_diffmean_hydro_rel_gravy_n40_r10_norep_650m1b
+[2026-12-09 05:00:27] ################ 650m/1B, charge, norep, relative alpha, n40 x 2 dirs, r10
+[2026-12-09 05:00:27] gen/650m/norep/charge (attempt 1, rows 0/1120) -> job 49904495
+[2026-12-09 05:48:33] job 49904495 finished: COMPLETED
+[2026-12-09 05:48:33] gen/650m/norep/charge complete: 1120 rows
+[2026-12-09 05:48:33] ################ 650m/1B, instability, norep, relative alpha, n40 x 2 dirs, r10
+[2026-12-09 05:48:33] gen/650m/norep/instability (attempt 1, rows 0/1120) -> job 49905373
+[2026-12-09 06:35:40] job 49905373 finished: COMPLETED
+[2026-12-09 06:35:40] gen/650m/norep/instability complete: 1120 rows
+[2026-12-09 06:35:40] ################ inventory (want rows=1120 per run)
+[2026-12-09 06:35:40]   esm8m_1b_stream_d24_steer/steering_diffmean_hydro_rel_gravy_n40_r10_8m1b: rows=1120
+[2026-12-09 06:35:40]   esm8m_1b_stream_d24_steer/steering_diffmean_charge_rel_charge_n40_r10_8m1b: rows=1120
+[2026-12-09 06:35:41]   esm8m_1b_stream_d24_steer/steering_diffmean_instability_rel_instability_n40_r10_8m1b: rows=1120
+[2026-12-09 06:35:41]   esm8m_1b_stream_d24_steer/steering_diffmean_hydro_rel_gravy_n40_r10_norep_8m1b: rows=1120
+[2026-12-09 06:35:41]   esm8m_1b_stream_d24_steer/steering_diffmean_charge_rel_charge_n40_r10_norep_8m1b: rows=1120
+[2026-12-09 06:35:41]   esm8m_1b_stream_d24_steer/steering_diffmean_instability_rel_instability_n40_r10_norep_8m1b: rows=1120
+[2026-12-09 06:35:41]   esm650m_1b_stream_d24_steer/steering_diffmean_hydro_rel_gravy_n40_r10_650m1b: rows=1120
+[2026-12-09 06:35:41]   esm650m_1b_stream_d24_steer/steering_diffmean_charge_rel_charge_n40_r10_650m1b: rows=1120
+[2026-12-09 06:35:41]   esm650m_1b_stream_d24_steer/steering_diffmean_instability_rel_instability_n40_r10_650m1b: rows=1120
+[2026-12-09 06:35:41]   esm650m_1b_stream_d24_steer/steering_diffmean_hydro_rel_gravy_n40_r10_norep_650m1b: rows=1120
+[2026-12-09 06:35:41]   esm650m_1b_stream_d24_steer/steering_diffmean_charge_rel_charge_n40_r10_norep_650m1b: rows=1120
+[2026-12-09 06:35:41]   esm650m_1b_stream_d24_steer/steering_diffmean_instability_rel_instability_n40_r10_norep_650m1b: rows=1120
+[2026-12-09 06:35:41] ################ drawing the grid
+Traceback (most recent call last):
+  File "/gpfs/home/bsc/bsc070332/projects/glp-prot/scripts/plot_so3_steering_effect_grid.py", line 50, in <module>
+    import matplotlib
+ModuleNotFoundError: No module named 'matplotlib'
+[2026-12-09 06:35:41] WARNING: grid plot failed (its ROWS may still need the r10 keys)
+[2026-12-09 06:35:41] ALL DONE

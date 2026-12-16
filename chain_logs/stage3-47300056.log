@@ -1,0 +1,112 @@
+unload PYTHON/3.11.5 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH,
+PKG_CONFIG_PATH, C_INCLUDE_PATH, CPLUS_INCLUDE_PATH, PYTHONHOME, PYTHONPATH) 
+unload HDF5/1.14.1-2 (PATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
+CPLUS_INCLUDE_PATH, HDF5_DIR, HDF5_ROOT) 
+remove mkl/2025.2 (LD_LIBRARY_PATH)
+remove impi/2021.16 (PATH, MANPATH, LD_LIBRARY_PATH)
+Set INTEL compilers as MPI wrappers backend
+load impi/2021.16 (PATH, MANPATH, LD_LIBRARY_PATH)
+load mkl/2025.2 (LD_LIBRARY_PATH)
+load HDF5/1.14.1-2 (PATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
+CPLUS_INCLUDE_PATH, HDF5_DIR, HDF5_ROOT) 
+load PYTHON/3.11.5 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH,
+PKG_CONFIG_PATH, C_INCLUDE_PATH, CPLUS_INCLUDE_PATH, PYTHONHOME, PYTHONPATH) 
+load CUDA/12.4 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
+CPLUS_INCLUDE_PATH, CUDA_HOME, CUDA_VERSION, CUDA_INC, CUDA_INSTALL_PATH) 
+[env_mn5] repo=/gpfs/home/bsc/bsc070332/projects/glp-prot  data_root=/gpfs/scratch/bsc70/bsc070332/glp-prot-data  runs_root=/gpfs/projects/bsc70/bsc070332/glp-prot-runs  python=/gpfs/home/bsc/bsc070332/envs/glpprot_venv/bin/python  device_check=True
+[chain] stage 3: SMOKE: all new flags, n=2 (expected to produce nothing usable)
+[chain] + scripts/cluster/submit_steering.sh B smoke_mf1 configs/configs_lucia/esm8m_500m_4096_d24.yaml 0\,1 '' --max-heldout 2 --property gravy --mahalanobis --mahalanobis-tau p95 --mahalanobis-filter-tau p99 --select-by glp --n-candidates 2 --candidate-select-by glp --ckpt /gpfs/projects/bsc70/bsc070332/glp-prot-runs/uniref50_500m_4096_d24/checkpoints/glp_final.pt --scaler /gpfs/projects/bsc70/bsc070332/glp-prot-runs/uniref50_500m_4096_d24/checkpoints/rep_statistics.pt --eval-dir /gpfs/scratch/bsc70/bsc070332/glp-prot-data/uniref50_500m_4096/swissprot/processed --no-fold 
+unload CUDA/12.4 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
+CPLUS_INCLUDE_PATH, CUDA_HOME, CUDA_VERSION, CUDA_INC, CUDA_INSTALL_PATH) 
+unload PYTHON/3.11.5 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH,
+PKG_CONFIG_PATH, C_INCLUDE_PATH, CPLUS_INCLUDE_PATH, PYTHONHOME, PYTHONPATH) 
+unload HDF5/1.14.1-2 (PATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
+CPLUS_INCLUDE_PATH, HDF5_DIR, HDF5_ROOT) 
+remove mkl/2025.2 (LD_LIBRARY_PATH)
+remove impi/2021.16 (PATH, MANPATH, LD_LIBRARY_PATH)
+Set INTEL compilers as MPI wrappers backend
+load impi/2021.16 (PATH, MANPATH, LD_LIBRARY_PATH)
+load mkl/2025.2 (LD_LIBRARY_PATH)
+load HDF5/1.14.1-2 (PATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
+CPLUS_INCLUDE_PATH, HDF5_DIR, HDF5_ROOT) 
+load PYTHON/3.11.5 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH,
+PKG_CONFIG_PATH, C_INCLUDE_PATH, CPLUS_INCLUDE_PATH, PYTHONHOME, PYTHONPATH) 
+load CUDA/12.4 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
+CPLUS_INCLUDE_PATH, CUDA_HOME, CUDA_VERSION, CUDA_INC, CUDA_INSTALL_PATH) 
+[env_mn5] repo=/gpfs/home/bsc/bsc070332/projects/glp-prot  data_root=/gpfs/scratch/bsc70/bsc070332/glp-prot-data  runs_root=/gpfs/projects/bsc70/bsc070332/glp-prot-runs  python=/gpfs/home/bsc/bsc070332/envs/glpprot_venv/bin/python  device_check=True
+[env_mn5] launch 47300056 -> /gpfs/projects/bsc70/bsc070332/glp-prot-runs/uniref50_500m_4096_d24_steering/launches/47300056  (ledger: /gpfs/projects/bsc70/bsc070332/glp-prot-runs/uniref50_500m_4096_d24_steering/launches.jsonl)
+[mahalanobis] loaded /gpfs/projects/bsc70/bsc070332/glp-prot-runs/uniref50_500m_4096_d24_steering/checkpoints/mahalanobis.pt (d=320, n_fit=500,000); trust-region tau=29.33556533281789, filter tau=43.11129880833627, reject=False
+[contrast/gravy] runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_smoke_mf1/gravy_contrast.json already exists, skipping (--restart to rebuild)
+[steering] gravy contrast: high=0.3321 vs low=-0.7894 (||v||=3.7036), 40 held-out starting sequences
+[steering] contrast-set length gap +0.13 pool SD (rebuild with --match-length --restart if this is large)
+[steering] --max-heldout 2: up 40->2, down 40->2 starts per direction. REDUCED POWER — this is a pilot, do not quote it against a full-n run as the same experiment.
+[steering] directions=up(n=2),down(n=2)
+Loading weights:   0%|          | 0/107 [00:00<?, ?it/s]Loading weights: 100%|██████████| 107/107 [00:00<00:00, 17607.91it/s]
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.0.attention` of type `<class 'transformers.models.esm.modeling_esm.EsmAttention'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.0` of type `<class 'transformers.models.esm.modeling_esm.EsmLayer'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.1.attention` of type `<class 'transformers.models.esm.modeling_esm.EsmAttention'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.1` of type `<class 'transformers.models.esm.modeling_esm.EsmLayer'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.2.attention` of type `<class 'transformers.models.esm.modeling_esm.EsmAttention'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.2` of type `<class 'transformers.models.esm.modeling_esm.EsmLayer'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.3.attention` of type `<class 'transformers.models.esm.modeling_esm.EsmAttention'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.3` of type `<class 'transformers.models.esm.modeling_esm.EsmLayer'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.4.attention` of type `<class 'transformers.models.esm.modeling_esm.EsmAttention'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.4` of type `<class 'transformers.models.esm.modeling_esm.EsmLayer'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.5.attention` of type `<class 'transformers.models.esm.modeling_esm.EsmAttention'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.5` of type `<class 'transformers.models.esm.modeling_esm.EsmLayer'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+[diagnostic-B] alpha=1.0    mean diffusion loss = 0.95740  (baseline 0.86944) -> corrected 0.83782 (recovers +136.0% of the excess)
+[diagnostic-B] wrote runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_smoke_mf1/off_manifold_diagnostic.csv + runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_smoke_mf1/figures/off_manifold_diagnostic.png (monotonic=True)
+Loading weights:   0%|          | 0/102 [00:00<?, ?it/s]Loading weights: 100%|██████████| 102/102 [00:00<00:00, 15733.85it/s]
+[exp-b] dir=up alpha=0.0 corrected=False init_id=0 gravy -0.673->-0.483 (d=+0.190) pppl=15.38 dloss=0.6776
+[exp-b] dir=up alpha=0.0 corrected=False init_id=1 gravy -0.816->-0.816 (d=+0.000) pppl=14.51 dloss=0.6858
+[exp-b] dir=up alpha=0.0 corrected=True init_id=0 gravy -0.673->+0.220 (d=+0.893) pppl=15.18 dloss=0.6383
+[exp-b] dir=up alpha=0.0 corrected=True init_id=1 gravy -0.816->-0.111 (d=+0.705) pppl=16.93 dloss=0.6423
+[exp-b] dir=up alpha=1.0 corrected=False init_id=0 gravy -0.673->-1.022 (d=-0.349) pppl=15.83 dloss=0.6561
+[exp-b] dir=up alpha=1.0 corrected=False init_id=1 gravy -0.816->-0.969 (d=-0.153) pppl=15.32 dloss=0.6733
+[exp-b] dir=up alpha=1.0 corrected=True init_id=0 gravy -0.673->+0.268 (d=+0.942) pppl=16.20 dloss=0.6211
+[exp-b] dir=up alpha=1.0 corrected=True init_id=1 gravy -0.816->-0.728 (d=+0.088) pppl=15.25 dloss=0.6630
+[exp-b] dir=down alpha=0.0 corrected=False init_id=0 gravy +0.301->-0.040 (d=-0.341) pppl=17.69 dloss=0.6599
+[exp-b] dir=down alpha=0.0 corrected=False init_id=1 gravy +0.035->-0.220 (d=-0.255) pppl=17.25 dloss=0.6602
+[exp-b] dir=down alpha=0.0 corrected=True init_id=0 gravy +0.301->+0.030 (d=-0.271) pppl=18.56 dloss=0.6221
+[exp-b] dir=down alpha=0.0 corrected=True init_id=1 gravy +0.035->+0.059 (d=+0.024) pppl=16.65 dloss=0.6268
+[exp-b] dir=down alpha=1.0 corrected=False init_id=0 gravy +0.301->+0.220 (d=-0.081) pppl=18.53 dloss=0.6569
+[exp-b] dir=down alpha=1.0 corrected=False init_id=1 gravy +0.035->-0.523 (d=-0.558) pppl=16.13 dloss=0.6447
+[exp-b] dir=down alpha=1.0 corrected=True init_id=0 gravy +0.301->+0.301 (d=+0.000) pppl=18.75 dloss=0.6499
+[exp-b] dir=down alpha=1.0 corrected=True init_id=1 gravy +0.035->+0.603 (d=+0.568) pppl=15.10 dloss=0.6633
+[steering] wrote runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_smoke_mf1/round_selection.csv
+[steering] wrote runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_smoke_mf1/candidates.csv
+[steering] mahalanobis filter tau=43.111: 16/16 pass (100.0%)
+[exp-B] rescue sanity check holds for 100% of 4 comparable GLP-corrected points.
+[exp-b/up] paired Wilcoxon alpha=0.0: n=2 mean_delta=+0.7039 p=0.5000
+[exp-b/up] paired Wilcoxon alpha=1.0: n=2 mean_delta=+0.7657 p=0.5000
+[exp-b/up] baseline drift (alpha=0.0, NO steering) naive: mean_delta=+0.0950 (n=2)
+[exp-b/up] baseline drift (alpha=0.0, NO steering) corrected: mean_delta=+0.7989 (n=2)
+[exp-b/up] steering-attributable alpha=1.0: naive=-0.3460(n=2,p=n/a)  corrected=-0.2843(n=2,p=n/a)  gap=+0.0618(n=2,p=n/a)
+[exp-b/up] composition distance alpha=0.0: naive=41.01pp  corrected=36.73pp
+[exp-b/up] composition distance alpha=1.0: naive=46.61pp  corrected=41.40pp
+[exp-B_down] rescue sanity check holds for 67% of 3 comparable GLP-corrected points.
+[exp-b/down] paired Wilcoxon alpha=0.0: n=2 mean_delta=+0.1748 p=0.5000
+[exp-b/down] paired Wilcoxon alpha=1.0: n=2 mean_delta=+0.6039 p=0.5000
+[exp-b/down] baseline drift (alpha=0.0, NO steering) naive: mean_delta=-0.2982 (n=2)
+[exp-b/down] baseline drift (alpha=0.0, NO steering) corrected: mean_delta=-0.1234 (n=2)
+[exp-b/down] steering-attributable alpha=1.0: naive=-0.0217(n=2,p=n/a)  corrected=+0.4075(n=2,p=n/a)  gap=+0.4292(n=2,p=n/a)
+[exp-b/down] composition distance alpha=0.0: naive=37.24pp  corrected=37.63pp
+[exp-b/down] composition distance alpha=1.0: naive=30.48pp  corrected=42.88pp
+[exp-b] divergence alpha=0.0 naive: raw: up=+0.0950 down=-0.2982 diverg=+0.3932 (n=2/2)
+[exp-b] divergence alpha=0.0 corrected: raw: up=+0.7989 down=-0.1234 diverg=+0.9223 (n=2/2)
+[exp-b] divergence alpha=1.0 naive: raw: up=-0.2510 down=-0.3199 diverg=+0.0688 (n=2/2)  |  attributable: up=-0.3460 down=-0.0217 diverg=-0.3243 (n=2/2)
+[exp-b] divergence alpha=1.0 corrected: raw: up=+0.5146 down=+0.2841 diverg=+0.2306 (n=2/2)  |  attributable: up=-0.2843 down=+0.4075 diverg=-0.6917 (n=2/2)
+[steering] wrote runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_smoke_mf1/expB_diffmean_gravy.csv
+[steering] done. outputs under runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_smoke_mf1

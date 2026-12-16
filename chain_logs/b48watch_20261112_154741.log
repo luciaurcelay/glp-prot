@@ -1,0 +1,6 @@
+[b48] 2026-11-12 15:47 debug queue clear; starting
+[b48] 2026-11-12 15:47 train try 1: job 48967902
+[b48] 2026-11-12 17:17 job 48967902 ended COMPLETED 01:11:48
+[b48] 2026-11-12 17:17 eval try 2: job 48973720
+[b48] 2026-11-12 17:42 job 48973720 ended COMPLETED 00:17:44
+[b48] 2026-11-12 17:42 b48 complete

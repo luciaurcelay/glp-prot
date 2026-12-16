@@ -1,0 +1,47 @@
+[2026-11-24 15:50:52] preflight OK
+[2026-11-24 15:50:52] waiting for chain_logs/8m1b_20261124_105151.log to report ALL DONE (chain_8m1b.sh writes the alpha=0 slice)
+[2026-11-24 15:50:52] predecessor finished
+[2026-11-24 15:50:52] ################ 8M-1B generation, rule=random, alphas 0,0.25,0.5,1,2,3,5
+[2026-11-24 15:50:52] sbatch refused (attempt 1): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-11-24 15:55:53] sbatch refused (attempt 2): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-11-24 16:00:53] sbatch refused (attempt 3): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-11-24 16:05:53] sbatch refused (attempt 4): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-11-24 16:10:53] gen/8m1b/random -> job 49378388
+[2026-11-24 16:21:55] job 49378388 finished: COMPLETED
+[2026-11-24 16:21:55] ################ 8M-1B generation, rule=off_manifold, alphas 0,0.25,0.5,1,2,3,5
+[2026-11-24 16:21:55] gen/8m1b/off_manifold -> job 49378551
+[2026-11-24 16:43:01] job 49378551 finished: COMPLETED
+[2026-11-24 16:43:01] ################ 8M-1B folding: runs/esm8m_1b_stream_d24_steer/steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_8m1b_a7 runs/esm8m_1b_stream_d24_steer/steering_diffmean_hydro_hre_off_manifold_gravy_r8_t4_n20_8m1b_a7
+[2026-11-24 16:43:01] fold/8m1b -> job 49378990
+[2026-11-24 17:37:21] job 49378990 finished: COMPLETED
+[2026-11-24 17:37:21] ################ 8M-500M generation, rule=random, alphas 0,0.25,0.5,1,2,3,5
+[2026-11-24 17:37:21] gen/8m/random -> job 49380173
+[2026-11-24 17:56:28] job 49380173 finished: COMPLETED
+[2026-11-24 17:56:28] ################ 8M-500M generation, rule=off_manifold, alphas 0,0.25,0.5,1,2,3,5
+[2026-11-24 17:56:29] gen/8m/off_manifold -> job 49380547
+[2026-11-24 18:14:33] job 49380547 finished: COMPLETED
+[2026-11-24 18:14:33] ################ 8M-500M folding: runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_a7 runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_off_manifold_gravy_r8_t4_n20_a7
+[2026-11-24 18:14:33] fold/8m -> job 49380910
+[2026-11-24 19:09:50] job 49380910 finished: COMPLETED
+[2026-11-24 19:09:50] ################ 650M-100M generation, rules random off_manifold, alphas 0,0.25,0.5,1,2,3,5
+[2026-11-24 19:09:51] gen/650m-100m -> job 49382034
+[2026-11-24 20:01:06] job 49382034 finished: COMPLETED
+[2026-11-24 20:01:06] ################ 650M-100M folding: runs/esm650m_100m_4096_d24_steer/steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_650m_a7 runs/esm650m_100m_4096_d24_steer/steering_diffmean_hydro_hre_off_manifold_gravy_r8_t4_n20_650m_a7
+[2026-11-24 20:01:06] fold/650m-100m -> job 49383257
+[2026-11-24 20:58:29] job 49383257 finished: COMPLETED
+[2026-11-24 20:58:29] ################ 650M-1B generation, rules random off_manifold, alphas 0,0.25,0.5,1,2,3,5
+[2026-11-24 20:58:29] gen/650m-1b -> job 49384459
+[2026-11-24 21:49:43] job 49384459 finished: COMPLETED
+[2026-11-24 21:49:43] ################ 650M-1B folding: runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_650m1b_a7 runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_hre_off_manifold_gravy_r8_t4_n20_650m1b_a7
+[2026-11-24 21:49:43] fold/650m-1b -> job 49385679
+[2026-11-24 22:30:57] job 49385679 finished: COMPLETED
+[2026-11-24 22:30:57] ################ inventory (want rows=560, folded=560, 7 alphas)
+[2026-11-24 22:30:57]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_8m1b_a7: rows=560 folded=560 alphas=[ 0.0 0.25 0.5 1.0 2.0 3.0 5.0 ]
+[2026-11-24 22:30:57]   steering_diffmean_hydro_hre_off_manifold_gravy_r8_t4_n20_8m1b_a7: rows=560 folded=560 alphas=[ 0.0 0.25 0.5 1.0 2.0 3.0 5.0 ]
+[2026-11-24 22:30:57]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_a7: rows=560 folded=560 alphas=[ 0.0 0.25 0.5 1.0 2.0 3.0 5.0 ]
+[2026-11-24 22:30:57]   steering_diffmean_hydro_hre_off_manifold_gravy_r8_t4_n20_a7: rows=560 folded=560 alphas=[ 0.0 0.25 0.5 1.0 2.0 3.0 5.0 ]
+[2026-11-24 22:30:57]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_650m_a7: rows=560 folded=560 alphas=[ 0.0 0.25 0.5 1.0 2.0 3.0 5.0 ]
+[2026-11-24 22:30:57]   steering_diffmean_hydro_hre_off_manifold_gravy_r8_t4_n20_650m_a7: rows=560 folded=560 alphas=[ 0.0 0.25 0.5 1.0 2.0 3.0 5.0 ]
+[2026-11-24 22:30:57]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_650m1b_a7: rows=560 folded=560 alphas=[ 0.0 0.25 0.5 1.0 2.0 3.0 5.0 ]
+[2026-11-24 22:30:57]   steering_diffmean_hydro_hre_off_manifold_gravy_r8_t4_n20_650m1b_a7: rows=560 folded=560 alphas=[ 0.0 0.25 0.5 1.0 2.0 3.0 5.0 ]
+[2026-11-24 22:30:57] ALL DONE

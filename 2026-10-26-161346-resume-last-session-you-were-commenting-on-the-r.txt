@@ -1,0 +1,2219 @@
+ ▐▛███▛█   Claude Code v2.1.310
+▝▜██████▀  Opus 5 · Claude Pro
+ ▝▝   ▝▝   /gpfs/home/bsc/bsc070332/projects/glp-prot
+
+
+❯ resume last session, you were commenting on the results from before           
+
+● Opus 5.5's safeguards stopped the response above · continuing once 
+  with that noted
+
+● Opus 5.5's safeguards flagged this session. You may be seeing this for the first time: Opus 5.5 is more capable and has stronger safeguards as a result, which can sometimes flag biology-research-adjacent work. We're improving these safeguards to reduce the amount of incorrectly flagged messages. Opus 5 is answering instead, or you can edit and retry with Opus 5.5. Send feedback with /feedback or learn more
+
+  Details: `[bio]`
+  ⎿  Tip: You can configure model switch behavior in /config
+
+● Let me re-read the latest state rather than reconstruct what I had.
+
+  Searched for 1 pattern, listed 2 directories, ran 6 shell commands (ctrl+o to expand)
+
+● Picking up where we were: the last thing to land is the ν sweep (committed
+  14:42 today, b6b6ffe, figure docs/figures/nu_tradeoff.png). Here's my read of
+  it.
+
+  What the ν sweep settled
+
+  The construction was the point: gain + ν·z(density) has both endpoints already
+  existing as named rules (ν=0 = pure gain, ν→∞ = off_manifold), so the
+  question isn't "does some ν look good in a table" but "does any ν beat the
+  chord between the two ends". That's the only framing that distinguishes
+  balanced from better — and they are opposite verdicts.
+
+  Efficacy behaves exactly as constructed — monotone in ν (0.323, 0.319, 0.268,
+  0.227, 0.209), landing on off_manifold by ν=2, with ν=2 vs ν=0 at −0.114
+  [−0.201, −0.028]. That's a sanity check on the knob, not a result.
+
+  Foldability does not move with ν at all: 65.7, 66.7, 65.8, 68.8, 66.8, 68.1
+  pLDDT — non-monotone, every pairwise interval straddling zero. And the
+  distance above the chord alternates sign across the sweep (+0.93, −1.22,
+  +0.84, −1.65), all four intervals covering zero. Alternating sign with
+  intervals covering zero is the signature of noise, not curvature — so the
+  +0.94 that ν=0.25 showed on its own doesn't survive the three new points. That
+  is the headline: the ν axis costs property and buys nothing.
+
+  Two things survive at this n, and only two:
+  - ν=0.25 beats off_manifold on property (+0.0927 [+0.0167, +0.1654]);
+  - relatedness folds worse than everything (−4.58 [−7.40, −1.94] vs ν=0, −7.00
+    vs off_manifold).
+
+  The second is the same finding §38.2/§39.1 kept producing — relatedness is the
+  only rule sitting below random, in both arms. Three independent sweeps now,
+  consistent sign.
+
+  The methodological point worth keeping
+
+  The chord statistic holds the position along the chord fixed at the point
+  estimate. When I resampled that position too, the endpoint efficacy span —
+  only +0.097, with a paired interval straddling zero — goes into a denominator,
+  and the interval blew out to [−2.7, +13.4] for a +1.9 effect. That is the
+  honest statement of how little the chord's direction is determined here. The
+  paired dominance tests need no chord at all and are the preregistered reading;
+  the chord is the figure, not the inference. Worth not forgetting, because the
+  same trap waits in any "trade-off curve" figure on this branch.
+
+  Where this leaves the branch
+
+  This is now the third discarded attempt to give the prior a property-side job
+  (composite λ, §39.1; geodesic, §32; now ν). The pattern is consistent and I'd
+  state it plainly: the density axis alone is the optimum, and it is pLDDT-only
+  — pTM was null everywhere in §39.1 and the selection effect has never shown up
+  in pTM. Per CLAUDE.md finding 3 that means none of the selection work is a
+  foldability result yet.
+
+  Two things I'd do next, in this order:
+
+  1. Write §40. The ν result exists only in a commit message and a PNG —
+     docs/steering_history.md stops at §39.1. Given the notebook is the thing we
+     trust over priors, a result that lives in git log is a result we'll
+     re-derive in three weeks.
+  2. off_manifold on charge — the experiment §39 deferred and §39.1 named as the
+     obvious next one. It's the only property where pTM discriminates instead
+     of being blind (junk is poly-acidic → disordered), so it's the one cell
+     that can turn the selection effect into a foldability claim rather than
+     another pLDDT-only one.
+
+  Want me to draft §40 now, or go straight at the charge cell?
+
+✻ Cooked for 1m 20s · done 2:47 PM
+
+❯ do it,                                                                        
+
+  Searched for 1 pattern, listed 2 directories, ran 3 shell commands (ctrl+o to expand)
+
+● Figure reproduces byte-identical. Writing §40.
+
+● Bash(cat >> docs/steering_history.md <<'EOF'…)
+  ⎿   docs/steering_history.md | 85 +++++++++++++++++++++++++++++++++++++++
+     +++++++++
+      1 file changed, 85 insertions(+)
+  ⎿  Updated docs/steering_history.md (+85 -0)
+      3461  
+      3462  The deferred experiment in §39 is now the obvious next one: o
+            ff-manifold on **charge**,
+      3463  where pTM discriminates instead of being blind.
+      3464 +                                                             
+      3465 +## §40 The ν axis costs property and does not buy foldability
+           + (2026-10-26)                                                
+      3466 +                                                             
+      3467 +Third attempt to give the prior a **property-side** job, afte
+           +r composite λ (§39.1) and the                                
+      3468 +geodesic (§32). Same verdict, reached a different way.       
+      3469 +                                                             
+      3470 +**The construction.** `--selection-nu` scores a site by `gain
+           + + ν·z(density)`, so ν=0 is                                  
+      3471 +pure `gain` (§38.6 — rank by what the edit buys on the proper
+           +ty) and ν→∞ is pure                                          
+      3472 +`off_manifold` ranking. Both endpoints already exist as named
+           + rules, which is what makes                                  
+      3473 +the family testable rather than another knob: the question is
+           + not "is some ν good" but                                    
+      3474 +**"is any ν better than the LINE between the two ends"**. A ν
+           + that merely interpolates                                    
+      3475 +lands ON the chord; a ν that genuinely buys foldability more 
+           +cheaply than it costs property                               
+      3476 +lands ABOVE it. In a table of means "balanced" and "better" l
+           +ook identical and are opposite                               
+      3477 +verdicts — only the chord separates them.                    
+      3478 +                                                             
+      3479 +Six arms (ν = 0, 0.25, 0.5, 1, 2, ∞) plus `relatedness` and u
+           +niform `random` as flanking                                  
+      3480 +controls, R8×T4, hydrophobicity, 20 held-out starts per direc
+           +tion, both directions,                                       
+      3481 +corrected arm, n=39 paired inits after the shared composition
+           + gate. Analysis                                              
+      3482 +`scripts/plot_nu_tradeoff.py` → `docs/figures/nu_tradeoff.png
+           +`. Efficacy is per-arm                                       
+      3483 +steering-attributable and direction-signed (§13 finding 1); f
+           +oldability is the absolute                                   
+      3484 +pLDDT of the steered output, never a filter (§13 finding 4); 
+           +the bootstrap resamples init                                 
+      3485 +proteins **coherently** across arms so the above-the-chord qu
+           +antity is paired on proteins.                                
+      3486 +                                                             
+      3487 +| ν | efficacy (ΔGRAVY, signed) | pLDDT | pTM |              
+      3488 +|---|---|---|---|                                            
+      3489 +| 0 (pure `gain`) | +0.323 [+0.235, +0.417] | 65.7 | 0.397 | 
+      3490 +| 0.25 | +0.319 [+0.246, +0.392] | 66.7 | 0.401 |            
+      3491 +| 0.5 | +0.268 [+0.201, +0.335] | 65.8 | 0.382 |             
+      3492 +| 1 | +0.227 [+0.157, +0.300] | 68.8 | 0.417 |               
+      3493 +| 2 | +0.209 [+0.139, +0.279] | 66.8 | 0.393 |               
+      3494 +| ∞ (`off_manifold`) | +0.225 [+0.168, +0.285] | 68.1 | 0.404
+           + |                                                           
+      3495 +| `relatedness` | +0.250 [+0.183, +0.317] | **61.1** | **0.34
+           +9** |                                                        
+      3496 +| `random` | +0.200 [+0.117, +0.282] | 67.4 | 0.414 |        
+      3497 +                                                             
+      3498 +**Efficacy behaves exactly as the construction predicts** — m
+           +onotone in ν, landing on                                     
+      3499 +`off_manifold` by ν=2, with ν=2 vs ν=0 at −0.114 [−0.201, −0.
+           +028]. That is a sanity check                                 
+      3500 +on the knob, not a result.                                   
+     … 48 more lines (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● §40 is in. Now the charge cell — let me see exactly how the §38/§39 cells were
+  launched before I scope it.
+
+  Listed 1 directory, ran 2 shell commands (ctrl+o to expand)
+
+❯ reproduce the ablation_2x3.png plot                                           
+
+● Switching to that. Let me check the script's interface and run it.
+
+  Read 1 file, ran 3 shell commands (ctrl+o to expand)
+
+● Reproduced — docs/figures/ablation_2x3.png rewritten (185 KB, 14:50). It
+  renders cleanly: 2×2 (gravy/charge rows × property/fold panels), four rules,
+  both arms.
+
+  One thing I have to correct from what I told you ten minutes ago. I said the
+  charge cell was "deferred in §39, still unrun." That is wrong — this figure is
+  plotting folded charge data. The grid is on disk:
+
+  runs/steering_diffmean_charge_hre_{random,relatedness,composite,off_manifold}_
+  charge_r{4,8,16}_t{2,4,8}_n20
+  36 cells, 9 per rule, folded on 2026-10-23
+  (chain_logs/foldcharge_20261023_111114.log). §39.1's closing line — "the
+  deferred experiment is now the obvious next one: off-manifold on charge" — is
+  stale, and so was my recommendation. I should have checked the runs tree
+  before proposing it rather than trusting the notebook's last paragraph.
+
+  What the regenerated figure shows:
+
+  Charge replicates the dissociation, and the selection effect is larger there.
+  Right panel, charge row: off-manifold 68.3 / 67.3 pLDDT vs random 64.4 / 64.2
+  — a ~4-point gap, against gravy's 67.3 / 66.9 vs 66.0 / 64.9. Left panel,
+  charge row: the arms separate (correction roughly doubles Δcharge at every
+  rule) while the rules barely move. Same shape as gravy, bigger margin on the
+  fold axis.
+
+  But the λ axis is not monotone on charge, which the script's docstring now
+  says explicitly: gravy's fold panel is 63.50 / 64.25 / 66.90 (corrected) while
+  charge's is 65.21 / 64.41 / 67.27 — the interior point sits below both ends.
+  §39's monotone reading was fitted on gravy alone. Doesn't change the λ verdict
+  (composite was discarded at matched efficacy anyway), but "monotone in λ"
+  should not be written as a general statement.
+
+  Two caveats carried in the script and that any caption must repeat: these bars
+  are raw, and raw the selection gain is partly a trade (off-manifold steers
+  somewhat less than random) — the defensible number is the matched-efficacy
+  regression, +1.8 GRAVY / +2.8 charge pLDDT with composition as covariate. And
+  per the docstring, pTM moves in only one of eight comparisons — so the hope I
+  floated earlier, that charge would convert the pLDDT-only selection effect
+  into a structure result, mostly did not pay off. The charge generation junk is
+  poly-acidic and pTM catches it, but that's about the degenerate rows, not
+  about the selection rule's margin.
+
+  Your working tree had both scripts/plot_ablation_2x3.py (+26/−5) and the PNG
+  modified before this session; I regenerated the PNG from that modified script,
+  so it now matches the script on disk. The committed version is untouched in
+  git if you want to diff them.
+
+  Want me to (a) fix §39.1's stale closing line and add the charge numbers as
+  §41, or (b) go after the pTM question on charge properly — the one-of-eight
+  count is in a docstring, not in an analysis with intervals?
+
+✻ Crunched for 2m 52s · done 2:51 PM
+
+※ recap: Goal: write up the selection-rule results in the steering notebook. §40 (the ν sweep) is committed, and I reproduced the ablation_2x3 figure, which showed the charge cells are already run. Next: fix §39.1's stale "charge is unrun" line and add the charge numbers. (disable recaps in /config)
+
+❯ bf too much stuff im lost; estabamos intentando aparcar un GPS algorithm      
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Perdona — me he ido demasiado lejos con el análisis. Paro.
+
+  No encuentro "GPS" en ningún sitio del repo (ni en docs/, ni en scripts/, ni
+  en glp_plm/), así que no sé a qué te refieres y prefiero no inventármelo.
+
+  ¿Cuál de estas es?
+
+  1. GLP, no GPS — y "aparcar" = dejar de lado alguna línea del GLP (¿el eje ν?
+     ¿composite? ¿el selector?).
+  2. Algo de una sesión anterior que no está en este repo.
+  3. Otra cosa — dímelo con tus palabras y arranco de ahí.
+
+  Dime solo eso y seguimos con una sola cosa, sin más volcados.
+
+✻ Cogitated for 18s · done 2:57 PM
+
+❯ joder macho, pues mira lo que hablamos en la sesion anterior si; Generative   
+  Prior Steering, un algortmo para hacer steering usando el GLP para diversas   
+  cosas                                                                         
+
+● Vale, ahora sí. Déjame mirar la sesión anterior.
+
+  Listed 1 directory (ctrl+o to expand)
+
+● Lo tengo. Y una cosa importante: "Generative Prior Steering" / GPS no está 
+  escrito en ningún sitio — ni en docs/, ni en los transcripts del 23. O sea, el
+  nombre salió hablando (probablemente hoy, en el trozo de sesión que se
+  cortó), y nunca llegó al repo. Por eso no lo encontraba.
+
+  Si lo que queremos es aparcarlo = dejarlo definido y cerrado, el algoritmo ya
+  está montado de piezas medidas. Serían dos pasos, y lo bueno es que todo lo
+  demás que probamos está descartado con número:
+
+  GPS, versión mínima
+  1. Corregir la activación steereada con el GLP (SDEdit) → es lo que crea el
+     efecto en la propiedad. Panel izquierdo de la figura: los brazos se
+     separan, las reglas no.
+  2. Elegir dónde editar por densidad (off_manifold) → es lo que preserva el
+     plegamiento. Panel derecho: las reglas se separan, los brazos no. Replica
+     en charge (+4 pLDDT vs random).
+
+  Lo que NO lleva, y por qué — los tres intentos de darle al prior un trabajo
+  del lado de la propiedad, todos descartados bajo regla preregistrada:
+  composite λ (§39.1), geodésico (§32), eje ν (§40). Más el stopping adaptativo
+  (3B, sin ganancia).
+
+  Esa es la gracia: GPS es mínimo porque medimos las alternativas y no valen.
+
+  ¿Lo aparco así — te escribo docs/GPS.md con el algoritmo, el pseudocódigo y la
+  tabla de qué queda fuera y por qué? ¿O lo que querías era otra cosa (meterlo
+  en el paper, ponerle nombre a algo más amplio)?
+
+✻ Worked for 25s · done 2:58 PM
+
+❯ si pero que no hay algoritmo todavia!! es lo que estbaamos probando; habiamos 
+  hecho una version que es 1. scoring all residues by gain when steered; 2.     
+  computar gain + v * density (glp loss); 3. rankear y quedarte los mejores; 4. 
+  aplicar la correction                                                         
+
+● Ahora sí, perdona — me había ido a resumir resultados cuando lo que estábamos
+  haciendo era construir el algoritmo. Déjame confirmar que los 4 pasos están en
+  código.
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Sí, y está en código — los 4 pasos son exactamente esto:
+
+  ┌─────────────────────────────┬────────────────────────────────────────────┐
+  │           tu paso           │                    flag                    │
+  ├─────────────────────────────┼────────────────────────────────────────────┤
+  │ 1. score por gain al        │ --mask-selection gain                      │
+  │ steerear                    │ (run_steering.py:786,856)                  │
+  ├─────────────────────────────┼────────────────────────────────────────────┤
+  │ 2. gain + ν·density         │ --selection-nu ν (:2061)                   │
+  ├─────────────────────────────┼────────────────────────────────────────────┤
+  │ 3. rank, te quedas los T    │ argsort sobre esa clave                    │
+  │ mejores                     │                                            │
+  ├─────────────────────────────┼────────────────────────────────────────────┤
+  │ 4. aplicar la corrección    │ brazo corrected (SDEdit)                   │
+  └─────────────────────────────┴────────────────────────────────────────────┘
+
+  Lo que no teníamos era el valor de ν, y eso es justo lo que el barrido de hoy
+  contesta. Resumido en tres líneas:
+
+  - ν no compra plegamiento. 65.7 / 66.7 / 65.8 / 68.8 / 66.8 / 68.1 pLDDT para
+    ν=0/0.25/0.5/1/2/∞ — no monótono, todos los intervalos cruzando cero. Subir
+    ν solo tira propiedad (−0.114 de ν=0 a ν=2).
+  - ν pequeño es el punto. ν=0.25 gana a off_manifold en propiedad (+0.093
+    [+0.017, +0.165]) sin coste de pLDDT.
+  - Lo que GPS compra es eficacia, no fold. gain (ν=0) steerea +0.323 vs random
+    +0.200; pero pliega igual que random (67.4) y que off_manifold (68.1), todo
+    dentro de ruido.
+
+  O sea: GPS = pasos 1→4 con ν ∈ [0, 0.25], y el paso 2 casi se cae solo. El
+  algoritmo existe; lo que falta para aparcarlo es decidir ν y escribir qué
+  promete.
+
+  Y aquí está la pega honesta, que es la decisión real: tal como está, GPS vende
+  eficacia por edición, no foldabilidad — la foldabilidad la da off_manifold,
+  que es otra regla. Son dos cosas distintas y ahora mismo no se suman (§38.4 ya
+  midió que selección y corrección no suman).
+
+  ¿Qué hago?
+
+  1. Fijar ν=0.25 y escribir el spec de GPS (pseudocódigo + qué promete + qué
+     queda fuera) — media hora, sin GPU.
+  2. Probar si gain y off_manifold se pueden combinar de verdad (no por ν, que
+     ya sabemos que no) — eso es experimento nuevo.
+  3. Otra cosa que tengas en la cabeza.
+
+✻ Crunched for 33s · done 3:00 PM
+
+❯ o sea, basandome en el plot ablarion_2x3.png, lo que necesito es un metodo    
+  que transfiera a ambas cosas, property y foldability; update docs with all    
+  this                                                                          
+
+● Entendido: el criterio es mover los dos ejes a la vez, no uno. Déjame releer
+  §38.4, que es lo que ya midió si se suman.
+
+  Ran 1 shell command (ctrl+o to expand)
+● Esto es lo importante, y responde tu pregunta: el método que transfiere a los 
+  dos ejes ya está medido — es la conjunción, no una regla nueva.
+
+  §38.4, celda r10: corrected + off_manifold da 59.3 pLDDT a +1.743 de eficacia,
+  contra corrected + random 52.6 / +1.703 → +6.7 pLDDT a eficacia igualada. Los
+  dos ejes a la vez. Lo que gain + ν intentaba era que una sola puntuación
+  hiciera los dos trabajos, y §40 dice que ese eje no existe.
+
+  Escribo esto en el cuaderno.
+
+● Bash(cat >> docs/steering_history.md <<'EOF'…)
+  ⎿  62e392c §41: name and define GPS, and state the two-axis criterion it
+     must meet
+  ⎿  Updated docs/steering_history.md (+59 -0)
+      3546  property where pTM discriminates rather than being blind (§13
+             finding 3: charge junk is
+      3547  poly-acidic, hence disordered), so the only cell that can tur
+            n the selection effect into a
+      3548  foldability result instead of another pLDDT-only one.
+      3549 +                                                             
+      3550 +## §41 GPS (Generative Prior Steering): the algorithm this br
+           +anch is actually building (2026-10-26)                       
+      3551 +                                                             
+      3552 +Written because the name existed only in conversation and the
+           + procedure only as flags. This                               
+      3553 +section is the definition, its current setting, and the one c
+           +riterion it has to meet.                                     
+      3554 +                                                             
+      3555 +**The criterion, stated first.** `docs/figures/ablation_2x3.p
+           +ng` shows two failure modes on                               
+      3556 +two different axes: the **correction** creates the property e
+           +ffect (arms separate, rules do                               
+      3557 +not) and the **site-selection rule** preserves the fold (rule
+           +s separate, arms do not). A                                  
+      3558 +method is only interesting if it transfers to **both** axes. 
+           +One that moves property alone                                
+      3559 +is not better than steering, and one that moves foldability a
+           +lone is not better than                                      
+      3560 +`off_manifold`.                                              
+      3561 +                                                             
+      3562 +**The procedure.** What was being prototyped, in four steps, 
+           +all implemented:                                             
+      3563 +                                                             
+      3564 +| step | flag / code |                                       
+      3565 +|---|---|                                                    
+      3566 +| 1. score every residue by the **gain** the edit buys on the
+           + property | `--mask-selection gain` (`run_steering.py:786,856
+           +`) |                                                         
+      3567 +| 2. blend in the prior: `gain + ν·z(density)` | `--selection
+           +-nu` (`:2061`) |                                             
+      3568 +| 3. rank, keep the top T sites, mask those | argsort over th
+           +at key |                                                     
+      3569 +| 4. apply the **correction** (SDEdit through the GLP) to the
+           + steered activation | corrected arm |                        
+      3570 +                                                             
+      3571 +Steps 1–3 are "where to edit", step 4 is "what to write there
+           +". `gain` is the one selection                               
+      3572 +rule whose score is defined by the *property* rather than by 
+           +the prior's density — the                                    
+      3573 +prior is needed to compute it but cancels out of the ranking 
+           +(§38.6, b0db434).                                            
+      3574 +                                                             
+      3575 +**Setting, from §40's sweep.** ν ∈ [0, 0.25]. The ν axis buys
+           + no foldability at all                                       
+      3576 +(non-monotone, every interval covering zero), so raising it o
+           +nly spends property; ν=0.25                                  
+      3577 +beats `off_manifold` on property (+0.093 [+0.017, +0.165]) at
+           + no pLDDT cost. Step 2 very                                  
+      3578 +nearly collapses to pure `gain`.                             
+      3579 +                                                             
+      3580 +**Verdict against the criterion: GPS as written transfers to 
+           +ONE axis.** It buys efficacy                                 
+      3581 +(+0.323 vs random's +0.200) and folds no better than random (
+           +65.7 vs 67.4, interval                                       
+      3582 +covering zero) or than `off_manifold` (68.1). The ν blend was
+           + the attempt to make a single                                
+      3583 +score do both jobs, and §40 is the measurement that says that
+           + axis does not exist.                                        
+      3584 +                                                             
+      3585 +**What does transfer to both is the conjunction, and it is al
+           +ready measured.** §38.4, the                                 
+     … 22 more lines (ctrl+o to expand)
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Update(CLAUDE.md)
+  ⎿  Added 10 lines
+      289    11/24) while pTM collapses — the §19.3 ban on absolute diffu
+           sion loss extends to
+      290    within-trajectory monitoring.
+      291  
+      292 +**GPS (Generative Prior Steering) is the algorithm this branch
+          + is building** — defined in                                   
+      293 +`docs/steering_history.md` §41, after the name lived only in c
+          +onversation for a session.                                    
+      294 +Four steps: score residues by `gain`, blend `ν·z(density)` (`-
+          +-mask-selection gain                                          
+      295 +--selection-nu`, ν ∈ [0, 0.25] per §40), mask the top T, apply
+          + the correction. **The                                        
+      296 +criterion is that a method must move BOTH axes of `docs/figure
+          +s/ablation_2x3.png`** —                                       
+      297 +property (the correction's axis) and foldability (the selectio
+          +n rule's axis). GPS as                                        
+      298 +prototyped moves one. What meets the criterion today is the pe
+          +r-component conjunction                                       
+      299 +`corrected + off_manifold` at r10 (§38.4): +6.7 pLDDT at match
+          +ed efficacy. Do not describe                                  
+      300 +the two as additive.                                          
+      301 +                                                              
+      302  **Still open (steering):** Step 4 (in-sampler guidance) is the
+            next experiment and nothing
+      303  in it has run — `docs/PLAN_steps_3_4.md` is its authoritative 
+           task list, and its η=0 control
+      304  must be redefined before launching (SDEdit still runs, so η=0 
+           is not the identity);
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Hecho. Tres commits:
+
+  - §40 — el barrido de ν, que estaba solo en un commit message y un PNG.
+  - §41 — GPS definido: nombre, los 4 pasos con su flag y file:line, el ajuste
+    (ν ∈ [0, 0.25]), y el criterio de los dos ejes sacado de ablation_2x3.png.
+  - CLAUDE.md — un párrafo apuntando a §41, para que no se pierda otra vez entre
+    sesiones.
+
+  Lo que queda escrito como conclusión, que es tu pregunta:
+
+  GPS tal como lo prototipamos mueve un solo eje. Compra eficacia (+0.323 vs
+  +0.200 de random) y pliega igual que random. El blend ν·density era el intento
+  de que una sola puntuación hiciera los dos trabajos — §40 lo mide y lo
+  rechaza: el eje ν no compra plegamiento, es no monótono y todos los intervalos
+  cruzan cero.
+
+  Lo que sí cumple el criterio ya está en disco: corrected + off_manifold a r10
+  → +6.7 pLDDT a eficacia igualada (§38.4). Pero es una conjunción, no una
+  regla: cada componente mueve su propio eje. Lo he escrito explícitamente como
+  no-aditivo, porque a r30 la selección sola pliega mejor (63.9) que la
+  combinación (62.9).
+
+  Así que la pregunta abierta de verdad, y la he dejado como punto 1 de §41:
+
+  ▎ ¿puede existir una regla de selección que meta los dos efectos dentro del 
+  ▎ ranking, en vez de uno por componente — y que además le gane a la 
+  ▎ conjunción?
+
+  ν no era esa regla. Si quieres atacarla, el siguiente paso barato es el punto
+  2 de §41: gain solo se ha corrido en gravy a R8×T4, y la fila de charge ya
+  tiene las 9 celdas plegadas para las otras cuatro reglas — una sola celda
+  nueva te dice si la ganancia de eficacia de gain replica.
+
+✻ Cogitated for 1m 31s · done 3:03 PM
+
+❯ efectivamente                                                                 
+
+  Searched for 1 pattern, ran 2 shell commands (ctrl+o to expand)
+
+● Freno antes de lanzar: ese experimento no se puede correr tal cual, y el punto
+  2 de §41 que acabo de escribir está mal.
+
+  gain es solo GRAVY, por diseño. run_steering.py:2288 lo rechaza explícitamente
+  para charge, y la razón está en property_aa_scores (:1340): charge_at_pH
+  añade términos fijos de N-terminal y C-terminal que no se reparten entre
+  posiciones, así que no hay término por residuo.
+
+  Corrijo el cuaderno:
+
+● Update(docs/steering_history.md)
+  ⎿  Added 13 lines, removed 3 lines
+      3600  1. Whether `gain` and `off_manifold` can be combined so that 
+            both effects appear *in the
+      3601     selection rule* rather than one per component. ν is not th
+            at combination; §38.4 shows
+      3602     the per-component conjunction works, so the question is wh
+            ether a rule can beat it.
+      3603 -2. `gain` has only been run on gravy at R8×T4. Its efficacy w
+           -in needs the charge row, which                               
+      3604 -   has the full 9-cell grid for the other four rules (`steeri
+           -ng_diffmean_charge_hre_*`,                                   
+      3605 -   folded 2026-10-23).                                       
+      3603 +2. `gain` has only been run on gravy at R8×T4, and **cannot c
+           +urrently be run on charge at                                 
+      3604 +   all**: `run_steering.py:2288` refuses the rule for any pro
+           +perty that does not decompose                                
+      3605 +   over residues, and `property_aa_scores` (`:1340`) returns 
+           +None for `charge_at_pH`                                      
+      3606 +   because its fixed N- and C-terminal terms do not distribut
+           +e over positions. So GPS's                                   
+      3607 +   efficacy win is a one-property, one-cell result and has no
+           + replication row.                                            
+      3608 +   Worth re-examining rather than accepting: the *side-chain*
+           + part of the charge does                                     
+      3609 +   decompose exactly (K/R +1, D/E −1, H partial), and the ter
+           +minal terms are **constant in                                
+      3610 +   which residue is written at an interior position**, so the
+           +y cancel in a gain                                           
+      3611 +   *difference* even though they break the absolute per-resid
+           +ue decomposition. If that                                    
+      3612 +   holds, the refusal is stricter than the mathematics requir
+           +es, and `gain` has a charge                                  
+      3613 +   row. The exceptions are the two terminal positions themsel
+           +ves, where the terms do not                                  
+      3614 +   cancel. Not changed here: the restriction was written deli
+           +berately, and loosening it is                                
+      3615 +   a code change that needs its own check, not an aside.     
+      3616  3. Everything on this axis remains **pLDDT-only** (§13 findin
+            g 3); pTM has never moved for
+      3617     a selection rule except for `relatedness`, which moves it 
+            the wrong way (§40).
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● No he lanzado nada (la cola está vacía).
+
+  Resumen de dónde estamos, corto:
+
+  - GPS está definido y escrito (§41), con su criterio de los dos ejes.
+  - ν está resuelto: no compra plegamiento (§40).
+  - Lo que cumple el criterio hoy es la conjunción corrected + off_manifold a
+    r10 (§38.4).
+  - La replicación de gain en charge no es posible sin tocar código.
+
+  Sobre eso último, la decisión es tuya y es de una línea:
+
+  La restricción puede ser más estricta de lo que pide la matemática. La carga
+  de cadena lateral sí descompone exacta (K/R +1, D/E −1, H parcial), y los
+  términos terminales son constantes respecto a qué residuo escribes en una 
+  posición interior → se cancelan en la diferencia que es el gain, aunque rompan
+  la descomposición absoluta. Las únicas posiciones donde no cancelan son las
+  dos terminales.
+
+  Si eso te convence, gain tiene fila de charge con un cambio pequeño en
+  property_aa_scores + excluir las dos posiciones terminales del ranking. Si no,
+  GPS se queda como resultado de una propiedad y una celda, y hay que decirlo
+  así en el paper.
+
+  ¿Toco el código, o lo dejamos y pasamos a la pregunta 1 de §41 (si una regla
+  puede batir a la conjunción)?
+
+✻ Worked for 1m 5s · done 3:06 PM
+
+❯ primero dame una tabla o un plot con todas estas versiones y el gain vs       
+  plddt; despues, vamos a pensar en una manera de hacer GPS mas eficiente, con  
+  alguna conjuncion                                                             
+
+  Listed 1 directory, ran 1 shell command (ctrl+o to expand)
+
+● Las 11 versiones están todas en la misma celda (R8×T4, gravy), así que son
+  comparables sin trucos. Escribo el script reutilizando la maquinaria de
+  plot_nu_tradeoff.py.
+
+● Write(scripts/plot_selector_landscape.py)
+  ⎿  Wrote 197 lines to scripts/plot_selector_landscape.py
+       1 #!/usr/bin/env python
+         cy against foldability.
+       3 
+         e sweeps (§38 the grid,
+         ead side by side, because
+       6 each sweep plotted its own axis. They are all on the SAME cell -
+       7 held-out starts per direction, alphas 0/1/5, corrected arm -- so
+          a single scatter is
+       9 
+         tory.md §41). This figure
+     … +265 lines (ctrl+o to expand)
+
+● Bash(source scripts/cluster/env_mn5.sh >/dev/null 2>&1; python
+      scripts/plot_selector_landscape.py 2>&1 | tail -n 30)
+  ⎿  === gravy, cell r8_t4_n20, corrected arm, plddt
+     === n=39 paired inits, 4000 coherent resamples
+     rule                                   efficacy                  plddt
+     … +24 lines (ctrl+o to expand)
+  ⎿  1 file changed (binary, mode only or too large to show)
+
+  Read 1 file, ran 2 shell commands (ctrl+o to expand)
+
+● Tabla y figura hechas: docs/figures/selector_landscape.png, script
+  scripts/plot_selector_landscape.py (commit d1e...). Gravy, R8×T4, brazo
+  corregido, n=39 inits pareados, bootstrap coherente.
+
+  ┌───────────────┬──────────┬───────┬────────────────────┬─────────────────┐
+  │     regla     │ eficacia │ pLDDT │   Δeff vs random   │   ΔpLDDT vs     │
+  │               │          │       │                    │     random      │
+  ├───────────────┼──────────┼───────┼────────────────────┼─────────────────┤
+  │ gain (ν=0)    │ +0.323   │ 65.7  │ +0.122 [+0.002,    │ −1.75 [−5.11,   │
+  │               │          │       │ +0.244]            │ +1.58]          │
+  ├───────────────┼──────────┼───────┼────────────────────┼─────────────────┤
+  │ gain ν=0.25   │ +0.319   │ 66.7  │ +0.118 [+0.005,    │ −0.73 [−4.64,   │
+  │               │          │       │ +0.230]            │ +2.94]          │
+  ├───────────────┼──────────┼───────┼────────────────────┼─────────────────┤
+  │ gain ν=0.5    │ +0.268   │ 65.8  │ +0.068 [−0.029,    │ −1.61 [−5.29,   │
+  │               │          │       │ +0.170]            │ +1.92]          │
+  ├───────────────┼──────────┼───────┼────────────────────┼─────────────────┤
+  │ gain ν=1      │ +0.227   │ 68.8  │ +0.027 [−0.067,    │ +1.46 [−2.44,   │
+  │               │          │       │ +0.124]            │ +5.60]          │
+  ├───────────────┼──────────┼───────┼────────────────────┼─────────────────┤
+  │ gain ν=2      │ +0.209   │ 66.8  │ +0.008 [−0.077,    │ −0.58 [−4.02,   │
+  │               │          │       │ +0.090]            │ +2.96]          │
+  ├───────────────┼──────────┼───────┼────────────────────┼─────────────────┤
+  │ composite λ=1 │ +0.282   │ 64.1  │ +0.081 [−0.015,    │ −3.21 [−7.50,   │
+  │               │          │       │ +0.178]            │ +1.01]          │
+  ├───────────────┼──────────┼───────┼────────────────────┼─────────────────┤
+  │ composite λ=3 │ +0.222   │ 65.4  │ +0.021 [−0.070,    │ −2.02 [−5.81,   │
+  │               │          │       │ +0.114]            │ +1.68]          │
+  ├───────────────┼──────────┼───────┼────────────────────┼─────────────────┤
+  │ composite     │ +0.252   │ 64.8  │ +0.051 [−0.047,    │ −2.56 [−7.41,   │
+  │ λ=10          │          │       │ +0.148]            │ +2.24]          │
+  ├───────────────┼──────────┼───────┼────────────────────┼─────────────────┤
+  │ random        │ +0.200   │ 67.4  │ —                  │ —               │
+  ├───────────────┼──────────┼───────┼────────────────────┼─────────────────┤
+  │ relatedness   │ +0.250   │ 61.1  │ +0.048 [−0.037,    │ −6.33 [−9.81,   │
+  │               │          │       │ +0.134]            │ −2.92]          │
+  ├───────────────┼──────────┼───────┼────────────────────┼─────────────────┤
+  │ off-manifold  │ +0.225   │ 68.1  │ +0.025 [−0.052,    │ +0.67 [−3.37,   │
+  │               │          │       │ +0.107]            │ +5.05]          │
+  └───────────────┴──────────┴───────┴────────────────────┴─────────────────┘
+
+  Ninguna regla mueve los dos ejes. Solo dos tienen estimación positiva en ambos
+  (gain ν=1 y off-manifold) y a las dos les cruza el cero en los dos. Las
+  únicas ganancias de eficacia con intervalo que excluye cero son gain ν=0 y
+  ν=0.25 — y las dos están por debajo de random en pLDDT. La única celda bien
+  resuelta de la figura es relatedness, y lo está en el sentido malo. Es una
+  línea de trade-off con una regla caída fuera.
+
+  ---
+
+  Ahora lo segundo, y creo que eficiencia y conjunción son la misma idea:
+
+  gain cuesta 1.73 s/generación frente a <0.2 s de off_manifold (commit
+  9a65191), porque hace un forward de ESM sobre un batch de L variantes
+  enmascaradas → cuadrático en longitud, 80× peor a 650M. Es el cuello de
+  botella de GPS.
+
+  Propuesta — GPS-2: cribar por densidad, rankear por gain.
+  1. Puntúa los L residuos con el score barato de densidad (off_manifold, <0.2
+     s).
+  2. Quédate un pool de m candidatos (m ≪ L).
+  3. Corre el forward caro de gain solo sobre esos m → coste O(m) en vez de
+     O(L).
+  4. Enmascara el top-T por gain dentro del pool, y corrige.
+
+  Por qué es mejor planteado que ν: una suma deja que un gain alto compense una
+  densidad pésima; una intersección no puede. Y es otra vez familia de un
+  parámetro entre dos reglas que ya existen (m=L → gain puro, m=T → off_manifold
+  puro), pero la interpolación está en el pool, no en el score — y el coste
+  baja al interpolar en vez de subir.
+
+  Y hay un check de 3 minutos en CPU que puede matarla antes de gastar GPU.
+  §38.5 ya midió que relatedness y off_manifold enmascaran residuos disjuntos
+  (solape top-4 = 0.000, Spearman −0.446). Si gain y off_manifold también son
+  disjuntos, el pool de densidad no contiene casi ningún sitio de gain alto → m
+  tiene que ser grande, no hay ahorro, y la conjunción queda forzada a sitios
+  mediocres en ambos ejes (que es probablemente por qué falló ν).
+
+  scripts/adhoc_selector_rank_overlap.py ya hace exactamente esto para cuatro
+  reglas; falta meter gain. ¿Lo extiendo y lo corro antes de diseñar nada más?
+
+✻ Churned for 3m 21s · done 3:10 PM
+
+※ recap: Goal: build GPS, a steering algorithm using the GLP that improves both property and foldability. The landscape table and plot are done and show no rule moves both axes. Next: extend the CPU overlap script to include gain, checking whether a density-prescreen conjunction is viable. (disable recaps in /config)
+
+❯ vale pues lanzalo                                                             
+
+❯ recoge todo lo que hablamos en algun lugar                                    
+
+● Dos cosas. Primero el script.
+
+  Searched for 1 pattern, ran 2 shell commands (ctrl+o to expand)
+
+● Tengo lo que necesito. _HeadForward.logits_from permite calcular el gain con
+  máscara, igual que run_steering. Lo añado.
+
+● Update(scripts/adhoc_selector_rank_overlap.py)
+  ⎿  Added 44 lines, removed 1 line
+       54  from glp_plm.diffusion.scaler import Scaler  # noqa: E402
+       55  from glp_plm.model.glp import GLPDenoiser  # noqa: E402
+       56  
+       57 -RULES = ["relatedness", "off_manifold", "glp_dL", "gauss_dL"] 
+       57 +RULES = ["relatedness", "off_manifold", "glp_dL", "gauss_dL", 
+          +"gain_norepair"]                                              
+       58  
+       59  
+       60 +def gain_norepair_scores(head, seq, v, alpha: float) -> np.nda
+          +rray:                                                         
+       61 +    """Per-position expected property change of the EDIT, with
+          + the repair off.                                              
+       62 +                                                              
+       63 +    This is the cheap stand-in for `--mask-selection gain`, an
+          +d the difference has to be                                    
+       64 +    stated because it is a different cell of the same 2x2 (`ru
+          +n_steering.py:856`). Writing                                  
+       65 +    s_<push><repair> for the expected property at a position u
+          +nder each pipeline:                                           
+       66 +                                                              
+       67 +        gain          = s_ps - s_0s     the push's effect, rep
+          +air held ON                                                   
+       68 +        gain_norepair = s_p0 - s_00     the push's effect, rep
+          +air held OFF   <- this                                        
+       69 +                                                              
+       70 +    Both are "what the push buys"; they differ by the interact
+          +ion term, which is exactly                                    
+       71 +    the quantity `--mask-selection interaction` ranks. So this
+          + is a close proxy UNLESS the                                  
+       72 +    interaction is large, and it is the honest one to compute 
+          +here: the repair is SDEdit                                    
+       73 +    through the GLP, which this script has no steerer wired fo
+          +r. Any conclusion drawn from                                  
+       74 +    it is a conclusion about the PROPERTY axis of gain, which 
+          +is what the screen is for.                                    
+       75 +                                                              
+       76 +    The construction follows the real rule: mask position i, r
+          +ead the decoder's marginal                                    
+       77 +    there, and difference the steered marginal against the alp
+          +ha=0 one at the SAME                                          
+       78 +    position (§13 finding 1 -- an undifferenced score credits 
+          +the push with the                                             
+       79 +    correction's own compositional drift). One batch of L mask
+          +ed variants per sequence,                                     
+       80 +    which is the O(L) forward that makes `gain` cost 1.73s/gen
+          +eration against                                               
+       81 +    off_manifold's <0.2s, and the reason a prescreen would be 
+          +worth having.                                                 
+       82 +    """                                                       
+       83 +    tok = head.tokens(seq)                                   #
+          + (1, L+2)                                                     
+       84 +    L = tok.shape[1] - 2                                      
+       85 +    batch = tok.repeat(L, 1)                                  
+       86 +    idx = torch.arange(L, device=tok.device)                  
+       87 +    batch[idx, idx + 1] = head.tok.mask_token_id             #
+          + variant i masks position i                                   
+       88 +                                                              
+       89 +    with torch.no_grad():                                     
+       90 +        h = head.hidden(batch)                               #
+          + (L, L+2, d)                                                  
+       91 +        lo0 = head.logits_from(h, batch)                      
+       92 +        # The steer is applied to the residue positions only -
+          +- cls/eos are dropped                                         
+       93 +        # everywhere else in this project and must not be pert
+          +urbed here either.                                            
+       94 +        hs = h.clone()                                        
+       95 +        hs[:, 1:L + 1, :] += v * alpha                        
+       96 +        lop = head.logits_from(hs, batch)                     
+       97 +        # read each variant at its own masked position, restri
+          +cted to the AA20 alphabet                                     
+       98 +        p0 = torch.softmax(lo0[idx, idx + 1][:, head.aa_ids], 
+          +dim=-1)                                                       
+       99 +        pp = torch.softmax(lop[idx, idx + 1][:, head.aa_ids], 
+          +dim=-1)                                                       
+      100 +    return ((pp - p0) * head.w).sum(-1).cpu().numpy()         
+      101 +                                                              
+      102 +                                                              
+      103  def spearman(a: np.ndarray, b: np.ndarray) -> float:
+      104      ra = np.argsort(np.argsort(a)).astype(float)
+      105      rb = np.argsort(np.argsort(b)).astype(float)
+
+● Update(scripts/adhoc_selector_rank_overlap.py)
+  ⎿  Added 2 lines
+      164      scores["off_manifold"] = e0.cpu().numpy()
+      165      scores["glp_dL"] = (e1 - e0).cpu().numpy()
+      166      scores["gauss_dL"] = (REF @ whitened_v).cpu().numpy()
+      167 +    scores["gain_norepair"] = np.concatenate(                 
+      168 +        [gain_norepair_scores(head, s, v, args.alpha) for s in
+          + seqs])                                                       
+      169  
+      170      print("\n=== Spearman over all residues (1.0 = the same or
+           dering)")
+      171      print(f"{'':>14}" + "".join(f"{r:>14}" for r in RULES))
+
+  Searched for 1 pattern, ran 4 shell commands (ctrl+o to expand)
+
+● Muerto por memoria a 8 secuencias — que es literalmente el punto: el batch de
+  L variantes es cuadrático en L. Lo troceo.
+
+● Update(scripts/adhoc_selector_rank_overlap.py)  ⎿  Added 23 lines, removed 12 lines
+       86      idx = torch.arange(L, device=tok.device)
+       87      batch[idx, idx + 1] = head.tok.mask_token_id             #
+            variant i masks position i
+       88  
+       89 -    with torch.no_grad():                                     
+       90 -        h = head.hidden(batch)                               #
+          - (L, L+2, d)                                                  
+       91 -        lo0 = head.logits_from(h, batch)                      
+       92 -        # The steer is applied to the residue positions only -
+          -- cls/eos are dropped                                         
+       93 -        # everywhere else in this project and must not be pert
+          -urbed here either.                                            
+       94 -        hs = h.clone()                                        
+       95 -        hs[:, 1:L + 1, :] += v * alpha                        
+       96 -        lop = head.logits_from(hs, batch)                     
+       97 -        # read each variant at its own masked position, restri
+          -cted to the AA20 alphabet                                     
+       98 -        p0 = torch.softmax(lo0[idx, idx + 1][:, head.aa_ids], 
+          -dim=-1)                                                       
+       99 -        pp = torch.softmax(lop[idx, idx + 1][:, head.aa_ids], 
+          -dim=-1)                                                       
+      100 -    return ((pp - p0) * head.w).sum(-1).cpu().numpy()         
+       89 +    # Chunked because the batch is (L, L+2, d) and the logits 
+          +are (L, L+2, vocab): both                                     
+       90 +    # quadratic in length, and at L~250 the full batch was an 
+          +OOM kill on a login node.                                     
+       91 +    # That cost IS the finding this screen exists to price, so
+          + it is chunked rather than                                    
+       92 +    # subsampled -- subsampling would change the ranking being
+          + measured.                                                    
+       93 +    out = []                                                  
+       94 +    for lo in range(0, L, chunk):                             
+       95 +        sl = slice(lo, min(lo + chunk, L))                    
+       96 +        b, pos = batch[sl], idx[sl]                           
+       97 +        with torch.no_grad():                                 
+       98 +            h = head.hidden(b)                                
+       99 +            lo0 = head.logits_from(h, b)                      
+      100 +            # The steer is applied to the residue positions on
+          +ly -- cls/eos are dropped                                     
+      101 +            # everywhere else in this project and must not be 
+          +perturbed here either.                                        
+      102 +            hs = h.clone()                                    
+      103 +            hs[:, 1:L + 1, :] += v * alpha                    
+      104 +            lop = head.logits_from(hs, b)                     
+      105 +            # read each variant at its own masked position, re
+          +stricted to AA20                                              
+      106 +            r = torch.arange(b.shape[0], device=b.device)     
+      107 +            p0 = torch.softmax(lo0[r, pos + 1][:, head.aa_ids]
+          +, dim=-1)                                                     
+      108 +            pp = torch.softmax(lop[r, pos + 1][:, head.aa_ids]
+          +, dim=-1)                                                     
+      109 +        out.append(((pp - p0) * head.w).sum(-1).cpu())        
+      110 +        del h, hs, lo0, lop                                   
+      111 +    return torch.cat(out).numpy()                             
+      112  
+      113  
+      114  def spearman(a: np.ndarray, b: np.ndarray) -> float:
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Corre, n=8, 1176 residuos — mismo tamaño que §38.5, así que es directamente
+  comparable (y el bloque de cuatro reglas lo reproduce:
+  relatedness↔off_manifold −0.440 contra el −0.446 publicado). Lo escribo todo.
+
+● Bash(cat >> docs/steering_history.md <<'EOF'…)
+  ⎿  f813d10 §42: the selector landscape, GPS-2, and the screen that prices
+      it
+  ⎿  Updated docs/steering_history.md (+101 -0)
+      3615     a code change that needs its own check, not an aside.
+      3616  3. Everything on this axis remains **pLDDT-only** (§13 findin
+            g 3); pTM has never moved for
+      3617     a selection rule except for `relatedness`, which moves it 
+            the wrong way (§40).
+      3618 +                                                             
+      3619 +## §42 The selector landscape, and GPS-2: a conjunction inste
+           +ad of a sum (2026-10-26)                                     
+      3620 +                                                             
+      3621 +Everything from the 2026-10-26 session, in one place: the ele
+           +ven rules read side by side,                                 
+      3622 +why the blend failed, the proposal that replaces it, and the 
+           +cheap screen that prices it.                                 
+      3623 +                                                             
+      3624 +### 42.1 Eleven selectors on one cell — nothing moves both ax
+           +es                                                           
+      3625 +                                                             
+      3626 +Three sweeps (§38 grid, §39 λ, §40 ν) accumulated eleven rule
+           +s that had never been read                                   
+      3627 +together, because each sweep plotted its own axis. All eleven
+           + sit on the SAME cell — gravy,                               
+      3628 +R8×T4, 20 starts/direction, alphas 0/1/5, corrected arm — so 
+           +one scatter is legitimate.                                   
+      3629 +`scripts/plot_selector_landscape.py` → `docs/figures/selector
+           +_landscape.png`, n=39 paired                                 
+      3630 +inits, coherent bootstrap.                                   
+      3631 +                                                             
+      3632 +| rule | efficacy | pLDDT | Δeff vs random | ΔpLDDT vs random
+           + |                                                           
+      3633 +|---|---|---|---|---|                                        
+      3634 +| gain (ν=0) | **+0.323** | 65.7 | **+0.122 [+0.002, +0.244]*
+           +* | −1.75 [−5.11, +1.58] |                                   
+      3635 +| gain ν=0.25 | +0.319 | 66.7 | **+0.118 [+0.005, +0.230]** |
+           + −0.73 [−4.64, +2.94] |                                      
+      3636 +| gain ν=0.5 | +0.268 | 65.8 | +0.068 [−0.029, +0.170] | −1.6
+           +1 [−5.29, +1.92] |                                           
+      3637 +| gain ν=1 | +0.227 | **68.8** | +0.027 [−0.067, +0.124] | +1
+           +.46 [−2.44, +5.60] |                                         
+      3638 +| gain ν=2 | +0.209 | 66.8 | +0.008 [−0.077, +0.090] | −0.58 
+           +[−4.02, +2.96] |                                             
+      3639 +| composite λ=1 | +0.282 | 64.1 | +0.081 [−0.015, +0.178] | −
+           +3.21 [−7.50, +1.01] |                                        
+      3640 +| composite λ=3 | +0.222 | 65.4 | +0.021 [−0.070, +0.114] | −
+           +2.02 [−5.81, +1.68] |                                        
+      3641 +| composite λ=10 | +0.252 | 64.8 | +0.051 [−0.047, +0.148] | 
+           +−2.56 [−7.41, +2.24] |                                       
+      3642 +| random | +0.200 | 67.4 | — | — |                           
+      3643 +| relatedness | +0.250 | 61.1 | +0.048 [−0.037, +0.134] | **−
+           +6.33 [−9.81, −2.92]** |                                      
+      3644 +| off-manifold | +0.225 | 68.1 | +0.025 [−0.052, +0.107] | +0
+           +.67 [−3.37, +5.05] |                                         
+      3645 +                                                             
+      3646 +**No rule moves both axes.** Only two have a positive point e
+           +stimate on each (gain ν=1,                                   
+      3647 +off_manifold) and both intervals cover zero on both. The only
+           + efficacy gains whose interval                               
+      3648 +excludes zero are gain ν=0 and ν=0.25, and both sit BELOW ran
+           +dom on pLDDT. The one                                        
+      3649 +well-resolved cell in the figure is `relatedness`, resolved t
+           +he wrong way. The landscape is                               
+      3650 +a trade-off line with one rule fallen off it.                
+      3651 +                                                             
+      3652 +Height in that figure is partly a trade (off_manifold steers 
+           +less than random), so the                                    
+      3653 +verdict remains §38.3/§39.1's matched-efficacy regression, ne
+           +ver a y-coordinate. Printed                                  
+      3654 +under the table so the figure cannot be misread as a ranking.
+     … 64 more lines (ctrl+o to expand)
+
+● Lanzado y recogido. Todo está en docs/steering_history.md §41–§42 (más el
+  puntero en CLAUDE.md), que es el cuaderno del proyecto.
+
+  El screen (CPU, 3 min, sin GPU): gain es ortogonal a la densidad — Spearman
+  −0.057, solape top-4 0.031 contra un null de 0.027. Y es ortogonal a todas las
+  demás reglas (|ρ| ≤ 0.085), cosa que no le pasa a ningún otro par de la
+  tabla. El bloque de cuatro reglas reproduce §38.5 (−0.440 vs −0.446
+  publicado), así que la fila nueva es legible contra ellas.
+
+  Eso corta en las dos direcciones, y es lo importante:
+
+  - A favor de la conjunción. Independencia = GPS-2 es un eje nuevo de verdad,
+    no el renombre de uno de sus padres, y existen sitios buenos en ambos ejes
+    en cantidad. Es exactamente lo que §38.5 avisaba que un peso intermedio no
+    podía alcanzar — y probablemente por qué ν fracasó.
+  - En contra de la eficiencia. Bajo independencia, un sitio top de gain cae en
+    el pool top-m de densidad con probabilidad m/L. O sea: la fracción de 
+    cómputo que ahorras y la fracción de los mejores sitios de gain que tiras 
+    son el mismo número. m = L/4 ahorra 75% y conserva ~25%. Así que GPS-2 no se
+    puede vender como "el mismo ranking, más barato" — esa versión está muerta
+    antes de correr. Tiene que ganar porque la conjunción sea mejor end-to-end.
+
+  Dos cosas que debo señalar sobre cómo lo medí:
+
+  1. La quinta regla se llama gain_norepair, no gain, y está documentado por
+     qué: es la celda repair OFF del mismo 2×2 (s_p0 − s_00 en vez de s_ps −
+     s_0s). Difieren justo por el término de interacción. El script no tiene
+     steerer cableado para el SDEdit, así que calculé el contraste que sí puede
+     y le puse el nombre que le corresponde en vez de llamarlo gain.
+  2. A 8 secuencias petó por OOM con el batch completo (L, L+2, vocab) — que es
+     precisamente el coste cuadrático que GPS-2 quiere evitar. Lo troceé
+     (--gain-chunk) en vez de submuestrear, porque submuestrear cambiaría el
+     ranking que estoy midiendo.
+
+  Lo que queda abierto, y lo he dejado escrito como tal: si la intersección le
+  gana a la conjunción por componentes de §38.4 (corrected + off_manifold a r10,
+  +6.7 pLDDT a eficacia igualada), que sigue siendo lo único en esta rama que
+  mueve los dos ejes. Y m ya es un knob preregistrable con null conocido: si
+  GPS-2 a m=L/4 solo sigue la línea entre gain puro y off_manifold puro, es el
+  resultado de ν otra vez en otra coordenada.
+
+✻ Baked for 6m 11s · done 3:26 PM
+
+❯ Multimedia                                                                    
+  ￼                                                                             
+  entonces, que version podemos correr ?                                        
+
+● No me ha llegado el adjunto — solo veo "Multimedia" sin contenido. Si era una
+  figura, vuelve a subirla.
+
+  Déjame comprobar una cosa antes de responder, porque cambia cuál es barata:
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+● Confirmado: cand = pending (run_steering.py:723) es el pool, y todas las
+  reglas indexan a través de él. Así que GPS-2 son ~15 líneas: estrechar cand
+  por densidad antes de la rama de gain, reutilizando el density_fn que ya se
+  calcula en la rama de off_manifold.
+
+  Tres versiones corribles, por coste:
+
+  1. repair e interaction — cero código, listas ya. Implementadas en b0db434,
+  con su protección de degeneración, pero solo probadas en smoke, nunca una 
+  celda real. interaction es el único contraste que no puede existir sin un 
+  modelo generativo (una covarianza puntúa tipicidad pero no sabe devolver una
+  activación al manifold), así que es el que más directamente apoya la tesis del
+  paper. Pero no está diseñado para mover los dos ejes.
+
+  2. GPS-2 — ~15 líneas, y es la hipótesis viva. m = L/4 y m = L/2, contra los
+  dos padres que ya están en disco en la misma celda (gain ν=0 y off_manifold en
+  R8×T4), así que no hay que correr controles extra. Null preregistrable: si
+  cae sobre la línea entre los dos padres, es ν otra vez en otra coordenada.
+
+  3. Nada nuevo — quedarse con §38.4 (corrected + off_manifold a r10), que sigue
+  siendo lo único que mueve los dos ejes.
+
+  Recomiendo la 2, por una razón concreta: es la única que ataca el criterio de
+  §41 y tiene sus controles ya pagados. Una celda R8×T4 son ~20 min de
+  generación + ~9 de fold, entra de sobra en acc_debug (2h, un job a la vez).
+
+  Lo que haría, en orden: implementar el prescreen → smoke (SMOKE=1) →
+  GLP_SELECTION=gain con --mask-prescreen m en dos valores → submit_fold.sh →
+  meterlo en el scatter de §42.1, donde los padres ya están dibujados.
+
+  Antes de tocar código quiero fijar una cosa contigo, porque es lo que hace la
+  prueba honesta: ¿preregistramos el null? Es decir, que GPS-2 solo cuenta si
+  queda por encima de la cuerda entre gain puro y off_manifold puro — el mismo
+  estadístico que mató a ν — y no simplemente "mejor que random". Si dices que
+  sí, lo escribo en §43 antes de lanzar, como se hizo con λ en §39.
+
+  ¿Tiro por la 2 con el null preregistrado?
+
+✻ Sautéed for 39s · done 3:35 PM
+
+❯ no me entero                                                                  
+
+● Perdona. Corto:
+
+  Podemos correr GPS-2. Es la idea de antes: primero miras qué sitios le gustan
+  al prior (barato), te quedas los mejores, y solo sobre esos calculas el gain
+  (caro).
+
+  - Son ~15 líneas de código.
+  - Los controles ya están en disco, no hay que correrlos.
+  - Una celda: ~20 min + ~9 de fold. Cabe en acc_debug.
+
+  ¿Lo implemento y lo lanzo? Sí o no.
+
+✻ Brewed for 4s · done 3:36 PM
+
+❯ si                                                                            
+
+  Searched for 2 patterns, ran 3 shell commands (ctrl+o to expand)
+
+● Implementando. Primero, que la matriz cara se pueda calcular solo en un
+  subconjunto:
+
+● Update(scripts/run_steering.py)
+  ⎿  Added 2 lines, removed 1 line
+      989  def _steered_marginal_matrix(steerer: ESMSteerer, tokens: torc
+           h.Tensor,
+      990                               steer_fn: Callable[[torch.Tensor]
+           , torch.Tensor],
+      991                               correct_fn: Callable[[torch.Tenso
+           r], torch.Tensor],
+      992 -                             device: str) -> torch.Tensor:    
+      992 +                             device: str,                     
+      993 +                             positions: Optional[torch.Tensor]
+          + = None) -> torch.Tensor:                                     
+      994      """Build the per-position conditional log-prob matrix A (L
+           , 20) for `tokens`, under
+      995      the SAME per-position steering + GLP correction masked_gib
+           bs uses. A[i,:] is the
+      996      model's log-distribution over the 20 canonical AAs at posi
+           tion i when position i is
+
+● Update(scripts/run_steering.py)
+  ⎿  Error editing file
+
+  Read 1 file (ctrl+o to expand)
+
+● Update(scripts/run_steering.py)
+  ⎿  Added 15 lines, removed 5 lines
+      1001      matrix costs two batched forwards (one clean to read each
+             masked position's activation,
+      1002      one with the steered+corrected override to read its logit
+            s) rather than 2L sequential
+      1003      passes. This is what makes the beam search's "all single-
+            substitution neighbour PLLs come
+      1004 -    free from A" trick (arXiv:2603.10302) cheap here."""     
+      1004 +    free from A" trick (arXiv:2603.10302) cheap here.        
+      1005 +                                                             
+      1006 +    `positions` restricts the batch to a subset of the interi
+           +or positions, returning                                      
+      1007 +    (len(positions), 20) in that order instead of (L, 20). Th
+           +is is what makes a prescreen                                 
+      1008 +    actually cheaper rather than merely selective: the BATCH 
+           +is the cost (L variants of                                   
+      1009 +    length L, quadratic in length, 80x worse at 650M), so nar
+           +rowing the candidate set                                     
+      1010 +    without narrowing this batch would save nothing at all. D
+           +efault None keeps all L,                                     
+      1011 +    which is what the beam search needs and what every run pr
+           +edating the prescreen did."""                                
+      1012      L = tokens.shape[1] - 2
+      1006 -    rows = torch.arange(L, device=device)                    
+      1007 -    cols = rows + 1                                   # inter
+           -ior token positions 1..L                                     
+      1008 -    batch = tokens.to(device).repeat(L, 1)            # (L, L
+           -+2)                                                          
+      1009 -    batch[rows, cols] = steerer.tokenizer.mask_token_id   # v
+           -ariant i masks position i                                    
+      1013 +    pos = (torch.arange(L, device=device) if positions is Non
+           +e                                                            
+      1014 +           else positions.to(device).long())                 
+      1015 +    n = int(pos.numel())                                     
+      1016 +    rows = torch.arange(n, device=device)             # batch
+           + index, NOT the position                                     
+      1017 +    cols = pos + 1                                    # inter
+           +ior token positions 1..L                                     
+      1018 +    batch = tokens.to(device).repeat(n, 1)            # (n, L
+           ++2)                                                          
+      1019 +    batch[rows, cols] = steerer.tokenizer.mask_token_id   # v
+           +ariant j masks position pos[j]                               
+      1020      attn = torch.ones_like(batch)
+      1021  
+      1022      _, hidden = steerer.forward(batch, attn, override=None)  
+               # (L, L+2, d)
+
+● Ahora la rama de gain, que es donde se aplica el criba:
+
+● Update(scripts/run_steering.py)
+  ⎿  Added 37 lines, removed 1 line
+      849              sc = gain_aa.to(device).float()
+      850              ident = lambda t: t
+      851  
+      852 +            # GPS-2 (§42.2): PRESCREEN by the cheap density sc
+          +ore, then rank the survivors                                  
+      853 +            # by the expensive gain. A conjunction, not a sum 
+          +-- `sel_nu` adds the prior's                                  
+      854 +            # opinion to gain's so a high gain can override a 
+          +terrible density, and this                                    
+      855 +            # cannot: a site the prior dislikes never enters t
+          +he pool. §40 measured the sum                                 
+      856 +            # and found no interior optimum, which is what mot
+          +ivates trying the other shape.                                
+      857 +            #                                                 
+      858 +            # `sel_prescreen` is the pool size m: a fraction o
+          +f the candidates when in                                      
+      859 +            # (0, 1], an absolute count above 1. m=1.0 keeps e
+          +very candidate and reproduces                                 
+      860 +            # pure gain byte-for-byte (the argsort below is ov
+          +er the same set in the same                                   
+      861 +            # order), m=k collapses to off_manifold because th
+          +e pool is exactly the budget.                                 
+      862 +            # So this is again a one-parameter family whose EN
+          +DS are two existing rules --                                  
+      863 +            # but the interpolation is in the pool rather than
+          + the score, and the cost FALLS                                
+      864 +            # as m shrinks.                                   
+      865 +            #                                                 
+      866 +            # The null to beat was fixed before this ran, and 
+          +it is not "better than                                        
+      867 +            # random": §42.3 measured gain to be orthogonal to
+          + density (Spearman -0.057,                                    
+      868 +            # top-4 overlap 0.031 against a 0.027 null), so a 
+          +gain-top site survives the                                    
+      869 +            # pool with probability ~m/L. The compute saved an
+          +d the best gain sites                                         
+      870 +            # discarded are therefore the SAME fraction, and "
+          +same ranking but cheaper" is                                  
+      871 +            # already dead. GPS-2 only counts if the conjuncti
+          +on lands ABOVE the chord                                      
+      872 +            # between pure gain and pure off_manifold -- the s
+          +tatistic that killed nu.                                      
+      873 +            pool_sel = torch.arange(cand.numel())             
+      874 +            if sel_prescreen is not None and density_fn is not
+          + None:                                                        
+      875 +                with torch.no_grad():                         
+      876 +                    _, h_pre = steerer.forward(tokens, attn, o
+          +verride=None)                                                 
+      877 +                d_pre = density_fn(h_pre[0, 1:L + 1, :]).to(ca
+          +nd.device).float()                                            
+      878 +                m = (int(round(sel_prescreen * cand.numel())) 
+          +if sel_prescreen <= 1.0                                       
+      879 +                     else int(sel_prescreen))                 
+      880 +                # Never below the edit budget: a pool smaller 
+          +than k would make the                                         
+      881 +                # "rank by gain" step vacuous and silently tur
+          +n the arm into off_manifold                                   
+      882 +                # without saying so in the run name.          
+      883 +                m = max(kk, min(m, cand.numel()))             
+      884 +                pool_sel = torch.argsort(-d_pre[cand])[:m].cpu
+          +()                                                            
+      885 +            positions = cand[pool_sel]                        
+      886 +                                                              
+      887              def _exp_score(sf, cf):
+      853 -                return (_steered_marginal_matrix(steerer, toke
+          -ns, sf, cf, device).exp()                                     
+      888 +                return (_steered_marginal_matrix(steerer, toke
+          +ns, sf, cf, device,                                           
+      889 +                                                 positions=pos
+          +itions).exp()                                                 
+      890                          * sc).sum(-1)
+      891  
+      892              if selection == "gain":
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Bash(python - <<'PY'
+      p='scripts/run_steering.py'…)
+  ⎿  ok
+                 else:
+                     raw = ((_exp_score(steer_fn, correct_fn) - _exp_score(
+     … +39 lines (ctrl+o to expand)
+  ⎿  Updated scripts/run_steering.py (+8 -3)
+      896              else:
+      897                  raw = ((_exp_score(steer_fn, correct_fn) - _ex
+           p_score(steer_fn, ident))
+      898                         - (_exp_score(ident, correct_fn) - _exp
+           _score(ident, ident)))
+      899 -            keys = raw[cand.to(raw.device)].float()           
+      899 +            # `raw` is already restricted to `positions` (the 
+          +pool), in pool order, so                                      
+      900 +            # it is NOT re-indexed by cand here as it was befo
+          +re the prescreen existed.                                     
+      901 +            keys = raw.float()                                
+      902              # STRUCTURAL DEGENERACY, and it hits exactly the c
+           ontrol arms. Both of these
+      903              # contrasts collapse to identically zero in condit
+           ions the grid always runs:
+      904              # `repair` is s(push,repair) - s(push,no-repair), 
+           so in the NAIVE arm -- where
+     ...
+      928                      with torch.no_grad():
+      929                          _, h_clean = steerer.forward(tokens, a
+           ttn, override=None)
+      930                      dens = density_fn(h_clean[0, 1:L + 1, :]).
+           to(keys.device).float()[
+      929 -                        cand.to(keys.device)]                 
+      931 +                        positions.to(keys.device)]            
+      932                      z = lambda x: (x - x.mean()) / (x.std() + 
+           1e-12)
+      933                      keys = z(keys) + sel_nu * z(dens)
+      932 -                order = torch.argsort(-keys)[:kk].cpu()       
+      934 +                # argsort is over the POOL, so map back to can
+          +d-space: everything                                           
+      935 +                # downstream (perm = cand[order], and no_revis
+          +it's keep[order]) indexes                                     
+      936 +                # candidates, and handing it pool indices woul
+          +d mask the wrong residues.                                    
+      937 +                order = pool_sel[torch.argsort(-keys)[:kk].cpu
+          +()]                                                           
+      938          elif (selection == "composite" and score_vec is not No
+           ne
+      939                and density_fn is not None):
+      940              # Edit where the property is wrong AND the prior f
+           inds the residue odd: a
+
+● Ahora el parámetro y la CLI:
+
+● Bash(python - <<'PY'
+      p='scripts/run_steering.py'…)
+  ⎿  ok
+     634:                          sel_prescreen: Optional[float] = None,
+     859:            # `sel_prescreen` is the pool size m: a fraction of th
+     … +8 lines (ctrl+o to expand)
+  ⎿  Updated scripts/run_steering.py (+10 -0)
+      631                            rank_fn: Optional[Callable[[int, flo
+           at, float], None]] = None,
+      632                            gain_aa: Optional[torch.Tensor] = No
+           ne,
+      633                            sel_nu: float = 0.0,
+      634 +                          sel_prescreen: Optional[float] = Non
+          +e,                                                            
+      635                            degen_fn: Optional[Callable[[int], N
+           one]] = None
+      636                            ) -> str:
+      637      """Shared masked-Gibbs refinement loop (spec Part 2A/2B): 
+           starting from
+     ...
+      2111                           "two — edit where the property is wr
+            ong AND the prior finds the "
+      2112                           "residue odd. See --selection-lambda
+            , whose endpoints ARE the two "
+      2113                           "rules it combines.")
+      2114 +    ap.add_argument("--mask-prescreen", type=float, default=N
+           +one,                                                         
+      2115 +                    help="[--mask-selection gain/repair/inter
+           +action] GPS-2 (§42.2): keep "                                
+      2116 +                         "only the top-m candidates by the pr
+           +ior's density BEFORE running "                               
+      2117 +                         "gain's expensive forward, then rank
+           + those by gain. A fraction of "                              
+      2118 +                         "the candidates in (0,1], an absolut
+           +e count above 1. m=1.0 "                                     
+      2119 +                         "reproduces pure gain; m=k is off_ma
+           +nifold. Unlike --selection-nu "                              
+      2120 +                         "this is a conjunction, not a weight
+           +ed sum: a site the prior "                                   
+      2121 +                         "dislikes cannot be rescued by a hig
+           +h gain.")                                                    
+      2122      ap.add_argument("--selection-nu", type=float, default=0.0
+            ,
+      2123                      help="[--mask-selection gain] weight on t
+            he prior's typicality against "
+      2124                           "the edit's expected property gain, 
+            on within-pool z-scores: nu "
+     ...
+      3314                                      gain_aa=(None if gain_aa_
+            scores is None
+      3315                                               else sign * gain
+            _aa_scores),
+      3316                                      sel_nu=args.selection_nu,
+      3317 +                                    sel_prescreen=args.mask_p
+           +rescreen,                                                    
+      3318                                      sel_lambda=args.selection
+            _lambda,
+      3319                                      rank_fn=_record_ranks,
+      3320                                      degen_fn=_record_degen)
+
+● Bash(python - <<'PY'
+      p='scripts/run_steering.py'…)
+  ⎿  ok
+     syntax ok
+  ⎿  Updated scripts/run_steering.py (+8 -0)
+      2350                   f"and {args.property!r} does not: the instab
+            ility index is a sum over "
+      2351                   f"dipeptides, so no per-residue term exists,
+             and charge_at_pH's terminal "
+      2352                   f"terms do not distribute over positions. GR
+            AVY only.")
+      2353 +    if args.mask_prescreen is not None:                      
+      2354 +        if args.mask_selection not in GAIN_RULES:            
+      2355 +            ap.error(f"--mask-prescreen is only read by {sort
+           +ed(GAIN_RULES)}, and this run "                              
+      2356 +                     f"uses {args.mask_selection!r}; it would
+           + be silently ignored. The "                                  
+      2357 +                     f"prescreen exists to spare gain's O(L) 
+           +forward, which no other rule "                               
+      2358 +                     f"runs.")                               
+      2359 +        if args.mask_prescreen <= 0:                         
+      2360 +            ap.error("--mask-prescreen must be positive: a fr
+           +action in (0,1] or a count.")                                
+      2361      if args.selection_nu and args.mask_selection not in GAIN_
+            RULES:
+      2362          ap.error(f"--selection-nu is only read by {sorted(GAI
+            N_RULES)}, and this run uses "
+      2363                   f"{args.mask_selection!r}; it would be silen
+            tly ignored.")
+
+● Y que el nombre de la run lleve la m, para que no se pisen (la regla de §13):
+
+● Bash(python - <<'PY'
+      p='scripts/cluster/submit_huang_regime.sh'…)
+  ⎿  ok
+     bash ok
+  ⎿  Updated scripts/cluster/submit_huang_regime.sh (+7 -0)
+      126    if [ "$_prev" = "--selection-nu" ] && [ "$_arg" != "0.0" ] &
+           & [ "$_arg" != "0" ]; then
+      127      LAM_TAG="${LAM_TAG}_nu$(echo "$_arg" | tr -d '.')"
+      128    fi
+      129 +  # And for GPS-2's pool size, same rule again: m=0.25 and m=0
+          +.5 are two points of one                                      
+      130 +  # sweep and an untagged second point would overwrite the fir
+          +st's metrics and figures.                                     
+      131 +  # m=1.0 is left untagged because it reproduces pure gain, wh
+          +ich is the cell the blended                                   
+      132 +  # ones are compared against and which already exists under t
+          +he plain name.                                                
+      133 +  if [ "$_prev" = "--mask-prescreen" ] && [ "$_arg" != "1.0" ]
+          + && [ "$_arg" != "1" ]; then                                  
+      134 +    LAM_TAG="${LAM_TAG}_m$(echo "$_arg" | tr -d '.')"         
+      135 +  fi                                                          
+      136    _prev="$_arg"
+      137  done
+      138  [ -n "$LAM_TAG" ] && echo "=== sweep point: cells tagged ${LAM
+           _TAG}"
+
+● Smoke antes de lanzar nada:
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Implementado y el smoke está en cola. Resumen de lo que he tocado:
+
+  scripts/run_steering.py
+  - _steered_marginal_matrix acepta positions=: la matriz cara se calcula solo
+    sobre el pool. Sin esto el criba no ahorraría nada — el batch es el coste.
+  - Rama gain: criba por densidad → positions → rankea por gain → mapea los
+    índices de vuelta a espacio-cand (si no, enmascararía los residuos
+    equivocados).
+  - --mask-prescreen m: fracción en (0,1] o cuenta absoluta. m=1.0 reproduce 
+    gain puro, m=k colapsa a off_manifold. Nunca baja de k, para que no se
+    convierta en off_manifold en silencio.
+  - Rechaza el flag si la regla no es de la familia gain.
+
+  submit_huang_regime.sh — etiqueta _m025 en el nombre de la run, para que dos
+  puntos del barrido no se pisen (la regla de §13 sobre RunLogger).
+
+  Job de smoke: 48083926. Te aviso en cuanto termine; si pasa, lanzo las dos
+  celdas (m=0.25 y m=0.5) contra los padres que ya están en disco.
+
+✻ Worked for 4m 27s · done 3:41 PM
+
+● Background command "Wait for smoke job and show output" failed with exit code
+1
+
+  Read 1 file, listed 1 directory, ran 1 shell command (ctrl+o to expand)
+
+● Smoke pasado: corre de punta a punta, escribe el CSV y el nombre lleva _m025
+  como debe.
+
+  Antes de lanzar las celdas de verdad quiero comprobar la invariante que hace 
+  válido todo el experimento: que m=1.0 reproduzca gain puro exactamente. Si no,
+  el criba está cambiando algo que no debería y los dos puntos no serían
+  comparables con su padre.
+
+  Ran 4 shell commands (ctrl+o to expand)
+
+● GPS-2 está implementado y el smoke pasa. Antes de gastar las celdas de verdad
+  estoy corriendo la comprobación que las hace válidas.
+
+  Qué se comprueba: --mask-prescreen 1.0 mantiene todos los candidatos, así que
+  debe reproducir gain puro byte a byte. Si no lo hace, el criba está alterando
+  algo más (el orden del argsort, el mapeo de índices, el consumo del RNG) y los
+  puntos m=0.25 / m=0.5 no serían comparables con su propio padre — que es
+  justo contra quien se miden. Es el mismo tipo de check que §39.1 hizo con la
+  tabla congelada de λ.
+
+  Va en dos jobs secuenciales (acc_debug solo deja uno a la vez), ~5 min cada
+  uno, en segundo plano. Te aviso con el veredicto.
+
+  Mientras tanto, lo que ya está cerrado y commiteado de esta sesión:
+
+  - §40 — el barrido de ν escrito en el cuaderno.
+  - §41 — GPS definido, con el criterio de los dos ejes.
+  - §42 — las once reglas en una tabla + GPS-2 + el screen de ortogonalidad.
+  - Corrección de §41 punto 2 (gain no puede correr en charge;
+    run_steering.py:2288 lo rechaza).
+
+  Y la advertencia que quiero dejar dicha antes de que lleguen números, porque
+  es fácil leerlos mal: por §42.3, GPS-2 no puede justificarse como "el mismo
+  ranking, más barato" — gain y densidad son ortogonales, así que cribar a m=L/4
+  tira ~75% de los mejores sitios de gain. Solo cuenta si queda por encima de 
+  la cuerda entre gain puro y off_manifold puro. Si cae sobre la cuerda, es el
+  resultado de ν otra vez.
+
+✻ Cooked for 1m 10s · done 3:42 PM
+
+※ recap: Goal: build GPS, a steering method using the GLP that improves both property and foldability. I implemented GPS-2 (density prescreen, then gain ranking) and am waiting on a check that m=1.0 reproduces pure gain; if it passes, I launch the m=0.25 and m=0.5 cells. (disable recaps in /config)
+
+● Background command "Run identity check in background" completed (exit code 0)
+
+  Read 1 file (ctrl+o to expand)
+
+● La comprobación ha fallado, y menos mal que la corrí: m=1.0 no reproduce gain
+  puro — las secuencias divergen ya en la ronda 1.
+
+  La causa es que el criba reordena el pool por densidad aunque se quede con
+  todo, así que positions deja de ir en orden de posición: el batch cambia de
+  orden, los empates del argsort se rompen distinto y a partir de ahí las
+  trayectorias se separan. Con m = todo, el criba debe ser literalmente un
+  no-op.
+
+● Update(scripts/run_steering.py)
+  ⎿  Added 14 lines, removed 4 lines
+      873              # between pure gain and pure off_manifold -- the s
+           tatistic that killed nu.
+      874              pool_sel = torch.arange(cand.numel())
+      875              if sel_prescreen is not None and density_fn is not
+            None:
+      876 -                with torch.no_grad():                         
+      877 -                    _, h_pre = steerer.forward(tokens, attn, o
+          -verride=None)                                                 
+      878 -                d_pre = density_fn(h_pre[0, 1:L + 1, :]).to(ca
+          -nd.device).float()                                            
+      876                  m = (int(round(sel_prescreen * cand.numel())) 
+           if sel_prescreen <= 1.0
+      877                       else int(sel_prescreen))
+      878                  # Never below the edit budget: a pool smaller 
+           than k would make the
+      879                  # "rank by gain" step vacuous and silently tur
+           n the arm into off_manifold
+      880                  # without saying so in the run name.
+      881                  m = max(kk, min(m, cand.numel()))
+      885 -                pool_sel = torch.argsort(-d_pre[cand])[:m].cpu
+          -()                                                            
+      882 +                # A full pool must be a literal NO-OP, not a p
+          +rescreen that happens to                                      
+      883 +                # keep everything. Measured, not assumed: the 
+          +first version ranked by                                       
+      884 +                # density unconditionally, so at m=1.0 `positi
+          +ons` came out in DENSITY                                      
+      885 +                # order rather than position order. The set wa
+          +s the same, but the batch                                     
+      886 +                # order changed, argsort broke its near-ties d
+          +ifferently, and the                                           
+      887 +                # trajectories diverged from round 1 -- the id
+          +entity smoke against pure                                     
+      888 +                # gain failed on every sequence. Skipping the 
+          +branch keeps m=1.0                                            
+      889 +                # byte-identical, which is what makes the blen
+          +ded points comparable to                                      
+      890 +                # the parent cell they are differenced against
+          +.                                                             
+      891 +                if m < cand.numel():                          
+      892 +                    with torch.no_grad():                     
+      893 +                        _, h_pre = steerer.forward(tokens, att
+          +n, override=None)                                             
+      894 +                    d_pre = density_fn(h_pre[0, 1:L + 1, :]).t
+          +o(cand.device).float()                                        
+      895 +                    pool_sel = torch.argsort(-d_pre[cand])[:m]
+          +.cpu()                                                        
+      896              positions = cand[pool_sel]
+      897  
+      898              def _exp_score(sf, cf):
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● La comprobación encontró un bug real, así que ha valido la pena.
+
+  Qué pasaba: el criba ordenaba por densidad siempre, incluso cuando se quedaba
+  con todos los candidatos. Así que con m=1.0 las posiciones llegaban en orden
+  de densidad en vez de orden de posición. El conjunto era el mismo, pero el
+  batch cambiaba de orden, el argsort rompía los empates distinto, y las
+  trayectorias se separaban desde la ronda 1 — el smoke falló en todas las
+  secuencias.
+
+  Esto importa más de lo que parece: los puntos m=0.25 y m=0.5 se miden
+  diferenciados contra su propio padre (gain puro). Si el padre no es
+  reproducible por el mismo código, la diferencia no mide el criba, mide el
+  reordenamiento. Habría sido un resultado limpio y falso.
+
+  El arreglo: un pool completo ahora es un no-op literal — si m no recorta nada,
+  la rama se salta entera y no se toca el orden. Relanzada la comprobación (job
+  48084295), te aviso.
+
+  Dos cosas que quiero dejar dichas mientras corre:
+
+  1. No he lanzado las celdas de verdad, y no lo haré hasta que la identidad
+     pase. No tiene sentido gastar GPU en puntos que no son comparables con su
+     control.
+  2. Aunque pase, el criba con m<1 sí reordena el pool por construcción — eso es
+     inherente, no un bug. Lo que la identidad garantiza es que el extremo
+     m=1.0 coincide con el padre; para m intermedios la comparación sigue siendo
+     válida porque se diferencia contra el mismo alpha=0 de su propio brazo,
+     como todo lo demás en esta rama.
+
+✻ Worked for 1m 2s · done 3:49 PM
+
+❯ no entiendo nadad de lo que dices                                             
+
+● Vale. En simple:
+
+  1. Escribí el código nuevo.
+  2. Hice una prueba para ver si estaba bien.
+  3. Estaba mal. Había un fallo.
+  4. Lo he arreglado.
+  5. Estoy repitiendo la prueba ahora mismo.
+
+  No he lanzado nada todavía. Espero a que la prueba salga bien.
+
+  Cuando termine te digo: "bien" o "mal". Si sale bien, lanzo. Si sale mal, lo
+  arreglo otra vez.
+
+  No tienes que hacer nada ahora.
+
+✻ Worked for 5s · done 3:49 PM
+
+● Background command "Rerun identity check in background" completed (exit code
+0)
+
+  Read 1 file (ctrl+o to expand)
+
+● Bien. La prueba pasa: m=1.0 reproduce gain puro exactamente. Lanzo.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Lanzado.
+
+  - m=0.25 corriendo (job 48084337)
+  - m=0.5 se lanza solo cuando termine el primero (la cola solo deja un job a la
+    vez)
+
+  Unos 20 min cada uno. Te aviso cuando acaben los dos.
+
+  Luego falta plegarlos (otro paso) y meterlos en la figura de §42, donde los
+  dos padres —gain puro y off-manifold— ya están dibujados.
+
+✻ Baked for 40s · done 3:50 PM
+
+❯ oki, vale dame el algoritmo en pseudocodigo                                   
+
+● GPS-2
+
+  Entrada:
+    s        proteína de partida
+    v        vector de dirección (la propiedad que quieres mover)
+    α        cuánto empujas
+    R        rondas
+    T        cuántos residuos editas por ronda
+    m        tamaño del pool  (m = todos  ->  GPS original)
+
+  repetir R veces:
+
+      h  =  activaciones de ESM en la capa 4, para s
+
+      # 1. BARATO: ¿qué residuos le parecen raros al prior?
+      for i in todas las posiciones:
+          d[i] = pérdida del GLP en h[i]
+
+      # 2. te quedas los m peores (los más editables)
+      P = top-m por d
+
+      # 3. CARO: solo sobre esos m, ¿qué ganaría el edit aquí?
+      for i in P:
+          enmascara i
+          p1 = lo que escribiría el decoder con empuje + corrección
+          p0 = lo que escribiría con corrección pero SIN empuje
+          gain[i] = propiedad_esperada(p1) − propiedad_esperada(p0)
+
+      # 4. editas los T mejores del pool
+      M = top-T por gain, dentro de P
+
+      # 5. el edit
+      h[M] = GLP_corregir( h[M] + α·v )
+      s    = ESM reescribe las posiciones M usando esas activaciones
+
+  devolver s
+
+  Las dos cosas que lo distinguen:
+
+  - Paso 3 es el caro (un forward de ESM por cada posición candidata). El paso 2
+    existe solo para que el 3 sea sobre m en vez de sobre todas → es el ahorro.
+  - El paso 2 es un filtro, no una suma. Un sitio que al prior le parece bien
+    nunca entra en el pool, por muy alto que fuera su gain. Eso es lo que ν no
+    podía expresar.
+
+✻ Sautéed for 16s · done 3:51 PM
+
+❯ dame el de GPS 1                                                              
+
+● GPS-1   (el que ya estaba medido)
+
+  Entrada:
+    s        proteína de partida
+    v        vector de dirección
+    α        cuánto empujas
+    R        rondas
+    T        cuántos residuos editas por ronda
+    ν        peso del prior   (ν = 0  ->  solo gain)
+
+  repetir R veces:
+
+      h  =  activaciones de ESM en la capa 4, para s
+
+      # 1. CARO: el gain en TODAS las posiciones
+      for i in todas las posiciones:
+          enmascara i
+          p1 = lo que escribiría el decoder con empuje + corrección
+          p0 = lo que escribiría con corrección pero SIN empuje
+          gain[i] = propiedad_esperada(p1) − propiedad_esperada(p0)
+
+      # 2. la suma: gain y densidad en la misma puntuación
+      for i in todas las posiciones:
+          d[i]     = pérdida del GLP en h[i]
+          score[i] = z(gain[i]) + ν · z(d[i])
+
+      # 3. editas los T mejores
+      M = top-T por score
+
+      # 4. el edit
+      h[M] = GLP_corregir( h[M] + α·v )
+      s    = ESM reescribe las posiciones M usando esas activaciones
+
+  devolver s
+
+  La diferencia con GPS-2, en una línea: aquí el prior suma (paso 2), allí
+  filtra (paso 2). Sumando, un gain alto puede rescatar un sitio que al prior le
+  parece pésimo; filtrando, no.
+
+  Y el coste está al revés: aquí el paso caro va sobre todas las posiciones,
+  siempre.
+
+✻ Cogitated for 9s · done 3:53 PM
+
+❯ y como era la version inspirada por beam search ?                             
+
+  Listed 1 directory, ran 2 shell commands (ctrl+o to expand)
+
+● BEAM   (--decoder beam, §17.4)
+
+  Entrada:
+    s        proteína de partida
+    v, α     dirección y fuerza
+    B        anchura del beam
+    E        número de ediciones  (¡no rondas!)
+    T        temperatura
+
+  beam = { s }
+
+  repetir E veces:
+      candidatos = {}
+
+      para cada secuencia x del beam:
+
+          # la matriz cara, UNA vez por secuencia
+          # A[k, a] = log-prob de poner el aminoácido a en la posición k,
+          #           con el empuje + la corrección ya aplicados
+          A = matriz_marginal_steered(x, α·v, GLP_corregir)
+
+          # el truco: todos los vecinos de UNA sustitución salen gratis de A
+          PLL(x) = Σ_k A[k, residuo_actual_k]
+          para cada posición k y cada aminoácido a:
+              PLL(x con a en k) = PLL(x) − A[k, actual_k] + A[k, a]
+
+          # muestreo estocástico: Gumbel sobre PLL/T
+          candidatos += top-B de ( PLL/T + ruido_Gumbel )
+
+      beam = top-B global de candidatos
+
+  devolver la secuencia del beam con mejor PLL
+
+  En qué se diferencia de GPS:
+
+  - GPS enmascara y reescribe T posiciones por ronda, 30 rondas → ~390
+    ediciones. Beam hace E ediciones puntuales desde la proteína real, y nada
+    más.
+  - El empuje entra igual en los dos sitios (dentro de la matriz A). Lo que
+    cambia es el decoder.
+  - El truco de los vecinos gratis es lo que lo hace barato: una matriz por
+    secuencia te da las 20·L sustituciones posibles sin más forwards.
+
+  Y ya está medido (§17.4), con un resultado mejor que el de GPS en lo que GPS
+  falla:
+
+  ┌───────────────────┬───────────┬─────────────┬───────┬──────────┐
+  │      decoder      │ ediciones │ degeneradas │  pTM  │ eficacia │
+  ├───────────────────┼───────────┼─────────────┼───────┼──────────┤
+  │ beam              │ 5         │ 2.5%        │ 0.486 │ +0.073   │
+  ├───────────────────┼───────────┼─────────────┼───────┼──────────┤
+  │ beam              │ 50        │ 4.6%        │ 0.409 │ +0.505   │
+  ├───────────────────┼───────────┼─────────────┼───────┼──────────┤
+  │ gibbs (30 rondas) │ ~390      │ 8.5%        │ 0.293 │ +3.990   │
+  └───────────────────┴───────────┴─────────────┴───────┴──────────┘
+
+  Beam no colapsa: el plegamiento se mantiene cerca de lo natural y cada vez que
+  doblas las ediciones doblas el steering, suavemente. Gibbs steerea muchísimo
+  más pero cae al punto fijo del que habla el finding 5 (pTM 0.29).
+
+  Así que son dos regímenes distintos, no una escala del mismo: beam = pocas
+  ediciones naturales, Gibbs = mucha propiedad y la estructura destrozada.
+
+✻ Worked for 32s · done 3:55 PM
+
+※ recap: Estamos construyendo GPS, el algoritmo de steering con el prior, y ahora mismo prueba la versión que criba sitios por densidad antes de calcular el gain. La celda m=0.25 está corriendo y m=0.5 se lanza sola después; luego hay que plegarlas.
+
+❯ si pero se estaba hablando de hacer una version de gps inspirada en beam o    
+  mergeando ambas cosas (para no perder foldability mientras ganar toda la      
+  propiedad posible)                                                            
+
+● Eso no está escrito en ningún sitio del repo — lo he buscado. Así que te lo
+  propongo yo, pero apoyado en dos cosas que sí están medidas.
+
+  La observación que lo hace fácil: beam elige sus ediciones solo por PLL
+  (naturalidad). La propiedad se mueve de rebote, porque la matriz A ya viene
+  inclinada por el empuje. Nadie le ha dicho nunca a beam "y además busca la
+  propiedad".
+
+  Y resulta que el cambio de propiedad de cada sustitución también sale gratis
+  de lo que ya tienes: para GRAVY es (w[a] − w[actual_k]) / L. Una resta. Cero
+  forwards extra.
+
+  GPS-B   (beam + el objetivo de GPS)
+
+  Entrada:  s, v, α, B (beam), E (ediciones), T, λ
+
+  beam = { s }
+
+  repetir E veces:
+      para cada x del beam:
+
+          A = matriz_marginal_steered(x, α·v, GLP_corregir)   # igual que beam
+
+          para cada posición k, cada aminoácido a:
+              # término 1: naturalidad  (gratis, truco de beam)
+              ΔPLL[k,a]  = A[k,a] − A[k, actual_k]
+
+              # término 2: propiedad    (gratis, es una resta)
+              Δprop[k,a] = ( w[a] − w[actual_k] ) / L
+
+              score[k,a] = ΔPLL[k,a]/T  +  λ·Δprop[k,a]  +  Gumbel
+
+          candidatos += top-B por score
+
+      beam = top-B global
+
+  devolver mejor del beam
+
+  Por qué creo que es la forma correcta de juntarlos:
+
+  - λ=0 ES beam exactamente. Otra vez una familia de un parámetro cuyo extremo
+    es una regla que ya existe y ya está medida (§17.4) — que es como se han
+    planteado todos los experimentos de esta rama, y lo que permite diferenciar
+    contra su propio padre.
+  - No hay bucle de Gibbs, así que no hay punto fijo. El finding 5 dice que el
+    colapso lo causa el loop de reescritura, no el prior; beam no lo tiene (pTM
+    0.41–0.49 contra el 0.29 de Gibbs).
+  - Ataca justo el hueco de la tabla de §17.4: beam llega a +0.505 de eficacia a
+    50 ediciones, Gibbs a +3.99 pero con la estructura rota. λ es el mando que
+    debería subir la eficacia de beam sin pagar el colapso.
+  - Coste idéntico a beam. No es más caro.
+
+  Tres avisos, y el tercero es el que puede matarlo:
+
+  1. La frontera es 2D ahora (E × λ), no una curva — hay que decidir el
+     presupuesto de ediciones antes de barrer λ.
+  2. Juzgarlo por tasa de degeneradas y pTM, no por pLDDT ni pseudo-perplejidad:
+     los dos están gameados (finding 3), y pppl especialmente aquí, porque λ 
+     empuja justo contra el término que pppl mide.
+  3. El riesgo real: subir λ es literalmente "optimiza la propiedad
+     directamente", que es la receta de la basura poli-Leu/Val. Beam se libraba
+     porque solo optimizaba PLL. Puede que λ reintroduzca exactamente lo que la
+     puerta de degeneración lleva toda la rama filtrando — y entonces GPS-B
+     sería Gibbs otra vez, más barato.
+
+  Si quieres, lo escribo como §43 con la regla de decisión fijada antes de
+  correr nada (como se hizo con λ en §39): GPS-B cuenta solo si, a tasa de
+  degeneradas igualada con beam, gana eficacia. ¿Lo preparo?
+✻ Sautéed for 44s · done 4:02 PM
+
+❯ que es PLL ? a ver, explicame beam y vamos a pensar como adaptar esto ahi     
+
+● Qué es PLL
+
+  Pseudo-log-likelihood = "cuánto le parece esto una proteína real a ESM".
+
+  Se calcula así: tapas la posición 1, le preguntas a ESM qué aminoácido iría
+  ahí, y te quedas con la probabilidad que le da al que realmente está. Repites
+  para todas las posiciones y sumas los logaritmos.
+
+  PLL(x) = Σ_k  log p( x_k | resto de la secuencia )
+
+  PLL alto = secuencia natural. PLL bajo = rara. Es el proxy de naturalidad del
+  modelo.
+
+  ---
+
+  Beam, paso a paso
+
+  La idea: en vez de reescribir la proteína una y otra vez (Gibbs), parte de la
+  proteína real y hazle pocas ediciones de un solo residuo, eligiendo cada una
+  para que la secuencia siga siendo natural.
+
+  1. La matriz A.
+  Tapas cada posición, una por una, y apuntas lo que ESM pondría ahí:
+
+  A[k, a] = log p( aminoácido a en la posición k )
+
+  Es una tabla de L filas × 20 columnas. Cuesta dos forwards en batch, una vez.
+
+  2. El truco: todos los vecinos salen gratis.
+  Si PLL(x) = Σ_k A[k, actual_k], entonces cambiar la posición k por el
+  aminoácido a solo mueve un sumando:
+
+  PLL(nuevo) = PLL(x) − A[k, actual_k] + A[k, a]
+
+  O sea: con una matriz ya sabes el PLL de las 20·L sustituciones posibles. No
+  hay que evaluarlas.
+
+  3. El beam.
+  En vez de quedarte solo con la mejor edición, mantienes B secuencias vivas a
+  la vez (eso es la "anchura"). Así una edición que ahora parece mediocre puede
+  llevar a algo bueno dos pasos después.
+
+  4. El ruido Gumbel.
+  En vez de coger siempre el máximo, añades ruido antes de elegir. Eso convierte
+  el "coge el mejor" en "muestrea según lo bueno que sea", con T controlando
+  cuánta variedad.
+
+  5. Dónde entra el steering.
+  La matriz A no se construye con ESM a secas: a cada posición tapada se le
+  aplica el empuje α·v y la corrección del GLP antes de leer las probabilidades.
+  Así todo el paisaje de PLL ya viene inclinado hacia la propiedad.
+
+  El resultado de eso (§17.4): beam hace 5–50 ediciones y la estructura aguanta
+  (pTM 0.41–0.49, degeneradas 2.5–4.6%). Gibbs hace ~390 y se va al suelo (pTM
+  0.29, 8.5%).
+
+  ---
+
+  Dónde se adapta
+
+  Fíjate en el paso 2: beam ordena los vecinos solo por ΔPLL. La propiedad no
+  entra en la decisión en ningún momento — se mueve sola porque A está
+  inclinada.
+
+  Ahí hay un hueco obvio, y es gratis: el cambio de propiedad de cada vecino
+  también es una resta.
+
+  ΔPLL[k,a]  = A[k,a] − A[k, actual_k]          ya lo tienes
+  Δprop[k,a] = ( w[a] − w[actual_k] ) / L        una resta
+
+  Así que puedes ordenar por ΔPLL + λ·Δprop en vez de por ΔPLL solo, sin un
+  forward más.
+
+  Antes de diseñarlo contigo necesito saber una cosa, porque cambia el
+  experimento entero:
+
+  ¿qué queremos que haga el GLP ahí? Hay dos sitios posibles y son hipótesis
+  distintas:
+
+  - (a) Dejarlo donde está — dentro de A, inclinando el paisaje — y que lo nuevo
+    sea solo el término de propiedad. El GLP sigue haciendo lo que ya hace.
+  - (b) Meterlo también en la decisión, como un tercer término (la densidad del
+    prior sobre el vecino), que es la versión beam de GPS-2.
+
+  ¿Cuál te interesa?
+
+✻ Cogitated for 28s · done 4:04 PM
+
+● Background command "Chain second cell after first completes" completed (exit
+code 0)
+
+  Read 1 file (ctrl+o to expand)
+
+● Las dos celdas de GPS-2 han terminado de generar: 240 secuencias cada una
+  (m=0.25 y m=0.5). Lanzo el plegado, que es el paso que falta para tener pLDDT.
+
+● Bash(R=runs/uniref50_500m_4096_d24_steering && nohup
+      scripts/cluster/drain_fold_queue.sh
+      $R/steering_diffmean_hydro_hre_gain_gravy_r8_t4_n20_m025
+      $R/steering_diffmea…)
+  ⎿  drain_gps2_20261026_160509.log
+     drain_nusweep_20261026_140435.log
+  ⎿  Created chain_logs/drain_gps2_20261026_160509.log (+2 -0)
+      1 +[drain] round 1: 2 cell(s) left; waiting for a free slot        
+      2 +[drain] submitted job 48085394 for 2 cell(s)                    
+
+● Plegado lanzado en segundo plano. Cuando acabe tendremos los dos puntos de
+  GPS-2 para meterlos en el scatter, donde sus dos padres ya están.
+
+  Volviendo a beam — te resumo la pregunta que te hacía, que sigue abierta y es
+  la que decide el diseño:
+
+  Beam ordena sus ediciones solo por naturalidad (ΔPLL). La propiedad nunca
+  entra en la decisión; se mueve sola porque la matriz A viene inclinada por el
+  empuje. Añadir un término de propiedad es gratis (es una resta), así que la
+  pregunta no es si se puede, sino qué papel quieres que juegue el GLP:
+
+  (a) El GLP se queda donde ya está — dentro de A, inclinando el paisaje — y lo
+  único nuevo es el término de propiedad. Ordenas por ΔPLL + λ·Δprop.
+  → Prueba una cosa: si a beam le dices que busque la propiedad, ¿gana eficacia 
+  sin romper la estructura? El GLP no cambia de rol.
+
+  (b) El GLP entra además en la decisión, como tercer término (su densidad sobre
+  cada vecino). Es la versión beam de GPS-2.
+  → Prueba otra: ¿el prior sabe elegir entre ediciones mejor que el PLL? Pero
+  ojo — §21.5 ya midió que la pérdida del GLP es en gran parte
+  pseudo-perplejidad con el signo cambiado, así que ese tercer término puede ser
+  casi redundante con el primero. Eso lo haría un experimento con mucho riesgo
+  de salir nulo por construcción.
+
+  Mi recomendación es (a), por eso último: en (b) los dos términos se solapan y
+  un nulo no distinguiría "el prior no ayuda" de "el prior ya estaba contado".
+  En (a) los dos términos son claramente distintos — naturalidad contra
+  propiedad — y λ=0 es beam exacto, que ya está medido y sirve de padre.
+
+  ¿(a) o (b)?
+
+✻ Baked for 28s · done 4:05 PM
+
+❯ sigo sin entender beam                                                        
+
+● Vale, olvidemos todo lo anterior. Con un ejemplo de juguete.
+
+  Imagina una proteína de 5 aminoácidos: M K L A V
+
+  Paso 1: preguntarle a ESM qué pondría en cada hueco
+
+  Tapas una posición y preguntas. Haces eso con las 5. Te sale una tabla:
+
+              A      K      L      M      V    ...  (20 columnas)
+  pos 1     -4.1   -3.8   -2.9   -0.3   -3.1
+  pos 2     -2.2   -1.1   -3.4   -4.0   -2.8
+  pos 3     -3.0   -2.7   -0.9   -3.3   -1.8
+  pos 4     -1.2   -2.9   -2.1   -3.5   -1.6
+  pos 5     -2.4   -3.1   -1.7   -3.8   -1.0
+
+  Cada número es "cómo de bien le encaja a ESM ese aminoácido ahí". Menos
+  negativo = mejor.
+
+  Esta tabla es A. Se calcula una vez.
+
+  Paso 2: cómo de natural es la proteína actual
+
+  Buscas en la tabla lo que realmente hay en cada posición (M, K, L, A, V) y
+  sumas:
+
+  M en pos1:  -0.3
+  K en pos2:  -1.1
+  L en pos3:  -0.9
+  A en pos4:  -1.2
+  V en pos5:  -1.0
+                   suma = -4.5
+
+  Ese -4.5 es el PLL. Es el número que mide "esto parece una proteína real".
+
+  Paso 3: el truco
+
+  ¿Y si cambio la A de la posición 4 por una V?
+
+  No hace falta recalcular nada. Solo cambia un sumando:
+
+  quito  A en pos4:  -1.2
+  pongo  V en pos4:  -1.6
+
+  nuevo PLL = -4.5 + 1.2 - 1.6 = -4.9
+
+  Ha empeorado un poco (de -4.5 a -4.9).
+
+  Lo importante: con la tabla que ya tienes puedes calcular esto para todas las
+  sustituciones posibles — las 5 posiciones × 20 aminoácidos = 100 opciones —
+  con restas. Sin volver a llamar al modelo.
+
+  Paso 4: eliges
+
+  De esas 100 opciones, te quedas con las que menos empeoran el PLL (o incluso
+  lo mejoran). Haces una sustitución. Eso es una "edición".
+
+  Paso 5: repites
+
+  Vuelves a calcular la tabla para la secuencia nueva, y haces otra edición. Y
+  otra. Si haces 10 ediciones, has cambiado 10 aminoácidos y ya está.
+
+  ---
+
+  Eso es beam. Dos detalles más que ya son adorno:
+
+  - "Beam width": en vez de quedarte con 1 secuencia, te quedas con las mejores
+    5 a la vez, y las sigues todas. Por si una que ahora va segunda acaba siendo
+    mejor.
+  - Ruido: en vez de coger siempre la mejor opción, eliges al azar entre las
+    buenas. Para tener variedad.
+
+  La diferencia con Gibbs (lo que usa GPS): Gibbs tapa un montón de posiciones,
+  las reescribe, y repite 30 veces → acaba cambiando ~390 aminoácidos y destroza
+  la proteína. Beam cambia 10 y la proteína sigue siendo una proteína.
+
+  ¿Hasta aquí sí?
+
+✻ Worked for 19s · done 4:07 PM
+
+❯ pero donde le metes el steering y el glp aqui ?                               
+
+● En el paso 1, al construir la tabla. En ningún otro sitio.
+
+  Vuelve al ejemplo. Para rellenar la fila de la posición 4, el proceso real de
+  ESM es:
+
+  1. tapas la posición 4
+  2. ESM procesa la secuencia
+  3. en la capa 4 hay un vector de 320 números para esa posición   <-- h
+  4. ESM sigue hacia arriba y te da las 20 probabilidades
+
+  El steering y el GLP se meten entre el 3 y el 4:
+
+  3. sale h  (320 números)
+
+     3a. EMPUJE:      h' = h + α·v
+         v es la dirección "más hidrofóbico". Sumarla mueve
+         la activación hacia esa propiedad.
+
+     3b. CORRECCIÓN:  h'' = GLP(h')
+         h' ya no parece una activación de proteína real
+         (te has salido del manifold). El GLP la devuelve
+         a algo que sí lo parece, conservando el empuje.
+
+  4. ESM sigue hacia arriba desde h'' y te da las 20 probabilidades
+
+  Y eso lo haces para cada una de las 5 posiciones. El resultado es una tabla
+  distinta:
+
+  tabla NORMAL (ESM a secas)        tabla EMPUJADA + CORREGIDA
+              A    ...   L    V               A    ...   L    V
+  pos 4     -1.2      -2.1  -1.6     pos 4   -2.0      -1.4  -0.9
+
+  Fíjate: en la tabla empujada, V y L (hidrofóbicos) han subido y A ha bajado.
+  El paisaje entero está inclinado hacia la propiedad.
+
+  ---
+
+  Y esa es toda la gracia:
+
+  Beam sigue haciendo exactamente lo mismo de antes — elegir las sustituciones
+  que menos estropean el PLL. Pero ahora el PLL que lee ya viene inclinado. Así
+  que las ediciones "más naturales según la tabla" resultan ser ediciones
+  hidrofóbicas.
+
+  Beam nunca sabe que está buscando hidrofobicidad. Solo sigue el terreno, y el
+  terreno está en pendiente.
+
+  ---
+
+  Y ahora sí se entiende mi pregunta de antes. Mi propuesta era añadir un
+  segundo término explícito:
+
+  ahora:      ordenas por   ΔPLL
+  propuesta:  ordenas por   ΔPLL + λ·(cuánta hidrofobicidad gana esta 
+  sustitución)
+
+  O sea: en vez de que la propiedad solo llegue inclinando el terreno, que entre
+  también en la decisión, directamente. λ controla cuánto le haces caso.
+
+  - λ = 0 → beam tal cual está hoy (ya medido, sirve de control).
+  - λ grande → beam persigue la propiedad agresivamente, con el riesgo de que
+    empiece a escupir basura poli-Leu, que es justo de lo que beam se libraba.
+
+  ¿Se ve ahora dónde encaja?
+
+✻ Churned for 18s · done 4:09 PM
+
+❯ pero no estarias usando el glp para nada; y si lo adaptamos con glp  ?        
+
+● Tienes razón, y es la crítica correcta: en (a) el GLP no hace nada nuevo.
+  Sigue donde ya estaba. El experimento mediría "beam con un término de
+  propiedad", que es un resultado sobre beam, no sobre el prior.
+
+  La pregunta buena es: ¿qué puede hacer el GLP aquí que ESM no pueda hacer 
+  solo?
+
+  Y hay una respuesta concreta, que además es el resultado central de este
+  proyecto. Mira:
+
+  tabla 1:  tapas, EMPUJAS, y lees           ->  A_empuje
+  tabla 2:  tapas, EMPUJAS, CORRIGES, lees   ->  A_corregida
+
+  La diferencia entre las dos es el efecto de la corrección, posición por
+  posición:
+
+  Δrepair[k,a]  =  A_corregida[k,a]  −  A_empuje[k,a]
+
+  Esto responde: ¿en qué posiciones la corrección del GLP hace que ESM haga caso
+  al empuje?
+
+  En unas posiciones la corrección cambiará mucho lo que ESM escribe. En otras,
+  nada. Eso no lo puede calcular nada que no sea un modelo generativo — una
+  covarianza te puntúa si una activación es rara, pero no sabe devolverla al
+  manifold, que es lo que produce A_corregida.
+
+  Y es exactamente la versión por-posición del resultado central de la rama: el
+  hueco naive-vs-corregido (+0.19 → +0.53 a alpha=5). Hasta ahora solo se ha
+  medido a nivel de secuencia entera.
+
+  GPS-B con el GLP
+
+  repetir E veces:
+      A_empuje    = tabla(x, empuje, SIN corrección)
+      A_corregida = tabla(x, empuje, CON corrección)
+
+      para cada posición k, cada aminoácido a:
+          ΔPLL      = A_corregida[k,a] − A_corregida[k, actual_k]   # 
+  naturalidad
+          Δrepair   = A_corregida[k,a] − A_empuje[k,a]              # lo que 
+  aporta el GLP
+
+          score = ΔPLL/T  +  λ·Δrepair  +  Gumbel
+
+      eliges, editas, repites
+
+  Lo que me gusta de esto:
+
+  - λ=0 es beam exacto. Padre ya medido (§17.4), control gratis.
+  - Cuesta una tabla más, no 20L forwards. Sigue siendo barato.
+  - Es un término que el GLP tiene que calcular por construcción. Si λ ayuda, el
+    prior está haciendo un trabajo; si no ayuda, es un nulo informativo, no un
+    nulo por redundancia.
+
+  Y por qué esto es mejor que mi (b) de antes: yo proponía usar la densidad del
+  GLP, y §21.5 ya midió que esa densidad es en gran parte pseudo-perplejidad con
+  el signo cambiado — o sea, casi el mismo número que ΔPLL. Habría salido nulo
+  por construcción. Δrepair no es la densidad: es el efecto de la corrección
+  sobre el decoder. Son cosas distintas.
+
+  El riesgo honesto: repair ya existe como regla de selección en Gibbs
+  (--mask-selection repair, commit b0db434) y nunca se ha corrido en una celda 
+  real — solo smoke. Así que no sé si el término tiene señal. Y ojo con una
+  trampa que ya está documentada: en el brazo naive Δrepair es idénticamente 
+  cero (no hay corrección que restar), así que ahí la regla degenera y hay que
+  detectarlo, no dejarlo pasar.
+
+  ¿Tiro por aquí?
+
+✻ Churned for 33s · done 4:12 PM
+
+❯ si                                                                            

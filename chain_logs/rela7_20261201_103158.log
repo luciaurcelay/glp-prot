@@ -1,0 +1,42 @@
+[2026-12-01 10:31:58] preflight ok: configs, checkpoints, four a7 random cells
+[2026-12-01 10:31:58] waiting for steerprobe_20261201_101507.log to report ALL DONE (0 min)
+[2026-12-01 11:01:58] waiting for steerprobe_20261201_101507.log to report ALL DONE (30 min)
+[2026-12-01 11:31:58] waiting for steerprobe_20261201_101507.log to report ALL DONE (60 min)
+[2026-12-01 12:01:58] waiting for steerprobe_20261201_101507.log to report ALL DONE (90 min)
+[2026-12-01 12:31:59] waiting for steerprobe_20261201_101507.log to report ALL DONE (120 min)
+[2026-12-01 12:45:59] steerprobe_20261201_101507.log: done
+[2026-12-01 13:01:59] waiting for gps0dose_20261201_102520.log to report ALL DONE (150 min)
+[2026-12-01 13:32:00] waiting for gps0dose_20261201_102520.log to report ALL DONE (180 min)
+[2026-12-01 14:02:00] waiting for gps0dose_20261201_102520.log to report ALL DONE (210 min)
+[2026-12-01 14:32:00] waiting for gps0dose_20261201_102520.log to report ALL DONE (240 min)
+[2026-12-01 15:02:00] waiting for gps0dose_20261201_102520.log to report ALL DONE (270 min)
+[2026-12-01 15:32:00] waiting for gps0dose_20261201_102520.log to report ALL DONE (300 min)
+[2026-12-01 15:51:00] gps0dose_20261201_102520.log: done
+[2026-12-01 15:51:00] ################ 8M-500M generation, rule=relatedness, alphas 0,0.25,0.5,1,2,3,5
+[2026-12-01 15:51:01] gen/8m/relatedness -> job 49573021
+[2026-12-01 16:14:07] job 49573021 finished: COMPLETED
+[2026-12-01 16:14:07] ################ 8M-1B generation, rule=relatedness, alphas 0,0.25,0.5,1,2,3,5
+[2026-12-01 16:14:08] gen/8m1b/relatedness -> job 49574138
+[2026-12-01 16:33:12] job 49574138 finished: COMPLETED
+[2026-12-01 16:33:12] ################ 650M-100M generation, rules relatedness, alphas 0,0.25,0.5,1,2,3,5
+[2026-12-01 16:33:12] gen/650m-100m -> job 49574855
+[2026-12-01 17:09:21] job 49574855 finished: COMPLETED
+[2026-12-01 17:09:21] ################ 650M-1B generation, rules relatedness, alphas 0,0.25,0.5,1,2,3,5
+[2026-12-01 17:09:21] gen/650m-1b -> job 49576543
+[2026-12-01 17:49:31] job 49576543 finished: COMPLETED
+[2026-12-01 17:49:31] ################ folding the two 8M cells: runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_relatedness_gravy_r8_t4_n20_a7 runs/esm8m_1b_stream_d24_steer/steering_diffmean_hydro_hre_relatedness_gravy_r8_t4_n20_8m1b_a7
+[2026-12-01 17:49:31] fold/8m -> job 49578477
+[2026-12-01 18:54:48] job 49578477 finished: COMPLETED
+[2026-12-01 18:54:48] ################ folding the two 650M cells: runs/esm650m_100m_4096_d24_steer/steering_diffmean_hydro_hre_relatedness_gravy_r8_t4_n20_650m_a7 runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_hre_relatedness_gravy_r8_t4_n20_650m1b_a7
+[2026-12-01 18:54:48] fold/650m -> job 49581404
+[2026-12-01 19:55:02] job 49581404 finished: COMPLETED
+[2026-12-01 19:55:02] ################ inventory (want rows=560, folded=560, 7 alphas)
+[2026-12-01 19:55:02]   steering_diffmean_hydro_hre_relatedness_gravy_r8_t4_n20_a7: rows=560 folded=560 alphas=[ 0.0 0.25 0.5 1.0 2.0 3.0 5.0 ]
+[2026-12-01 19:55:02]   steering_diffmean_hydro_hre_relatedness_gravy_r8_t4_n20_8m1b_a7: rows=560 folded=560 alphas=[ 0.0 0.25 0.5 1.0 2.0 3.0 5.0 ]
+[2026-12-01 19:55:02]   steering_diffmean_hydro_hre_relatedness_gravy_r8_t4_n20_650m_a7: rows=560 folded=560 alphas=[ 0.0 0.25 0.5 1.0 2.0 3.0 5.0 ]
+[2026-12-01 19:55:02]   steering_diffmean_hydro_hre_relatedness_gravy_r8_t4_n20_650m1b_a7: rows=560 folded=560 alphas=[ 0.0 0.25 0.5 1.0 2.0 3.0 5.0 ]
+[2026-12-01 19:55:02] ALL DONE -- then: python scripts/plot_alpha7_families.py (and --metric ptm).
+[2026-12-01 19:55:02] plot_alpha7_families.py prefers the TAGGED relatedness cell over the untagged
+[2026-12-01 19:55:02] 3-alpha one automatically, so the 8M/500M panel switches to the seven-alpha grid
+[2026-12-01 19:55:02] the moment family 1 lands; its docstring note about relatedness existing for one
+[2026-12-01 19:55:02] family only is then stale and should be updated with the numbers.

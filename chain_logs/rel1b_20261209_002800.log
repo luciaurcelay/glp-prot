@@ -1,0 +1,5 @@
+[2026-12-09 00:28:00] waiting for chain_norep_3prop_1b.sh to finish (log chain_logs/norep3prop_20261208_121409.log)
+[2026-12-09 00:28:00] norep chain reported ALL DONE
+[2026-12-09 00:28:00] preflight ok: configs, both 1B checkpoints + scalers, six contrasts, both eval stores
+[2026-12-09 00:28:00] ################ 8m/1B, gravy, relative alpha, n40 x 2 directions, r30
+[2026-12-09 00:28:02] gen/8m/gravy (attempt 1, rows 0/1120) -> job 49899619

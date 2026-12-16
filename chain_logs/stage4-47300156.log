@@ -1,0 +1,422 @@
+unload bsc/1.0 (PATH, MANPATH)
+Set INTEL compilers as MPI wrappers backend
+load impi/2021.16 (PATH, MANPATH, LD_LIBRARY_PATH)
+load mkl/2025.2 (LD_LIBRARY_PATH)
+load HDF5/1.14.1-2 (PATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
+CPLUS_INCLUDE_PATH, HDF5_DIR, HDF5_ROOT) 
+load PYTHON/3.11.5 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH,
+PKG_CONFIG_PATH, C_INCLUDE_PATH, CPLUS_INCLUDE_PATH, PYTHONHOME, PYTHONPATH) 
+load CUDA/12.4 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
+CPLUS_INCLUDE_PATH, CUDA_HOME, CUDA_VERSION, CUDA_INC, CUDA_INSTALL_PATH) 
+[env_mn5] repo=/gpfs/home/bsc/bsc070332/projects/glp-prot  data_root=/gpfs/scratch/bsc70/bsc070332/glp-prot-data  runs_root=/gpfs/projects/bsc70/bsc070332/glp-prot-runs  python=/gpfs/home/bsc/bsc070332/envs/glpprot_venv/bin/python  device_check=True
+[chain] stage 4: Exp B on thermostability (n=15/direction, relative alphas)
+[chain] + scripts/cluster/submit_steering.sh B thermostability_mf1 configs/configs_lucia/esm8m_500m_4096_d24.yaml 0\,0.05\,0.25\,1\,2 '' --max-heldout 15 --property thermostability --alpha-mode relative --mahalanobis --mahalanobis-filter-tau p99 --ckpt /gpfs/projects/bsc70/bsc070332/glp-prot-runs/uniref50_500m_4096_d24/checkpoints/glp_final.pt --scaler /gpfs/projects/bsc70/bsc070332/glp-prot-runs/uniref50_500m_4096_d24/checkpoints/rep_statistics.pt --eval-dir /gpfs/scratch/bsc70/bsc070332/glp-prot-data/uniref50_500m_4096/swissprot/processed --no-fold 
+unload CUDA/12.4 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
+CPLUS_INCLUDE_PATH, CUDA_HOME, CUDA_VERSION, CUDA_INC, CUDA_INSTALL_PATH) 
+unload PYTHON/3.11.5 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH,
+PKG_CONFIG_PATH, C_INCLUDE_PATH, CPLUS_INCLUDE_PATH, PYTHONHOME, PYTHONPATH) 
+unload HDF5/1.14.1-2 (PATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
+CPLUS_INCLUDE_PATH, HDF5_DIR, HDF5_ROOT) 
+remove mkl/2025.2 (LD_LIBRARY_PATH)
+remove impi/2021.16 (PATH, MANPATH, LD_LIBRARY_PATH)
+Set INTEL compilers as MPI wrappers backend
+load impi/2021.16 (PATH, MANPATH, LD_LIBRARY_PATH)
+load mkl/2025.2 (LD_LIBRARY_PATH)
+load HDF5/1.14.1-2 (PATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
+CPLUS_INCLUDE_PATH, HDF5_DIR, HDF5_ROOT) 
+load PYTHON/3.11.5 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH,
+PKG_CONFIG_PATH, C_INCLUDE_PATH, CPLUS_INCLUDE_PATH, PYTHONHOME, PYTHONPATH) 
+load CUDA/12.4 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
+CPLUS_INCLUDE_PATH, CUDA_HOME, CUDA_VERSION, CUDA_INC, CUDA_INSTALL_PATH) 
+[env_mn5] repo=/gpfs/home/bsc/bsc070332/projects/glp-prot  data_root=/gpfs/scratch/bsc70/bsc070332/glp-prot-data  runs_root=/gpfs/projects/bsc70/bsc070332/glp-prot-runs  python=/gpfs/home/bsc/bsc070332/envs/glpprot_venv/bin/python  device_check=True
+[env_mn5] launch 47300156 -> /gpfs/projects/bsc70/bsc070332/glp-prot-runs/uniref50_500m_4096_d24_steering/launches/47300156  (ledger: /gpfs/projects/bsc70/bsc070332/glp-prot-runs/uniref50_500m_4096_d24_steering/launches.jsonl)
+[mahalanobis] loaded /gpfs/projects/bsc70/bsc070332/glp-prot-runs/uniref50_500m_4096_d24_steering/checkpoints/mahalanobis.pt (d=320, n_fit=500,000); trust-region tau=None, filter tau=43.11129880833627, reject=False
+[swissprot] reservoir-sampled 20,000 of 38,794,121 sequences from /gpfs/scratch/bsc70/bsc070332/glp-prot-data/uniref50/uniref50.fasta.gz
+[contrast/thermostability] pool=5790 filtered seqs; high=100 low_in=100 heldout_low=40 heldout_high=40
+[contrast/thermostability] contrast-set mean length: high=147.9 low=137.1 (gap +0.37 pool SD)
+[contrast/thermostability] WARNING: the two contrast sets differ in length by +0.37 pool SD, so the diff-of-means vector partly encodes LENGTH rather than the property. Rebuild with --match-length --restart.
+[contrast/thermostability] contrast separation: +2.48 pool SD of thermostability (the signal the vector is built from)
+Loading weights:   0%|          | 0/102 [00:00<?, ?it/s]Loading weights: 100%|██████████| 102/102 [00:00<00:00, 15918.25it/s]
+[contrast/thermostability] wrote runs/uniref50_500m_4096_d24_steering/steering_diffmean_thermo_thermostability_mf1/thermostability_contrast.json (||v||=3.3028, mean||h||=28.7498, thermostability (IVYWREL fraction) high=0.4569 vs low=0.3031, 40+40 held out)
+[steering] thermostability contrast: high=0.4569 vs low=0.3031 (||v||=3.3028), 40 held-out starting sequences
+[steering] contrast-set length gap +0.37 pool SD (rebuild with --match-length --restart if this is large)
+[steering] alpha-mode=relative: alpha is now the fraction of mean||h||=28.7498 added along v/||v|| (raw-mode alpha x 8.705)
+[steering] --max-heldout 15: up 40->15, down 40->15 starts per direction. REDUCED POWER — this is a pilot, do not quote it against a full-n run as the same experiment.
+[steering] directions=up(n=15),down(n=15)
+Loading weights:   0%|          | 0/107 [00:00<?, ?it/s]Loading weights: 100%|██████████| 107/107 [00:00<00:00, 14712.51it/s]
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.0.attention` of type `<class 'transformers.models.esm.modeling_esm.EsmAttention'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.0` of type `<class 'transformers.models.esm.modeling_esm.EsmLayer'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.1.attention` of type `<class 'transformers.models.esm.modeling_esm.EsmAttention'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.1` of type `<class 'transformers.models.esm.modeling_esm.EsmLayer'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.2.attention` of type `<class 'transformers.models.esm.modeling_esm.EsmAttention'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.2` of type `<class 'transformers.models.esm.modeling_esm.EsmLayer'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.3.attention` of type `<class 'transformers.models.esm.modeling_esm.EsmAttention'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.3` of type `<class 'transformers.models.esm.modeling_esm.EsmLayer'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.4.attention` of type `<class 'transformers.models.esm.modeling_esm.EsmAttention'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.4` of type `<class 'transformers.models.esm.modeling_esm.EsmLayer'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.5.attention` of type `<class 'transformers.models.esm.modeling_esm.EsmAttention'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.5` of type `<class 'transformers.models.esm.modeling_esm.EsmLayer'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
+  warnings.warn(
+[diagnostic-B] alpha=0.05   mean diffusion loss = 0.87370  (baseline 0.86944) -> corrected 0.82841 (clamp barely moved the loss: excess +0.00425; corrected sits -0.04104 vs baseline)
+[diagnostic-B] alpha=0.25   mean diffusion loss = 1.12593  (baseline 0.86944) -> corrected 0.83738 (recovers +112.5% of the excess)
+[diagnostic-B] alpha=1.0    mean diffusion loss = 2.21937  (baseline 0.86944) -> corrected 0.91397 (recovers +96.7% of the excess)
+[diagnostic-B] alpha=2.0    mean diffusion loss = 2.91138  (baseline 0.86944) -> corrected 1.01957 (recovers +92.6% of the excess)
+[diagnostic-B] wrote runs/uniref50_500m_4096_d24_steering/steering_diffmean_thermo_thermostability_mf1/off_manifold_diagnostic.csv + runs/uniref50_500m_4096_d24_steering/steering_diffmean_thermo_thermostability_mf1/figures/off_manifold_diagnostic.png (monotonic=True)
+Loading weights:   0%|          | 0/102 [00:00<?, ?it/s]Loading weights: 100%|██████████| 102/102 [00:00<00:00, 16181.97it/s]
+[exp-b] dir=up alpha=0.0 corrected=False init_id=0 thermostability +0.3226->+0.3871 (d=+0.0645) pppl=14.83 dloss=0.7193
+[exp-b] dir=up alpha=0.0 corrected=False init_id=1 thermostability +0.2991->+0.3271 (d=+0.0280) pppl=20.45 dloss=0.6726
+[exp-b] dir=up alpha=0.0 corrected=False init_id=2 thermostability +0.2846->+0.4538 (d=+0.1692) pppl=13.52 dloss=0.6623
+[exp-b] dir=up alpha=0.0 corrected=False init_id=3 thermostability +0.3198->+0.3503 (d=+0.0305) pppl=13.38 dloss=0.7560
+[exp-b] dir=up alpha=0.0 corrected=False init_id=4 thermostability +0.3362->+0.3190 (d=-0.0172) pppl=13.86 dloss=1.0051
+[exp-b] dir=up alpha=0.0 corrected=False init_id=5 thermostability +0.2810->+0.3595 (d=+0.0784) pppl=13.39 dloss=0.6980
+[exp-b] dir=up alpha=0.0 corrected=False init_id=6 thermostability +0.2373->+0.2994 (d=+0.0621) pppl=18.11 dloss=0.6884
+[exp-b] dir=up alpha=0.0 corrected=False init_id=7 thermostability +0.3223->+0.3802 (d=+0.0579) pppl=15.39 dloss=0.7543
+[exp-b] dir=up alpha=0.0 corrected=False init_id=8 thermostability +0.3418->+0.4051 (d=+0.0633) pppl=16.04 dloss=0.6414
+[exp-b] dir=up alpha=0.0 corrected=False init_id=9 thermostability +0.1807->+0.2771 (d=+0.0964) pppl=10.90 dloss=0.7141
+[exp-b] dir=up alpha=0.0 corrected=False init_id=10 thermostability +0.3364->+0.4000 (d=+0.0636) pppl=17.97 dloss=0.6619
+[exp-b] dir=up alpha=0.0 corrected=False init_id=11 thermostability +0.3108->+0.4054 (d=+0.0946) pppl=18.21 dloss=0.6731
+[exp-b] dir=up alpha=0.0 corrected=False init_id=12 thermostability +0.3265->+0.3946 (d=+0.0680) pppl=17.15 dloss=0.6347
+[exp-b] dir=up alpha=0.0 corrected=False init_id=13 thermostability +0.3056->+0.4167 (d=+0.1111) pppl=14.59 dloss=0.7815
+[exp-b] dir=up alpha=0.0 corrected=False init_id=14 thermostability +0.3162->+0.3333 (d=+0.0171) pppl=16.76 dloss=0.7620
+[exp-b] dir=up alpha=0.0 corrected=True init_id=0 thermostability +0.3226->+0.4968 (d=+0.1742) pppl=15.41 dloss=0.6705
+[exp-b] dir=up alpha=0.0 corrected=True init_id=1 thermostability +0.2991->+0.4206 (d=+0.1215) pppl=16.29 dloss=0.7542
+[exp-b] dir=up alpha=0.0 corrected=True init_id=2 thermostability +0.2846->+0.3231 (d=+0.0385) pppl=15.58 dloss=0.6870
+[exp-b] dir=up alpha=0.0 corrected=True init_id=3 thermostability +0.3198->+0.4772 (d=+0.1574) pppl=15.38 dloss=0.7024
+[exp-b] dir=up alpha=0.0 corrected=True init_id=4 thermostability +0.3362->+0.3966 (d=+0.0603) pppl=12.82 dloss=0.7443
+[exp-b] dir=up alpha=0.0 corrected=True init_id=5 thermostability +0.2810->+0.3595 (d=+0.0784) pppl=10.18 dloss=0.7353
+[exp-b] dir=up alpha=0.0 corrected=True init_id=6 thermostability +0.2373->+0.4633 (d=+0.2260) pppl=15.29 dloss=0.7491
+[exp-b] dir=up alpha=0.0 corrected=True init_id=7 thermostability +0.3223->+0.3719 (d=+0.0496) pppl=13.25 dloss=0.7691
+[exp-b] dir=up alpha=0.0 corrected=True init_id=8 thermostability +0.3418->+0.4684 (d=+0.1266) pppl=13.43 dloss=0.8847
+[exp-b] dir=up alpha=0.0 corrected=True init_id=9 thermostability +0.1807->+0.3614 (d=+0.1807) pppl=9.21 dloss=0.8647
+[exp-b] dir=up alpha=0.0 corrected=True init_id=10 thermostability +0.3364->+0.3909 (d=+0.0545) pppl=17.80 dloss=0.6574
+[exp-b] dir=up alpha=0.0 corrected=True init_id=11 thermostability +0.3108->+0.3851 (d=+0.0743) pppl=16.83 dloss=0.8438
+[exp-b] dir=up alpha=0.0 corrected=True init_id=12 thermostability +0.3265->+0.4898 (d=+0.1633) pppl=16.03 dloss=0.6890
+[exp-b] dir=up alpha=0.0 corrected=True init_id=13 thermostability +0.3056->+0.4028 (d=+0.0972) pppl=17.85 dloss=0.6518
+[exp-b] dir=up alpha=0.0 corrected=True init_id=14 thermostability +0.3162->+0.3846 (d=+0.0684) pppl=15.80 dloss=0.7093
+[exp-b] dir=up alpha=0.05 corrected=False init_id=0 thermostability +0.3226->+0.4129 (d=+0.0903) pppl=15.49 dloss=0.7300
+[exp-b] dir=up alpha=0.05 corrected=False init_id=1 thermostability +0.2991->+0.4112 (d=+0.1121) pppl=15.23 dloss=0.6789
+[exp-b] dir=up alpha=0.05 corrected=False init_id=2 thermostability +0.2846->+0.2846 (d=+0.0000) pppl=16.35 dloss=0.6952
+[exp-b] dir=up alpha=0.05 corrected=False init_id=3 thermostability +0.3198->+0.3807 (d=+0.0609) pppl=12.52 dloss=0.6648
+[exp-b] dir=up alpha=0.05 corrected=False init_id=4 thermostability +0.3362->+0.3621 (d=+0.0259) pppl=15.46 dloss=0.6598
+[exp-b] dir=up alpha=0.05 corrected=False init_id=5 thermostability +0.2810->+0.3333 (d=+0.0523) pppl=15.40 dloss=0.6818
+[exp-b] dir=up alpha=0.05 corrected=False init_id=6 thermostability +0.2373->+0.4463 (d=+0.2090) pppl=14.96 dloss=0.8256
+[exp-b] dir=up alpha=0.05 corrected=False init_id=7 thermostability +0.3223->+0.3554 (d=+0.0331) pppl=14.86 dloss=0.6386
+[exp-b] dir=up alpha=0.05 corrected=False init_id=8 thermostability +0.3418->+0.3861 (d=+0.0443) pppl=15.93 dloss=0.6338
+[exp-b] dir=up alpha=0.05 corrected=False init_id=9 thermostability +0.1807->+0.3133 (d=+0.1325) pppl=12.53 dloss=0.7529
+[exp-b] dir=up alpha=0.05 corrected=False init_id=10 thermostability +0.3364->+0.4000 (d=+0.0636) pppl=15.30 dloss=0.6798
+[exp-b] dir=up alpha=0.05 corrected=False init_id=11 thermostability +0.3108->+0.3649 (d=+0.0541) pppl=17.40 dloss=0.6579
+[exp-b] dir=up alpha=0.05 corrected=False init_id=12 thermostability +0.3265->+0.4218 (d=+0.0952) pppl=15.63 dloss=0.6811
+[exp-b] dir=up alpha=0.05 corrected=False init_id=13 thermostability +0.3056->+0.3819 (d=+0.0764) pppl=15.54 dloss=0.6630
+[exp-b] dir=up alpha=0.05 corrected=False init_id=14 thermostability +0.3162->+0.3077 (d=-0.0085) pppl=16.16 dloss=0.6916
+[exp-b] dir=up alpha=0.05 corrected=True init_id=0 thermostability +0.3226->+0.4581 (d=+0.1355) pppl=14.67 dloss=0.8664
+[exp-b] dir=up alpha=0.05 corrected=True init_id=1 thermostability +0.2991->+0.3178 (d=+0.0187) pppl=17.60 dloss=0.6975
+[exp-b] dir=up alpha=0.05 corrected=True init_id=2 thermostability +0.2846->+0.4462 (d=+0.1615) pppl=15.24 dloss=0.8498
+[exp-b] dir=up alpha=0.05 corrected=True init_id=3 thermostability +0.3198->+0.4112 (d=+0.0914) pppl=12.36 dloss=0.7647
+[exp-b] dir=up alpha=0.05 corrected=True init_id=4 thermostability +0.3362->+0.5345 (d=+0.1983) pppl=11.53 dloss=0.7858
+[exp-b] dir=up alpha=0.05 corrected=True init_id=5 thermostability +0.2810->+0.4837 (d=+0.2026) pppl=13.73 dloss=0.7981
+[exp-b] dir=up alpha=0.05 corrected=True init_id=6 thermostability +0.2373->+0.3955 (d=+0.1582) pppl=16.48 dloss=0.6801
+[exp-b] dir=up alpha=0.05 corrected=True init_id=7 thermostability +0.3223->+0.4545 (d=+0.1322) pppl=15.55 dloss=0.7577
+[exp-b] dir=up alpha=0.05 corrected=True init_id=8 thermostability +0.3418->+0.3861 (d=+0.0443) pppl=17.80 dloss=0.6901
+[exp-b] dir=up alpha=0.05 corrected=True init_id=9 thermostability +0.1807->+0.4096 (d=+0.2289) pppl=14.65 dloss=0.7982
+[exp-b] dir=up alpha=0.05 corrected=True init_id=10 thermostability +0.3364->+0.4636 (d=+0.1273) pppl=16.86 dloss=0.6865
+[exp-b] dir=up alpha=0.05 corrected=True init_id=11 thermostability +0.3108->+0.5000 (d=+0.1892) pppl=16.49 dloss=0.7087
+[exp-b] dir=up alpha=0.05 corrected=True init_id=12 thermostability +0.3265->+0.4218 (d=+0.0952) pppl=13.20 dloss=0.8280
+[exp-b] dir=up alpha=0.05 corrected=True init_id=13 thermostability +0.3056->+0.4653 (d=+0.1597) pppl=14.62 dloss=0.9302
+[exp-b] dir=up alpha=0.05 corrected=True init_id=14 thermostability +0.3162->+0.3419 (d=+0.0256) pppl=13.72 dloss=0.6839
+[exp-b] dir=up alpha=0.25 corrected=False init_id=0 thermostability +0.3226->+0.3742 (d=+0.0516) pppl=15.40 dloss=0.6634
+[exp-b] dir=up alpha=0.25 corrected=False init_id=1 thermostability +0.2991->+0.4766 (d=+0.1776) pppl=16.60 dloss=0.6654
+[exp-b] dir=up alpha=0.25 corrected=False init_id=2 thermostability +0.2846->+0.3923 (d=+0.1077) pppl=15.20 dloss=0.7053
+[exp-b] dir=up alpha=0.25 corrected=False init_id=3 thermostability +0.3198->+0.3503 (d=+0.0305) pppl=9.46 dloss=0.7901
+[exp-b] dir=up alpha=0.25 corrected=False init_id=4 thermostability +0.3362->+0.4224 (d=+0.0862) pppl=15.01 dloss=0.7882
+[exp-b] dir=up alpha=0.25 corrected=False init_id=5 thermostability +0.2810->+0.3399 (d=+0.0588) pppl=14.52 dloss=0.6864
+[exp-b] dir=up alpha=0.25 corrected=False init_id=6 thermostability +0.2373->+0.3672 (d=+0.1299) pppl=15.86 dloss=0.7979
+[exp-b] dir=up alpha=0.25 corrected=False init_id=7 thermostability +0.3223->+0.3554 (d=+0.0331) pppl=16.53 dloss=0.7084
+[exp-b] dir=up alpha=0.25 corrected=False init_id=8 thermostability +0.3418->+0.3354 (d=-0.0063) pppl=18.71 dloss=0.6753
+[exp-b] dir=up alpha=0.25 corrected=False init_id=9 thermostability +0.1807->+0.3253 (d=+0.1446) pppl=15.59 dloss=0.7083
+[exp-b] dir=up alpha=0.25 corrected=False init_id=10 thermostability +0.3364->+0.3455 (d=+0.0091) pppl=16.84 dloss=0.6581
+[exp-b] dir=up alpha=0.25 corrected=False init_id=11 thermostability +0.3108->+0.3716 (d=+0.0608) pppl=19.87 dloss=0.6515
+[exp-b] dir=up alpha=0.25 corrected=False init_id=12 thermostability +0.3265->+0.3333 (d=+0.0068) pppl=14.80 dloss=0.7755
+[exp-b] dir=up alpha=0.25 corrected=False init_id=13 thermostability +0.3056->+0.3958 (d=+0.0903) pppl=16.81 dloss=0.6446
+[exp-b] dir=up alpha=0.25 corrected=False init_id=14 thermostability +0.3162->+0.3162 (d=+0.0000) pppl=11.16 dloss=0.7629
+[exp-b] dir=up alpha=0.25 corrected=True init_id=0 thermostability +0.3226->+0.4710 (d=+0.1484) pppl=15.60 dloss=0.9034
+[exp-b] dir=up alpha=0.25 corrected=True init_id=1 thermostability +0.2991->+0.4019 (d=+0.1028) pppl=16.95 dloss=0.8288
+[exp-b] dir=up alpha=0.25 corrected=True init_id=2 thermostability +0.2846->+0.5385 (d=+0.2538) pppl=14.71 dloss=0.8554
+[exp-b] dir=up alpha=0.25 corrected=True init_id=3 thermostability +0.3198->+0.5787 (d=+0.2589) pppl=12.89 dloss=0.8080
+[exp-b] dir=up alpha=0.25 corrected=True init_id=4 thermostability +0.3362->+0.4655 (d=+0.1293) pppl=14.85 dloss=0.7640
+[exp-b] dir=up alpha=0.25 corrected=True init_id=5 thermostability +0.2810->+0.5098 (d=+0.2288) pppl=13.84 dloss=0.7463
+[exp-b] dir=up alpha=0.25 corrected=True init_id=6 thermostability +0.2373->+0.5198 (d=+0.2825) pppl=14.45 dloss=0.7752
+[exp-b] dir=up alpha=0.25 corrected=True init_id=7 thermostability +0.3223->+0.4628 (d=+0.1405) pppl=16.87 dloss=0.7002
+[exp-b] dir=up alpha=0.25 corrected=True init_id=8 thermostability +0.3418->+0.5380 (d=+0.1962) pppl=12.92 dloss=0.8344
+[exp-b] dir=up alpha=0.25 corrected=True init_id=9 thermostability +0.1807->+0.5181 (d=+0.3373) pppl=12.62 dloss=0.8352
+[exp-b] dir=up alpha=0.25 corrected=True init_id=10 thermostability +0.3364->+0.5000 (d=+0.1636) pppl=18.13 dloss=0.7330
+[exp-b] dir=up alpha=0.25 corrected=True init_id=11 thermostability +0.3108->+0.5473 (d=+0.2365) pppl=15.75 dloss=0.7909
+[exp-b] dir=up alpha=0.25 corrected=True init_id=12 thermostability +0.3265->+0.5714 (d=+0.2449) pppl=12.56 dloss=0.8583
+[exp-b] dir=up alpha=0.25 corrected=True init_id=13 thermostability +0.3056->+0.6250 (d=+0.3194) pppl=12.99 dloss=0.7687
+[exp-b] dir=up alpha=0.25 corrected=True init_id=14 thermostability +0.3162->+0.5726 (d=+0.2564) pppl=13.59 dloss=0.7602
+[exp-b] dir=up alpha=1.0 corrected=False init_id=0 thermostability +0.3226->+0.6129 (d=+0.2903) pppl=15.28 dloss=0.7120
+[exp-b] dir=up alpha=1.0 corrected=False init_id=1 thermostability +0.2991->+0.5701 (d=+0.2710) pppl=12.27 dloss=0.6975
+[exp-b] dir=up alpha=1.0 corrected=False init_id=2 thermostability +0.2846->+0.5000 (d=+0.2154) pppl=14.76 dloss=0.6843
+[exp-b] dir=up alpha=1.0 corrected=False init_id=3 thermostability +0.3198->+0.4416 (d=+0.1218) pppl=12.92 dloss=0.7196
+[exp-b] dir=up alpha=1.0 corrected=False init_id=4 thermostability +0.3362->+0.4569 (d=+0.1207) pppl=16.14 dloss=0.6657
+[exp-b] dir=up alpha=1.0 corrected=False init_id=5 thermostability +0.2810->+0.3987 (d=+0.1176) pppl=16.62 dloss=0.6771
+[exp-b] dir=up alpha=1.0 corrected=False init_id=6 thermostability +0.2373->+0.4294 (d=+0.1921) pppl=18.16 dloss=0.6956
+[exp-b] dir=up alpha=1.0 corrected=False init_id=7 thermostability +0.3223->+0.5124 (d=+0.1901) pppl=14.88 dloss=0.7289
+[exp-b] dir=up alpha=1.0 corrected=False init_id=8 thermostability +0.3418->+0.6013 (d=+0.2595) pppl=11.95 dloss=0.6787
+[exp-b] dir=up alpha=1.0 corrected=False init_id=9 thermostability +0.1807->+0.6145 (d=+0.4337) pppl=9.91 dloss=0.7607
+[exp-b] dir=up alpha=1.0 corrected=False init_id=10 thermostability +0.3364->+0.4545 (d=+0.1182) pppl=14.79 dloss=0.6575
+[exp-b] dir=up alpha=1.0 corrected=False init_id=11 thermostability +0.3108->+0.6486 (d=+0.3378) pppl=8.84 dloss=0.8405
+[exp-b] dir=up alpha=1.0 corrected=False init_id=12 thermostability +0.3265->+0.5170 (d=+0.1905) pppl=11.57 dloss=0.7120
+[exp-b] dir=up alpha=1.0 corrected=False init_id=13 thermostability +0.3056->+0.5208 (d=+0.2153) pppl=14.92 dloss=0.7930
+[exp-b] dir=up alpha=1.0 corrected=False init_id=14 thermostability +0.3162->+0.6154 (d=+0.2991) pppl=10.63 dloss=0.7901
+[exp-b] dir=up alpha=1.0 corrected=True init_id=0 thermostability +0.3226->+0.5290 (d=+0.2065) pppl=14.40 dloss=0.6836
+[exp-b] dir=up alpha=1.0 corrected=True init_id=1 thermostability +0.2991->+0.6916 (d=+0.3925) pppl=13.72 dloss=0.8022
+[exp-b] dir=up alpha=1.0 corrected=True init_id=2 thermostability +0.2846->+0.5769 (d=+0.2923) pppl=15.19 dloss=0.7502
+[exp-b] dir=up alpha=1.0 corrected=True init_id=3 thermostability +0.3198->+0.6091 (d=+0.2893) pppl=14.47 dloss=0.8273
+[exp-b] dir=up alpha=1.0 corrected=True init_id=4 thermostability +0.3362->+0.7069 (d=+0.3707) pppl=11.66 dloss=0.7917
+[exp-b] dir=up alpha=1.0 corrected=True init_id=5 thermostability +0.2810->+0.5948 (d=+0.3137) pppl=13.78 dloss=0.7744
+[exp-b] dir=up alpha=1.0 corrected=True init_id=6 thermostability +0.2373->+0.5876 (d=+0.3503) pppl=14.14 dloss=0.7871
+[exp-b] dir=up alpha=1.0 corrected=True init_id=7 thermostability +0.3223->+0.6446 (d=+0.3223) pppl=11.80 dloss=0.7810
+[exp-b] dir=up alpha=1.0 corrected=True init_id=8 thermostability +0.3418->+0.6203 (d=+0.2785) pppl=11.74 dloss=0.8006
+[exp-b] dir=up alpha=1.0 corrected=True init_id=9 thermostability +0.1807->+0.6747 (d=+0.4940) pppl=11.73 dloss=0.8078
+[exp-b] dir=up alpha=1.0 corrected=True init_id=10 thermostability +0.3364->+0.6273 (d=+0.2909) pppl=12.71 dloss=0.7719
+[exp-b] dir=up alpha=1.0 corrected=True init_id=11 thermostability +0.3108->+0.6014 (d=+0.2905) pppl=13.80 dloss=0.8186
+[exp-b] dir=up alpha=1.0 corrected=True init_id=12 thermostability +0.3265->+0.6190 (d=+0.2925) pppl=12.81 dloss=0.8092
+[exp-b] dir=up alpha=1.0 corrected=True init_id=13 thermostability +0.3056->+0.6389 (d=+0.3333) pppl=13.21 dloss=0.8056
+[exp-b] dir=up alpha=1.0 corrected=True init_id=14 thermostability +0.3162->+0.5470 (d=+0.2308) pppl=17.64 dloss=0.7142
+[exp-b] dir=up alpha=2.0 corrected=False init_id=0 thermostability +0.3226->+0.8968 (d=+0.5742) pppl=2.55 dloss=0.9314
+[exp-b] dir=up alpha=2.0 corrected=False init_id=1 thermostability +0.2991->+0.8972 (d=+0.5981) pppl=2.31 dloss=0.9331
+[exp-b] dir=up alpha=2.0 corrected=False init_id=2 thermostability +0.2846->+0.8846 (d=+0.6000) pppl=2.19 dloss=0.9445
+[exp-b] dir=up alpha=2.0 corrected=False init_id=3 thermostability +0.3198->+0.9036 (d=+0.5838) pppl=2.42 dloss=1.0239
+[exp-b] dir=up alpha=2.0 corrected=False init_id=4 thermostability +0.3362->+0.8103 (d=+0.4741) pppl=2.91 dloss=0.9074
+[exp-b] dir=up alpha=2.0 corrected=False init_id=5 thermostability +0.2810->+0.8431 (d=+0.5621) pppl=3.00 dloss=0.9215
+[exp-b] dir=up alpha=2.0 corrected=False init_id=6 thermostability +0.2373->+0.8305 (d=+0.5932) pppl=2.51 dloss=0.9604
+[exp-b] dir=up alpha=2.0 corrected=False init_id=7 thermostability +0.3223->+0.8843 (d=+0.5620) pppl=2.51 dloss=0.9382
+[exp-b] dir=up alpha=2.0 corrected=False init_id=8 thermostability +0.3418->+0.9177 (d=+0.5759) pppl=2.35 dloss=0.9657
+[exp-b] dir=up alpha=2.0 corrected=False init_id=9 thermostability +0.1807->+0.7952 (d=+0.6145) pppl=2.68 dloss=0.9632
+[exp-b] dir=up alpha=2.0 corrected=False init_id=10 thermostability +0.3364->+0.8909 (d=+0.5545) pppl=2.56 dloss=0.8902
+[exp-b] dir=up alpha=2.0 corrected=False init_id=11 thermostability +0.3108->+0.8514 (d=+0.5405) pppl=2.75 dloss=0.9302
+[exp-b] dir=up alpha=2.0 corrected=False init_id=12 thermostability +0.3265->+0.8435 (d=+0.5170) pppl=3.05 dloss=0.9203
+[exp-b] dir=up alpha=2.0 corrected=False init_id=13 thermostability +0.3056->+0.8750 (d=+0.5694) pppl=2.62 dloss=0.9142
+[exp-b] dir=up alpha=2.0 corrected=False init_id=14 thermostability +0.3162->+0.8974 (d=+0.5812) pppl=2.40 dloss=0.9151
+[exp-b] dir=up alpha=2.0 corrected=True init_id=0 thermostability +0.3226->+0.5742 (d=+0.2516) pppl=16.16 dloss=0.7865
+[exp-b] dir=up alpha=2.0 corrected=True init_id=1 thermostability +0.2991->+0.5981 (d=+0.2991) pppl=15.80 dloss=0.8306
+[exp-b] dir=up alpha=2.0 corrected=True init_id=2 thermostability +0.2846->+0.6077 (d=+0.3231) pppl=14.15 dloss=0.8394
+[exp-b] dir=up alpha=2.0 corrected=True init_id=3 thermostability +0.3198->+0.6244 (d=+0.3046) pppl=13.08 dloss=0.8134
+[exp-b] dir=up alpha=2.0 corrected=True init_id=4 thermostability +0.3362->+0.6121 (d=+0.2759) pppl=15.85 dloss=0.8362
+[exp-b] dir=up alpha=2.0 corrected=True init_id=5 thermostability +0.2810->+0.7059 (d=+0.4248) pppl=12.18 dloss=0.7631
+[exp-b] dir=up alpha=2.0 corrected=True init_id=6 thermostability +0.2373->+0.6158 (d=+0.3785) pppl=14.19 dloss=0.8234
+[exp-b] dir=up alpha=2.0 corrected=True init_id=7 thermostability +0.3223->+0.5702 (d=+0.2479) pppl=12.59 dloss=0.8658
+[exp-b] dir=up alpha=2.0 corrected=True init_id=8 thermostability +0.3418->+0.7405 (d=+0.3987) pppl=10.60 dloss=0.8100
+[exp-b] dir=up alpha=2.0 corrected=True init_id=9 thermostability +0.1807->+0.5964 (d=+0.4157) pppl=14.00 dloss=0.7268
+[exp-b] dir=up alpha=2.0 corrected=True init_id=10 thermostability +0.3364->+0.6273 (d=+0.2909) pppl=14.45 dloss=0.7806
+[exp-b] dir=up alpha=2.0 corrected=True init_id=11 thermostability +0.3108->+0.6284 (d=+0.3176) pppl=14.61 dloss=0.7968
+[exp-b] dir=up alpha=2.0 corrected=True init_id=12 thermostability +0.3265->+0.6599 (d=+0.3333) pppl=12.55 dloss=0.8003
+[exp-b] dir=up alpha=2.0 corrected=True init_id=13 thermostability +0.3056->+0.7014 (d=+0.3958) pppl=11.77 dloss=0.8130
+[exp-b] dir=up alpha=2.0 corrected=True init_id=14 thermostability +0.3162->+0.6325 (d=+0.3162) pppl=12.54 dloss=0.8622
+[exp-b] dir=down alpha=0.0 corrected=False init_id=0 thermostability +0.4576->+0.4802 (d=+0.0226) pppl=13.29 dloss=0.8507
+[exp-b] dir=down alpha=0.0 corrected=False init_id=1 thermostability +0.4293->+0.4346 (d=+0.0052) pppl=16.70 dloss=0.6425
+[exp-b] dir=down alpha=0.0 corrected=False init_id=2 thermostability +0.4274->+0.4597 (d=+0.0323) pppl=15.96 dloss=0.8424
+[exp-b] dir=down alpha=0.0 corrected=False init_id=3 thermostability +0.4485->+0.3758 (d=-0.0727) pppl=19.03 dloss=0.6908
+[exp-b] dir=down alpha=0.0 corrected=False init_id=4 thermostability +0.4703->+0.3730 (d=-0.0973) pppl=9.06 dloss=1.0067
+[exp-b] dir=down alpha=0.0 corrected=False init_id=5 thermostability +0.4318->+0.3485 (d=-0.0833) pppl=13.21 dloss=0.6783
+[exp-b] dir=down alpha=0.0 corrected=False init_id=6 thermostability +0.4681->+0.4255 (d=-0.0426) pppl=14.88 dloss=0.9676
+[exp-b] dir=down alpha=0.0 corrected=False init_id=7 thermostability +0.4882->+0.3937 (d=-0.0945) pppl=14.94 dloss=0.8625
+[exp-b] dir=down alpha=0.0 corrected=False init_id=8 thermostability +0.4466->+0.3689 (d=-0.0777) pppl=15.13 dloss=0.7188
+[exp-b] dir=down alpha=0.0 corrected=False init_id=9 thermostability +0.4286->+0.4226 (d=-0.0060) pppl=13.92 dloss=0.7410
+[exp-b] dir=down alpha=0.0 corrected=False init_id=10 thermostability +0.4497->+0.4233 (d=-0.0265) pppl=13.79 dloss=0.6440
+[exp-b] dir=down alpha=0.0 corrected=False init_id=11 thermostability +0.4309->+0.3902 (d=-0.0407) pppl=18.60 dloss=0.6517
+[exp-b] dir=down alpha=0.0 corrected=False init_id=12 thermostability +0.4483->+0.3851 (d=-0.0632) pppl=7.18 dloss=1.0552
+[exp-b] dir=down alpha=0.0 corrected=False init_id=13 thermostability +0.4231->+0.4923 (d=+0.0692) pppl=12.03 dloss=0.8724
+[exp-b] dir=down alpha=0.0 corrected=False init_id=14 thermostability +0.4698->+0.5302 (d=+0.0604) pppl=12.32 dloss=0.8316
+[exp-b] dir=down alpha=0.0 corrected=True init_id=0 thermostability +0.4576->+0.4576 (d=+0.0000) pppl=14.33 dloss=0.8554
+[exp-b] dir=down alpha=0.0 corrected=True init_id=1 thermostability +0.4293->+0.4660 (d=+0.0366) pppl=15.58 dloss=0.8402
+[exp-b] dir=down alpha=0.0 corrected=True init_id=2 thermostability +0.4274->+0.4597 (d=+0.0323) pppl=12.02 dloss=0.8696
+[exp-b] dir=down alpha=0.0 corrected=True init_id=3 thermostability +0.4485->+0.4182 (d=-0.0303) pppl=16.41 dloss=0.7679
+[exp-b] dir=down alpha=0.0 corrected=True init_id=4 thermostability +0.4703->+0.4378 (d=-0.0324) pppl=15.33 dloss=0.8601
+[exp-b] dir=down alpha=0.0 corrected=True init_id=5 thermostability +0.4318->+0.5606 (d=+0.1288) pppl=11.11 dloss=0.8115
+[exp-b] dir=down alpha=0.0 corrected=True init_id=6 thermostability +0.4681->+0.5035 (d=+0.0355) pppl=11.57 dloss=0.9081
+[exp-b] dir=down alpha=0.0 corrected=True init_id=7 thermostability +0.4882->+0.4882 (d=+0.0000) pppl=13.39 dloss=0.8706
+[exp-b] dir=down alpha=0.0 corrected=True init_id=8 thermostability +0.4466->+0.4854 (d=+0.0388) pppl=16.57 dloss=0.8125
+[exp-b] dir=down alpha=0.0 corrected=True init_id=9 thermostability +0.4286->+0.4226 (d=-0.0060) pppl=14.48 dloss=0.7281
+[exp-b] dir=down alpha=0.0 corrected=True init_id=10 thermostability +0.4497->+0.4444 (d=-0.0053) pppl=12.24 dloss=0.7221
+[exp-b] dir=down alpha=0.0 corrected=True init_id=11 thermostability +0.4309->+0.4228 (d=-0.0081) pppl=14.18 dloss=0.7332
+[exp-b] dir=down alpha=0.0 corrected=True init_id=12 thermostability +0.4483->+0.4540 (d=+0.0057) pppl=10.66 dloss=1.0078
+[exp-b] dir=down alpha=0.0 corrected=True init_id=13 thermostability +0.4231->+0.5000 (d=+0.0769) pppl=12.22 dloss=0.9314
+[exp-b] dir=down alpha=0.0 corrected=True init_id=14 thermostability +0.4698->+0.4430 (d=-0.0268) pppl=12.05 dloss=0.8912
+[exp-b] dir=down alpha=0.05 corrected=False init_id=0 thermostability +0.4576->+0.4011 (d=-0.0565) pppl=13.11 dloss=0.8927
+[exp-b] dir=down alpha=0.05 corrected=False init_id=1 thermostability +0.4293->+0.3874 (d=-0.0419) pppl=17.75 dloss=0.7203
+[exp-b] dir=down alpha=0.05 corrected=False init_id=2 thermostability +0.4274->+0.3871 (d=-0.0403) pppl=15.05 dloss=0.7879
+[exp-b] dir=down alpha=0.05 corrected=False init_id=3 thermostability +0.4485->+0.4182 (d=-0.0303) pppl=11.94 dloss=0.7419
+[exp-b] dir=down alpha=0.05 corrected=False init_id=4 thermostability +0.4703->+0.3297 (d=-0.1405) pppl=11.80 dloss=0.7924
+[exp-b] dir=down alpha=0.05 corrected=False init_id=5 thermostability +0.4318->+0.3712 (d=-0.0606) pppl=14.73 dloss=0.6828
+[exp-b] dir=down alpha=0.05 corrected=False init_id=6 thermostability +0.4681->+0.3972 (d=-0.0709) pppl=17.68 dloss=0.6737
+[exp-b] dir=down alpha=0.05 corrected=False init_id=7 thermostability +0.4882->+0.5276 (d=+0.0394) pppl=15.28 dloss=0.9372
+[exp-b] dir=down alpha=0.05 corrected=False init_id=8 thermostability +0.4466->+0.4078 (d=-0.0388) pppl=16.47 dloss=0.6586
+[exp-b] dir=down alpha=0.05 corrected=False init_id=9 thermostability +0.4286->+0.4107 (d=-0.0179) pppl=13.24 dloss=0.6526
+[exp-b] dir=down alpha=0.05 corrected=False init_id=10 thermostability +0.4497->+0.3968 (d=-0.0529) pppl=17.63 dloss=0.6252
+[exp-b] dir=down alpha=0.05 corrected=False init_id=11 thermostability +0.4309->+0.2927 (d=-0.1382) pppl=17.64 dloss=0.6641
+[exp-b] dir=down alpha=0.05 corrected=False init_id=12 thermostability +0.4483->+0.4598 (d=+0.0115) pppl=6.49 dloss=0.9531
+[exp-b] dir=down alpha=0.05 corrected=False init_id=13 thermostability +0.4231->+0.4538 (d=+0.0308) pppl=13.77 dloss=0.8737
+[exp-b] dir=down alpha=0.05 corrected=False init_id=14 thermostability +0.4698->+0.5369 (d=+0.0671) pppl=14.25 dloss=0.7915
+[exp-b] dir=down alpha=0.05 corrected=True init_id=0 thermostability +0.4576->+0.4689 (d=+0.0113) pppl=14.83 dloss=0.8281
+[exp-b] dir=down alpha=0.05 corrected=True init_id=1 thermostability +0.4293->+0.4136 (d=-0.0157) pppl=15.31 dloss=0.7428
+[exp-b] dir=down alpha=0.05 corrected=True init_id=2 thermostability +0.4274->+0.4435 (d=+0.0161) pppl=16.51 dloss=0.7473
+[exp-b] dir=down alpha=0.05 corrected=True init_id=3 thermostability +0.4485->+0.5091 (d=+0.0606) pppl=13.80 dloss=0.8250
+[exp-b] dir=down alpha=0.05 corrected=True init_id=4 thermostability +0.4703->+0.4486 (d=-0.0216) pppl=13.40 dloss=0.6553
+[exp-b] dir=down alpha=0.05 corrected=True init_id=5 thermostability +0.4318->+0.4773 (d=+0.0455) pppl=13.21 dloss=0.8949
+[exp-b] dir=down alpha=0.05 corrected=True init_id=6 thermostability +0.4681->+0.3617 (d=-0.1064) pppl=15.17 dloss=0.8118
+[exp-b] dir=down alpha=0.05 corrected=True init_id=7 thermostability +0.4882->+0.5039 (d=+0.0157) pppl=12.35 dloss=0.8358
+[exp-b] dir=down alpha=0.05 corrected=True init_id=8 thermostability +0.4466->+0.4854 (d=+0.0388) pppl=15.28 dloss=0.8285
+[exp-b] dir=down alpha=0.05 corrected=True init_id=9 thermostability +0.4286->+0.3512 (d=-0.0774) pppl=16.24 dloss=0.7273
+[exp-b] dir=down alpha=0.05 corrected=True init_id=10 thermostability +0.4497->+0.4603 (d=+0.0106) pppl=13.08 dloss=0.8017
+[exp-b] dir=down alpha=0.05 corrected=True init_id=11 thermostability +0.4309->+0.4959 (d=+0.0650) pppl=17.54 dloss=0.8020
+[exp-b] dir=down alpha=0.05 corrected=True init_id=12 thermostability +0.4483->+0.5000 (d=+0.0517) pppl=14.64 dloss=0.7231
+[exp-b] dir=down alpha=0.05 corrected=True init_id=13 thermostability +0.4231->+0.4308 (d=+0.0077) pppl=12.47 dloss=0.8943
+[exp-b] dir=down alpha=0.05 corrected=True init_id=14 thermostability +0.4698->+0.3893 (d=-0.0805) pppl=12.74 dloss=0.8903
+[exp-b] dir=down alpha=0.25 corrected=False init_id=0 thermostability +0.4576->+0.4746 (d=+0.0169) pppl=13.73 dloss=1.1221
+[exp-b] dir=down alpha=0.25 corrected=False init_id=1 thermostability +0.4293->+0.4398 (d=+0.0105) pppl=18.03 dloss=0.6443
+[exp-b] dir=down alpha=0.25 corrected=False init_id=2 thermostability +0.4274->+0.3871 (d=-0.0403) pppl=12.97 dloss=0.6701
+[exp-b] dir=down alpha=0.25 corrected=False init_id=3 thermostability +0.4485->+0.3879 (d=-0.0606) pppl=17.28 dloss=0.6551
+[exp-b] dir=down alpha=0.25 corrected=False init_id=4 thermostability +0.4703->+0.3838 (d=-0.0865) pppl=9.72 dloss=0.9852
+[exp-b] dir=down alpha=0.25 corrected=False init_id=5 thermostability +0.4318->+0.3561 (d=-0.0758) pppl=11.20 dloss=0.7770
+[exp-b] dir=down alpha=0.25 corrected=False init_id=6 thermostability +0.4681->+0.3759 (d=-0.0922) pppl=14.09 dloss=0.8508
+[exp-b] dir=down alpha=0.25 corrected=False init_id=7 thermostability +0.4882->+0.5039 (d=+0.0157) pppl=12.45 dloss=0.8856
+[exp-b] dir=down alpha=0.25 corrected=False init_id=8 thermostability +0.4466->+0.4563 (d=+0.0097) pppl=15.38 dloss=0.8825
+[exp-b] dir=down alpha=0.25 corrected=False init_id=9 thermostability +0.4286->+0.3333 (d=-0.0952) pppl=13.38 dloss=0.7536
+[exp-b] dir=down alpha=0.25 corrected=False init_id=10 thermostability +0.4497->+0.3122 (d=-0.1376) pppl=17.56 dloss=0.6824
+[exp-b] dir=down alpha=0.25 corrected=False init_id=11 thermostability +0.4309->+0.3984 (d=-0.0325) pppl=18.24 dloss=0.9662
+[exp-b] dir=down alpha=0.25 corrected=False init_id=12 thermostability +0.4483->+0.4655 (d=+0.0172) pppl=6.93 dloss=0.9956
+[exp-b] dir=down alpha=0.25 corrected=False init_id=13 thermostability +0.4231->+0.4231 (d=+0.0000) pppl=13.81 dloss=0.7772
+[exp-b] dir=down alpha=0.25 corrected=False init_id=14 thermostability +0.4698->+0.4631 (d=-0.0067) pppl=14.02 dloss=0.8401
+[exp-b] dir=down alpha=0.25 corrected=True init_id=0 thermostability +0.4576->+0.4294 (d=-0.0282) pppl=13.60 dloss=0.8665
+[exp-b] dir=down alpha=0.25 corrected=True init_id=1 thermostability +0.4293->+0.2932 (d=-0.1361) pppl=15.84 dloss=0.6471
+[exp-b] dir=down alpha=0.25 corrected=True init_id=2 thermostability +0.4274->+0.3145 (d=-0.1129) pppl=13.22 dloss=0.8310
+[exp-b] dir=down alpha=0.25 corrected=True init_id=3 thermostability +0.4485->+0.3394 (d=-0.1091) pppl=17.10 dloss=0.6494
+[exp-b] dir=down alpha=0.25 corrected=True init_id=4 thermostability +0.4703->+0.3027 (d=-0.1676) pppl=15.55 dloss=0.6511
+[exp-b] dir=down alpha=0.25 corrected=True init_id=5 thermostability +0.4318->+0.3106 (d=-0.1212) pppl=13.79 dloss=0.7555
+[exp-b] dir=down alpha=0.25 corrected=True init_id=6 thermostability +0.4681->+0.2695 (d=-0.1986) pppl=13.26 dloss=0.8308
+[exp-b] dir=down alpha=0.25 corrected=True init_id=7 thermostability +0.4882->+0.2992 (d=-0.1890) pppl=15.38 dloss=0.7447
+[exp-b] dir=down alpha=0.25 corrected=True init_id=8 thermostability +0.4466->+0.3301 (d=-0.1165) pppl=14.02 dloss=0.8210
+[exp-b] dir=down alpha=0.25 corrected=True init_id=9 thermostability +0.4286->+0.3095 (d=-0.1190) pppl=15.32 dloss=0.6995
+[exp-b] dir=down alpha=0.25 corrected=True init_id=10 thermostability +0.4497->+0.4656 (d=+0.0159) pppl=15.33 dloss=0.6514
+[exp-b] dir=down alpha=0.25 corrected=True init_id=11 thermostability +0.4309->+0.3008 (d=-0.1301) pppl=15.68 dloss=0.8951
+[exp-b] dir=down alpha=0.25 corrected=True init_id=12 thermostability +0.4483->+0.3908 (d=-0.0575) pppl=15.02 dloss=0.7446
+[exp-b] dir=down alpha=0.25 corrected=True init_id=13 thermostability +0.4231->+0.2538 (d=-0.1692) pppl=15.28 dloss=0.7924
+[exp-b] dir=down alpha=0.25 corrected=True init_id=14 thermostability +0.4698->+0.3826 (d=-0.0872) pppl=13.58 dloss=0.8493
+[exp-b] dir=down alpha=1.0 corrected=False init_id=0 thermostability +0.4576->+0.2825 (d=-0.1751) pppl=17.42 dloss=0.7352
+[exp-b] dir=down alpha=1.0 corrected=False init_id=1 thermostability +0.4293->+0.3822 (d=-0.0471) pppl=19.12 dloss=0.7210
+[exp-b] dir=down alpha=1.0 corrected=False init_id=2 thermostability +0.4274->+0.2903 (d=-0.1371) pppl=14.69 dloss=0.7299
+[exp-b] dir=down alpha=1.0 corrected=False init_id=3 thermostability +0.4485->+0.2061 (d=-0.2424) pppl=15.25 dloss=0.7227
+[exp-b] dir=down alpha=1.0 corrected=False init_id=4 thermostability +0.4703->+0.3135 (d=-0.1568) pppl=10.07 dloss=0.7196
+[exp-b] dir=down alpha=1.0 corrected=False init_id=5 thermostability +0.4318->+0.2803 (d=-0.1515) pppl=9.86 dloss=0.7490
+[exp-b] dir=down alpha=1.0 corrected=False init_id=6 thermostability +0.4681->+0.2766 (d=-0.1915) pppl=15.14 dloss=0.6974
+[exp-b] dir=down alpha=1.0 corrected=False init_id=7 thermostability +0.4882->+0.4094 (d=-0.0787) pppl=14.77 dloss=0.7674
+[exp-b] dir=down alpha=1.0 corrected=False init_id=8 thermostability +0.4466->+0.3398 (d=-0.1068) pppl=14.83 dloss=0.7454
+[exp-b] dir=down alpha=1.0 corrected=False init_id=9 thermostability +0.4286->+0.2024 (d=-0.2262) pppl=11.14 dloss=0.7159
+[exp-b] dir=down alpha=1.0 corrected=False init_id=10 thermostability +0.4497->+0.3228 (d=-0.1270) pppl=17.81 dloss=0.6851
+[exp-b] dir=down alpha=1.0 corrected=False init_id=11 thermostability +0.4309->+0.3252 (d=-0.1057) pppl=19.19 dloss=0.6490
+[exp-b] dir=down alpha=1.0 corrected=False init_id=12 thermostability +0.4483->+0.3851 (d=-0.0632) pppl=11.46 dloss=0.8006
+[exp-b] dir=down alpha=1.0 corrected=False init_id=13 thermostability +0.4231->+0.4000 (d=-0.0231) pppl=16.88 dloss=0.6558
+[exp-b] dir=down alpha=1.0 corrected=False init_id=14 thermostability +0.4698->+0.3087 (d=-0.1611) pppl=17.34 dloss=0.7216
+[exp-b] dir=down alpha=1.0 corrected=True init_id=0 thermostability +0.4576->+0.1921 (d=-0.2655) pppl=13.30 dloss=0.7157
+[exp-b] dir=down alpha=1.0 corrected=True init_id=1 thermostability +0.4293->+0.1152 (d=-0.3141) pppl=12.06 dloss=0.7225
+[exp-b] dir=down alpha=1.0 corrected=True init_id=2 thermostability +0.4274->+0.1774 (d=-0.2500) pppl=11.72 dloss=0.7515
+[exp-b] dir=down alpha=1.0 corrected=True init_id=3 thermostability +0.4485->+0.1394 (d=-0.3091) pppl=14.18 dloss=0.7019
+[exp-b] dir=down alpha=1.0 corrected=True init_id=4 thermostability +0.4703->+0.1730 (d=-0.2973) pppl=9.94 dloss=0.7535
+[exp-b] dir=down alpha=1.0 corrected=True init_id=5 thermostability +0.4318->+0.1136 (d=-0.3182) pppl=9.77 dloss=0.8624
+[exp-b] dir=down alpha=1.0 corrected=True init_id=6 thermostability +0.4681->+0.1915 (d=-0.2766) pppl=11.76 dloss=0.7161
+[exp-b] dir=down alpha=1.0 corrected=True init_id=7 thermostability +0.4882->+0.2283 (d=-0.2598) pppl=13.02 dloss=0.7117
+[exp-b] dir=down alpha=1.0 corrected=True init_id=8 thermostability +0.4466->+0.1553 (d=-0.2913) pppl=12.07 dloss=0.7354
+[exp-b] dir=down alpha=1.0 corrected=True init_id=9 thermostability +0.4286->+0.1548 (d=-0.2738) pppl=12.22 dloss=0.7004
+[exp-b] dir=down alpha=1.0 corrected=True init_id=10 thermostability +0.4497->+0.0899 (d=-0.3598) pppl=14.00 dloss=0.7232
+[exp-b] dir=down alpha=1.0 corrected=True init_id=11 thermostability +0.4309->+0.1463 (d=-0.2846) pppl=11.67 dloss=0.8097
+[exp-b] dir=down alpha=1.0 corrected=True init_id=12 thermostability +0.4483->+0.1207 (d=-0.3276) pppl=10.67 dloss=0.7263
+[exp-b] dir=down alpha=1.0 corrected=True init_id=13 thermostability +0.4231->+0.2000 (d=-0.2231) pppl=13.24 dloss=0.7335
+[exp-b] dir=down alpha=1.0 corrected=True init_id=14 thermostability +0.4698->+0.1275 (d=-0.3423) pppl=13.64 dloss=0.7071
+[exp-b] dir=down alpha=2.0 corrected=False init_id=0 thermostability +0.4576->+0.2938 (d=-0.1638) pppl=11.04 dloss=0.7957
+[exp-b] dir=down alpha=2.0 corrected=False init_id=1 thermostability +0.4293->+0.4293 (d=+0.0000) pppl=9.96 dloss=0.8192
+[exp-b] dir=down alpha=2.0 corrected=False init_id=2 thermostability +0.4274->+0.0887 (d=-0.3387) pppl=10.37 dloss=0.7688
+[exp-b] dir=down alpha=2.0 corrected=False init_id=3 thermostability +0.4485->+0.2788 (d=-0.1697) pppl=10.31 dloss=0.7806
+[exp-b] dir=down alpha=2.0 corrected=False init_id=4 thermostability +0.4703->+0.0973 (d=-0.3730) pppl=7.73 dloss=0.7786
+[exp-b] dir=down alpha=2.0 corrected=False init_id=5 thermostability +0.4318->+0.0530 (d=-0.3788) pppl=10.69 dloss=0.8004
+[exp-b] dir=down alpha=2.0 corrected=False init_id=6 thermostability +0.4681->+0.3546 (d=-0.1135) pppl=9.91 dloss=0.8245
+[exp-b] dir=down alpha=2.0 corrected=False init_id=7 thermostability +0.4882->+0.1496 (d=-0.3386) pppl=9.80 dloss=0.8315
+[exp-b] dir=down alpha=2.0 corrected=False init_id=8 thermostability +0.4466->+0.3301 (d=-0.1165) pppl=14.25 dloss=0.8056
+[exp-b] dir=down alpha=2.0 corrected=False init_id=9 thermostability +0.4286->+0.1310 (d=-0.2976) pppl=9.46 dloss=0.7692
+[exp-b] dir=down alpha=2.0 corrected=False init_id=10 thermostability +0.4497->+0.1852 (d=-0.2646) pppl=15.45 dloss=0.6822
+[exp-b] dir=down alpha=2.0 corrected=False init_id=11 thermostability +0.4309->+0.3496 (d=-0.0813) pppl=13.66 dloss=0.7874
+[exp-b] dir=down alpha=2.0 corrected=False init_id=12 thermostability +0.4483->+0.1149 (d=-0.3333) pppl=9.88 dloss=0.8022
+[exp-b] dir=down alpha=2.0 corrected=False init_id=13 thermostability +0.4231->+0.3231 (d=-0.1000) pppl=12.00 dloss=0.8025
+[exp-b] dir=down alpha=2.0 corrected=False init_id=14 thermostability +0.4698->+0.1678 (d=-0.3020) pppl=11.62 dloss=0.7884
+[exp-b] dir=down alpha=2.0 corrected=True init_id=0 thermostability +0.4576->+0.1469 (d=-0.3107) pppl=11.15 dloss=0.7333
+[exp-b] dir=down alpha=2.0 corrected=True init_id=1 thermostability +0.4293->+0.0995 (d=-0.3298) pppl=11.16 dloss=0.7352
+[exp-b] dir=down alpha=2.0 corrected=True init_id=2 thermostability +0.4274->+0.1452 (d=-0.2823) pppl=12.37 dloss=0.6969
+[exp-b] dir=down alpha=2.0 corrected=True init_id=3 thermostability +0.4485->+0.0848 (d=-0.3636) pppl=12.18 dloss=0.7451
+[exp-b] dir=down alpha=2.0 corrected=True init_id=4 thermostability +0.4703->+0.1514 (d=-0.3189) pppl=9.37 dloss=0.7529
+[exp-b] dir=down alpha=2.0 corrected=True init_id=5 thermostability +0.4318->+0.1288 (d=-0.3030) pppl=9.67 dloss=0.7493
+[exp-b] dir=down alpha=2.0 corrected=True init_id=6 thermostability +0.4681->+0.1064 (d=-0.3617) pppl=12.91 dloss=0.7350
+[exp-b] dir=down alpha=2.0 corrected=True init_id=7 thermostability +0.4882->+0.1024 (d=-0.3858) pppl=13.49 dloss=0.7090
+[exp-b] dir=down alpha=2.0 corrected=True init_id=8 thermostability +0.4466->+0.1165 (d=-0.3301) pppl=8.79 dloss=0.7645
+[exp-b] dir=down alpha=2.0 corrected=True init_id=9 thermostability +0.4286->+0.0952 (d=-0.3333) pppl=9.07 dloss=0.7882
+[exp-b] dir=down alpha=2.0 corrected=True init_id=10 thermostability +0.4497->+0.1164 (d=-0.3333) pppl=11.47 dloss=0.7716
+[exp-b] dir=down alpha=2.0 corrected=True init_id=11 thermostability +0.4309->+0.1057 (d=-0.3252) pppl=12.36 dloss=0.7583
+[exp-b] dir=down alpha=2.0 corrected=True init_id=12 thermostability +0.4483->+0.0977 (d=-0.3506) pppl=10.66 dloss=0.7734
+[exp-b] dir=down alpha=2.0 corrected=True init_id=13 thermostability +0.4231->+0.1154 (d=-0.3077) pppl=10.51 dloss=0.7467
+[exp-b] dir=down alpha=2.0 corrected=True init_id=14 thermostability +0.4698->+0.1678 (d=-0.3020) pppl=14.68 dloss=0.7052
+[steering] mahalanobis filter tau=43.111: 300/300 pass (100.0%)
+[steering] excluded 22/300 degenerate sequences (see is_degenerate_sequence) from Part 3 analysis — still present in expB_diffmean_thermostability.csv for inspection.
+[exp-B] WARNING: rescue sanity check only holds for 41% of 74 comparable GLP-corrected points — the 'rescue' framing needs revisiting (spec Part 3).
+[exp-b/up] paired Wilcoxon alpha=0.0: n=15 mean_delta=+0.0456 p=0.0640
+[exp-b/up] paired Wilcoxon alpha=0.05: n=15 mean_delta=+0.0618 p=0.0159
+[exp-b/up] paired Wilcoxon alpha=0.25: n=15 mean_delta=+0.1546 p=0.0002
+[exp-b/up] paired Wilcoxon alpha=1.0: n=12 mean_delta=+0.1192 p=0.0024
+[exp-b/up] baseline drift (alpha=0.0, NO steering) naive: mean_delta=+0.0658 (n=15)
+[exp-b/up] baseline drift (alpha=0.0, NO steering) corrected: mean_delta=+0.1114 (n=15)
+[exp-b/up] steering-attributable alpha=0.05: naive=+0.0036(n=15,p=0.5509)  corrected=+0.0199(n=15,p=0.3028)  gap=+0.0163(n=15,p=0.6387)
+[exp-b/up] steering-attributable alpha=0.25: naive=-0.0005(n=15,p=0.6378)  corrected=+0.1086(n=15,p=0.0003)  gap=+0.1090(n=15,p=0.0103)
+[exp-b/up] steering-attributable alpha=1.0: naive=+0.1269(n=12,p=0.0005)  corrected=+0.2052(n=15,p=0.0001)  gap=+0.0719(n=12,p=0.0771)
+[exp-b/up] steering-attributable alpha=2.0: corrected=+0.2202(n=15,p=0.0001)
+[exp-b/up] composition distance alpha=0.0: naive=42.84pp  corrected=48.79pp
+[exp-b/up] composition distance alpha=0.05: naive=45.45pp  corrected=49.83pp
+[exp-b/up] composition distance alpha=0.25: naive=42.38pp  corrected=53.72pp
+[exp-b/up] composition distance alpha=1.0: naive=65.57pp  corrected=62.96pp
+[exp-b/up] composition distance alpha=2.0: corrected=64.05pp
+[exp-B_down] WARNING: rescue sanity check only holds for 5% of 74 comparable GLP-corrected points — the 'rescue' framing needs revisiting (spec Part 3).
+[exp-b/down] paired Wilcoxon alpha=0.0: n=15 mean_delta=+0.0440 p=0.0231
+[exp-b/down] paired Wilcoxon alpha=0.05: n=15 mean_delta=+0.0374 p=0.0730
+[exp-b/down] paired Wilcoxon alpha=0.25: n=15 mean_delta=-0.0779 p=0.0054
+[exp-b/down] paired Wilcoxon alpha=1.0: n=13 mean_delta=-0.1534 p=0.0002
+[exp-b/down] paired Wilcoxon alpha=2.0: n=13 mean_delta=-0.1219 p=0.0122
+[exp-b/down] baseline drift (alpha=0.0, NO steering) naive: mean_delta=-0.0276 (n=15)
+[exp-b/down] baseline drift (alpha=0.0, NO steering) corrected: mean_delta=+0.0164 (n=15)
+[exp-b/down] steering-attributable alpha=0.05: naive=-0.0084(n=15,p=0.4543)  corrected=-0.0149(n=15,p=0.4326)  gap=-0.0066(n=15,p=0.6788)
+[exp-b/down] steering-attributable alpha=0.25: naive=-0.0095(n=15,p=0.8469)  corrected=-0.1315(n=15,p=0.0001)  gap=-0.1220(n=15,p=0.0015)
+[exp-b/down] steering-attributable alpha=1.0: naive=-0.1085(n=14,p=0.0019)  corrected=-0.3075(n=14,p=0.0001)  gap=-0.1939(n=13,p=0.0002)
+[exp-b/down] steering-attributable alpha=2.0: naive=-0.1838(n=13,p=0.0002)  corrected=-0.3456(n=15,p=0.0001)  gap=-0.1677(n=13,p=0.0017)
+[exp-b/down] composition distance alpha=0.0: naive=47.89pp  corrected=49.76pp
+[exp-b/down] composition distance alpha=0.05: naive=44.95pp  corrected=51.25pp
+[exp-b/down] composition distance alpha=0.25: naive=46.37pp  corrected=48.96pp
+[exp-b/down] composition distance alpha=1.0: naive=55.60pp  corrected=79.15pp
+[exp-b/down] composition distance alpha=2.0: naive=92.27pp  corrected=86.99pp
+[exp-b] divergence alpha=0.0 naive: raw: up=+0.0658 down=-0.0276 diverg=+0.0935 (n=15/15)
+[exp-b] divergence alpha=0.0 corrected: raw: up=+0.1114 down=+0.0164 diverg=+0.0950 (n=15/15)
+[exp-b] divergence alpha=0.05 naive: raw: up=+0.0694 down=-0.0360 diverg=+0.1054 (n=15/15)  |  attributable: up=+0.0036 down=-0.0084 diverg=+0.0119 (n=15/15)
+[exp-b] divergence alpha=0.05 corrected: raw: up=+0.1312 down=+0.0014 diverg=+0.1298 (n=15/15)  |  attributable: up=+0.0199 down=-0.0149 diverg=+0.0348 (n=15/15)
+[exp-b] divergence alpha=0.25 naive: raw: up=+0.0654 down=-0.0372 diverg=+0.1025 (n=15/15)  |  attributable: up=-0.0005 down=-0.0095 diverg=+0.0090 (n=15/15)
+[exp-b] divergence alpha=0.25 corrected: raw: up=+0.2200 down=-0.1151 diverg=+0.3351 (n=15/15)  |  attributable: up=+0.1086 down=-0.1315 diverg=+0.2400 (n=15/15)
+[exp-b] divergence alpha=1.0 naive: raw: up=+0.1919 down=-0.1312 diverg=+0.3231 (n=12/14)  |  attributable: up=+0.1269 down=-0.1085 diverg=+0.2354 (n=12/14)
+[exp-b] divergence alpha=1.0 corrected: raw: up=+0.3165 down=-0.2904 diverg=+0.6069 (n=15/14)  |  attributable: up=+0.2052 down=-0.3075 diverg=+0.5127 (n=15/14)
+[exp-b] divergence alpha=2.0 corrected: raw: up=+0.3316 down=-0.3292 diverg=+0.6608 (n=15/15)  |  attributable: up=+0.2202 down=-0.3456 diverg=+0.5658 (n=15/15)
+[steering] wrote runs/uniref50_500m_4096_d24_steering/steering_diffmean_thermo_thermostability_mf1/expB_diffmean_thermostability.csv
+[steering] done. outputs under runs/uniref50_500m_4096_d24_steering/steering_diffmean_thermo_thermostability_mf1

@@ -1,0 +1,31 @@
+[loc] corpus: 2416 proteins, 630034 residues, 224 concepts (kept)
+[loc] concept presence: median 9 proteins per concept
+[loc] properties for 2416 proteins
+[loc] 110 winners (101 unique units), 0 random units out of 122880
+[loc] 20 of 224 columns are composition-only (amino_acid_*)
+[loc] pass u=0.9: 101 units
+[loc] u=0.9 draw 1/1 done
+[loc] wrote docs/autointerp/650m_localization_ho_login/explainer_bundle.json (101 units)
+	Command being timed: "python scripts/autointerp_localization.py --config configs/esm650m_100m_4096_d24.yaml --eval-dir /gpfs/scratch/bsc70/bsc070332/glp-prot-data/esm650m_pilot_l18/swissprot/processed --probing /gpfs/projects/bsc70/bsc070332/glp-prot-runs/esm650m_100m_4096_d24/metrics/probing_partial_frozen110.jsonl --out docs/autointerp/650m_localization_ho_login --split test --n-random 0 --n-perm 0 --bundle-only --batch-size 1024"
+	User time (seconds): 164.45
+	System time (seconds): 78.96
+	Percent of CPU this job got: 135%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:59.39
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 11913680
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 1064559
+	Voluntary context switches: 9258
+	Involuntary context switches: 823
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 8
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
