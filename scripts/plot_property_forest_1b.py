@@ -182,7 +182,7 @@ def main() -> None:
     from matplotlib.lines import Line2D
 
     style.apply_style()
-    fig, axes = plt.subplots(1, 2, figsize=(11.6, 4.5), sharex=True)
+    fig, axes = plt.subplots(1, 2, figsize=(12.8, 4.6), sharex=True)
     for ax, (host, res) in zip(axes, data.items()):
         ax.axvline(0, color=style.BASELINE, lw=1, zorder=1)
         ax.axhspan(2.5, 5.5, color=style.GRID, alpha=0.45, lw=0, zorder=0)
@@ -196,9 +196,12 @@ def main() -> None:
                     mec=c, mew=2, zorder=4)
             ax.text(1.02, y, f"{r['plddt']:.1f}", transform=ax.get_yaxis_transform(),
                     va="center", ha="left", fontsize=9, color=style.SECONDARY)
+        # The arm is named on EVERY row, not carried by colour and a shaded band alone:
+        # which rows have the correction is the first thing a reader needs, and a legend
+        # makes them look it up.
         ax.set_yticks(range(len(ROWS)))
-        ax.set_yticklabels([rule + (f"  ({tag})" if tag else "") for _, rule, tag in ROWS],
-                           fontsize=9.5)
+        ax.set_yticklabels([f"{arm} + {rule}" + (f"  ({tag})" if tag else "")
+                            for arm, rule, tag in ROWS], fontsize=9.5)
         for t, (_, _, tag) in zip(ax.get_yticklabels(), ROWS):
             if tag:
                 t.set_color(style.INK)
@@ -217,10 +220,10 @@ def main() -> None:
     handles = [
         Line2D([], [], color=style.STEERING_ARM_COLORS["naive"], lw=2, marker="o", ms=8,
                mec=style.STEERING_ARM_COLORS["naive"], mew=2,
-               label="no prior  —  Huang's AS / ASPO  (shaded band)"),
+               label="naive  —  no prior; Huang's AS / ASPO  (shaded band)"),
         Line2D([], [], color=style.STEERING_ARM_COLORS["corrected"], lw=2, marker="o", ms=8,
                mec=style.STEERING_ARM_COLORS["corrected"], mew=2,
-               label="with the GLP correction"),
+               label="corrected  —  with the GLP correction"),
     ]
     fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, -0.10),
                ncol=2, frameon=False, fontsize=9.5, handletextpad=0.6, columnspacing=2.4)
