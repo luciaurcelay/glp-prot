@@ -1,13 +1,18 @@
 #!/usr/bin/env python
 """The six configurations of the 1B cell on the efficacy x foldability plane, per host.
 
-Everything is PAIRED against one reference, `naive + random` -- Huang et al.'s own
-generation procedure -- on the same init protein, and that reference sits at the origin.
-Absolute pLDDT is printed beside each point but is not the axis: between-protein variance
-on absolute pLDDT is ~5 points, which swamps a 5-point paired difference and draws six
-overlapping intervals that say nothing about the comparison actually being made. ONE
-reference, so one zero (CLAUDE.md's two-zeros trap is differencing each arm against its
-OWN control, which is not what this does).
+Both axes are on their own scale -- pLDDT 0-100, efficacy in GRAVY units -- but the
+pLDDT interval is NOT that mean's own spread. Between-protein variance on absolute pLDDT
+is ~5 points and would draw six intervals overlapping everything, including a 5-point
+paired difference that is real: so each point's bar is the 95% CI of its PAIRED
+difference from `naive + random` (Huang et al.'s own generation procedure), re-centred on
+that configuration's absolute mean. The reference therefore has no bar, and its level is
+drawn as a line. Read a bar as "how far this configuration is from the line, and how
+sure", never as "where this configuration's proteins fall".
+
+Both directions are in every number: 20 held-out starts at GRAVY ~-0.9 steered toward
+hydrophobic and 20 at ~+0.3 steered toward hydrophilic, the down direction sign-flipped so
+both count as success (n=39 pairs survive the intersection across arms: 20 up, 19 down).
 
 The companion to `plot_property_forest_1b.py`, which ranks the same six configurations on
 the property axis alone and prints pLDDT at the margin. The forest cannot show the one
@@ -93,11 +98,17 @@ def measure(host_dir: str, alpha: float, gated: bool, metric: str, n_boot: int, 
     res = {}
     for k in arms:
         m = np.nanmean(cols[k], axis=0)
-        mr = np.nanmean(cols[ref], axis=0)
-        res[k] = dict(eff=m[0] - mr[0], y=m[j] - mr[j], y_abs=m[j],
-                      eff_ci=ci(draws[k][:, 0] - draws[ref][:, 0]),
-                      y_ci=ci(draws[k][:, j] - draws[ref][:, j]))
+        # x: the configuration's own level and its own interval.
+        # y: its own level, with the interval of its PAIRED gap from the reference drawn
+        #    around it (the reference itself gets none -- it is the anchor, not a point
+        #    with a gap from itself).
+        dy = ci(draws[k][:, j] - draws[ref][:, j])
+        res[k] = dict(eff=m[0], y=m[j],
+                      eff_ci=ci(draws[k][:, 0]),
+                      y_ci=(np.nan, np.nan) if k == ref else (m[j] + dy[0], m[j] + dy[1]),
+                      y_gap=np.nanmean(cols[k], axis=0)[j] - np.nanmean(cols[ref], axis=0)[j])
     res["_ref_abs"] = np.nanmean(cols[ref], axis=0)[j]
+    res["_ref_eff"] = np.nanmean(cols[ref], axis=0)[0]
 
     def contrast(a: str, b: str, col: int):
         pt = np.nanmean(cols[a], axis=0)[col] - np.nanmean(cols[b], axis=0)[col]
@@ -133,9 +144,9 @@ def main() -> None:
         for arm, rule, tag, _, _ in POINTS:
             r = res[f"{arm}+{rule}"]
             print(f"{arm}+{rule:<14}{'(' + tag + ')' if tag else '':<14}"
-                  f"d-eff {r['eff']:+.3f} [{r['eff_ci'][0]:+.3f}, {r['eff_ci'][1]:+.3f}]   "
-                  f"d-{ylab} {r['y']:+.2f} [{r['y_ci'][0]:+.2f}, {r['y_ci'][1]:+.2f}]   "
-                  f"abs {r['y_abs']:.1f}")
+                  f"eff {r['eff']:+.3f} [{r['eff_ci'][0]:+.3f}, {r['eff_ci'][1]:+.3f}]   "
+                  f"{ylab} {r['y']:.1f}  gap vs ref {r['y_gap']:+.2f} "
+                  f"[{r['y_ci'][0] - r['y']:+.2f}, {r['y_ci'][1] - r['y']:+.2f}]")
         p = res["_pair"]
         print(f"  GPS-0 - corrected+random:  eff {p['eff'][0]:+.3f} "
               f"[{p['eff'][1]:+.3f}, {p['eff'][2]:+.3f}]   "
@@ -162,12 +173,15 @@ def main() -> None:
                        "naive+off_manifold": (0, -58, "center"),
                        "corrected+random": (4, 14, "center"),
                        "corrected+relatedness": (20, -20, "left"),
-                       "corrected+off_manifold": (0, -30, "center")},
+                       "corrected+off_manifold": (-12, -30, "right")},
     }
     fig, axes = plt.subplots(1, 2, figsize=(13.4, 5.8))
     for ax, (host, res) in zip(axes, data.items()):
-        ax.axhline(0, color=style.BASELINE, lw=1, zorder=1)
+        ax.axhline(res["_ref_abs"], color=style.BASELINE, lw=1, ls=(0, (6, 4)), zorder=1)
         ax.axvline(0, color=style.BASELINE, lw=1, zorder=1)
+        ax.text(0.99, res["_ref_abs"], "Huang et al. (no prior, random sites)",
+                transform=ax.get_yaxis_transform(), ha="right", va="bottom",
+                fontsize=8, color=style.MUTED, zorder=2)
 
         a, b = res["corrected+off_manifold"], res["corrected+random"]
         p = res["_pair"]
@@ -197,15 +211,16 @@ def main() -> None:
             c = RULE_COLORS[rule][arm]
             ax.plot(r["eff_ci"], [r["y"], r["y"]], color=c, lw=1.6, alpha=0.9,
                     solid_capstyle="round", zorder=3)
-            ax.plot([r["eff"], r["eff"]], r["y_ci"], color=c, lw=1.6, alpha=0.9,
-                    solid_capstyle="round", zorder=3)
+            if np.isfinite(r["y_ci"][0]):
+                ax.plot([r["eff"], r["eff"]], r["y_ci"], color=c, lw=1.6, alpha=0.9,
+                        solid_capstyle="round", zorder=3)
             ax.plot([r["eff"]], [r["y"]], marker, ms=10, color=c, mec=style.SURFACE,
                     mew=1.2, zorder=5)
             # Every point names its arm AND its rule on the plane: three marker shapes
             # against a legend is what produced an inverted reading once (CLAUDE.md, §64).
             *off, ha = OFFSETS[host][key]
             label = f"{arm} + {RULE_LABEL[rule]}" + (f"\n{tag}" if tag else "")
-            label += f"\n{ylab} {r['y_abs']:.1f}"
+
             ax.annotate(label, xy=(r["eff"], r["y"]), xytext=tuple(off),
                         textcoords="offset points", fontsize=8.3, ha=ha,
                         va="bottom" if off[1] > 0 else "top",
@@ -213,11 +228,11 @@ def main() -> None:
                         fontweight="bold" if tag else "normal", zorder=6,
                         linespacing=1.35)
 
-        ax.set_title(f"{host}   (reference {ylab} {res['_ref_abs']:.1f})",
-                     fontsize=11, color=style.INK, pad=10)
-        ax.set_xlabel(r"efficacy vs the reference: $\Delta$(steering-attributable "
-                      r"$\Delta$GRAVY)", fontsize=9.5)
-        ax.set_ylabel(f"{ylab} vs the reference", fontsize=9.5)
+        ax.set_title(host, fontsize=11, color=style.INK, pad=10)
+        ax.set_xlabel(r"steering-attributable $\Delta$GRAVY   "
+                      r"(per protein, vs its own $\alpha$=0; down sign-flipped)",
+                      fontsize=9.5)
+        ax.set_ylabel(ylab, fontsize=9.5)
         ax.grid(color=style.GRID, lw=0.8)
         ax.set_axisbelow(True)
         ax.spines[["top", "right"]].set_visible(False)
@@ -236,11 +251,13 @@ def main() -> None:
                frameon=False, fontsize=9, handletextpad=0.5, columnspacing=2.2,
                labelspacing=0.7)
     fig.suptitle(
-        "Each configuration against naive + random (Huang et al.'s generation procedure), "
-        f"paired on the same start protein; {'gated' if gated else 'UNGATED'}, alpha={args.alpha:g}, "
-        f"R8xT4, 1B prior, n={data['ESM-2-8M']['_n']} starts; bars are 95% CI on both axes; "
-        f"absolute {ylab} printed under each label",
-        fontsize=8.8, color=style.MUTED, y=1.0)
+        f"R8xT4, gravy, 1B prior, alpha={args.alpha:g}, {'gated' if gated else 'UNGATED'}; "
+        f"n={data['ESM-2-8M']['_n']} pairs — 20 starts at GRAVY ~-0.9 steered up, 19 at "
+        f"~+0.3 steered down, sign-flipped\n"
+        f"Horizontal bars: that configuration's own 95% CI.   Vertical bars: the 95% CI of "
+        f"its PAIRED {ylab} gap from the dashed line, drawn around its own mean — not the "
+        f"spread of its proteins",
+        fontsize=8.5, color=style.MUTED, y=1.0)
     fig.tight_layout()
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(args.out, dpi=200, bbox_inches="tight")
