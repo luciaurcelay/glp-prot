@@ -216,17 +216,9 @@ def main() -> None:
             # caption, paired, and the plane carries only its position.
             ax.plot([r["eff"]], [r["y"]], marker, ms=10, color=c, mec=style.SURFACE,
                     mew=1.2, zorder=5)
-            # Every point names its arm AND its rule on the plane: three marker shapes
-            # against a legend is what produced an inverted reading once (CLAUDE.md, §64).
-            *off, ha = OFFSETS[host][key]
-            label = f"{arm} + {RULE_LABEL[rule]}" + (f"\n{tag}" if tag else "")
-
-            ax.annotate(label, xy=(r["eff"], r["y"]), xytext=tuple(off),
-                        textcoords="offset points", fontsize=8.3, ha=ha,
-                        va="bottom" if off[1] > 0 else "top",
-                        color=style.INK if tag else style.SECONDARY,
-                        fontweight="bold" if tag else "normal", zorder=6,
-                        linespacing=1.35)
+            # No label on the plane. Colour is the rule and lightness the arm, both
+            # spelled in the legend, and the only text left is the star's: the figure is
+            # read as a scatter of six, not as six captions.
 
         ax.set_title(host, fontsize=11, color=style.INK, pad=10)
         ax.set_xlabel(r"steering-attributable $\Delta$GRAVY   "
@@ -236,7 +228,7 @@ def main() -> None:
         ax.grid(color=style.GRID, lw=0.8)
         ax.set_axisbelow(True)
         ax.spines[["top", "right"]].set_visible(False)
-        ax.margins(x=0.30, y=0.30)
+        ax.margins(x=0.10, y=0.10)
 
     # One pLDDT range for both panels: the hosts are meant to be compared by eye, and
     # two auto ranges make a 2-point gap and a 6-point gap look the same size.
@@ -244,7 +236,7 @@ def main() -> None:
     hi = max(max(res[f"{a}+{r_}"]["y"] for a, r_, *_ in POINTS) for res in data.values())
     hi = max(hi, max(res["_origin"] for res in data.values()))
     for ax in axes:
-        ax.set_ylim(lo - 3.0, hi + 3.0)
+        ax.set_ylim(lo - 1.2, hi + 1.2)
 
     handles = []
     for rule in ("random", "relatedness", "off_manifold"):
