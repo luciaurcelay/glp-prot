@@ -86,6 +86,9 @@ def measure(host_dir: str, alpha: float, gated: bool, metric: str, n_boot: int, 
         shared = v.index if shared is None else shared.intersection(v.index)
     shared = np.array(sorted(shared))
     cols = {k: v.loc[shared, ["eff", "plddt", "ptm"]].to_numpy(float) for k, v in arms.items()}
+    z = load(host_dir, "random", gated)
+    z = z[(z["alpha"] == 0.0) & (~z["corrected"])]
+    zero_ref = z[["plddt", "plddt", "ptm"]].to_numpy(float)
 
     rng = np.random.default_rng(seed)
     draws = {k: np.empty((n_boot, 3)) for k in arms}
@@ -108,6 +111,13 @@ def measure(host_dir: str, alpha: float, gated: bool, metric: str, n_boot: int, 
                       y_ci=(np.nan, np.nan) if k == ref else (m[j] + dy[0], m[j] + dy[1]),
                       y_gap=np.nanmean(cols[k], axis=0)[j] - np.nanmean(cols[ref], axis=0)[j])
     res["_ref_abs"] = np.nanmean(cols[ref], axis=0)[j]
+    # The origin: the SAME loop with no steering at all -- Huang's configuration (no
+    # prior, random sites) at alpha=0. Efficacy there is 0 by construction, because every
+    # point is differenced against its own alpha=0, so it is the one place on the plane
+    # that is a starting state and not a result. It is NOT the only alpha=0 state: each
+    # rule and arm has its own (they span 65.1-70.1 pLDDT at 8M, since the site rule still
+    # chooses where to edit at alpha=0), so this anchor is one specific cell, named.
+    res["_origin"] = float(np.nanmean(zero_ref[:, j]))
     res["_ref_eff"] = np.nanmean(cols[ref], axis=0)[0]
 
     def contrast(a: str, b: str, col: int):
@@ -162,58 +172,48 @@ def main() -> None:
     # the two planes and auto-placement collides (the 650M naive cluster is three points
     # inside 0.02 efficacy).
     OFFSETS = {
-        "ESM-2-8M": {"naive+random": (0, -26, "center"),
-                     "naive+relatedness": (0, -30, "center"),
-                     "naive+off_manifold": (-14, 10, "center"),
-                     "corrected+random": (16, 4, "left"),
-                     "corrected+relatedness": (12, -26, "left"),
+        "ESM-2-8M": {"naive+random": (-12, -4, "right"),
+                     "naive+relatedness": (-12, -4, "right"),
+                     "naive+off_manifold": (0, 0, "center"),
+                     "corrected+random": (0, 0, "center"),
+                     "corrected+relatedness": (0, 0, "center"),
                      "corrected+off_manifold": (0, 12, "center")},
-        "ESM-2-650M": {"naive+random": (0, -26, "center"),
-                       "naive+relatedness": (-6, 12, "center"),
-                       "naive+off_manifold": (0, -58, "center"),
-                       "corrected+random": (4, 14, "center"),
-                       "corrected+relatedness": (20, -20, "left"),
-                       "corrected+off_manifold": (-12, -30, "right")},
+        "ESM-2-650M": {"naive+random": (-12, -4, "right"),
+                       "naive+relatedness": (-12, 8, "right"),
+                       "naive+off_manifold": (0, 0, "center"),
+                       "corrected+random": (0, 0, "center"),
+                       "corrected+relatedness": (0, 0, "center"),
+                       "corrected+off_manifold": (0, -18, "center")},
     }
     fig, axes = plt.subplots(1, 2, figsize=(13.4, 5.8))
     for ax, (host, res) in zip(axes, data.items()):
-        ax.axhline(res["_ref_abs"], color=style.BASELINE, lw=1, ls=(0, (6, 4)), zorder=1)
         ax.axvline(0, color=style.BASELINE, lw=1, zorder=1)
-        ax.text(0.99, res["_ref_abs"], "Huang et al. (no prior, random sites)",
-                transform=ax.get_yaxis_transform(), ha="right", va="bottom",
-                fontsize=8, color=style.MUTED, zorder=2)
+        ax.plot([0], [res["_origin"]], "*", ms=18, color=style.SURFACE,
+                mec=style.SECONDARY, mew=1.6, zorder=5)
+        ax.annotate("sin steering", xy=(0, res["_origin"]), xytext=(-14, 6),
+                    textcoords="offset points", ha="right", va="center",
+                    fontsize=9, color=style.SECONDARY, zorder=6)
+
 
         a, b = res["corrected+off_manifold"], res["corrected+random"]
         p = res["_pair"]
         ax.plot([a["eff"], b["eff"]], [a["y"], b["y"]], color=style.INK, lw=1.2,
                 ls=(0, (4, 3)), zorder=2)
-        # The box sits where that panel has room, with a leader back to the connector:
-        # the two planes are not alike enough for one offset to clear both.
-        box = dict(fc=style.SURFACE, ec=style.GRID, lw=0.8, pad=3)
-        lead = dict(arrowstyle="-", color=style.BASELINE, lw=0.9,
-                    shrinkA=2, shrinkB=2)
-        text = (f"same efficacy ({p['eff'][0]:+.3f} "
-                f"[{p['eff'][1]:+.3f}, {p['eff'][2]:+.3f}]),\n"
-                f"{ylab} {p['y'][0]:+.1f} [{p['y'][1]:+.1f}, {p['y'][2]:+.1f}]")
-        mid = ((a["eff"] + b["eff"]) / 2, (a["y"] + b["y"]) / 2)
-        if host == "ESM-2-650M":
-            ax.annotate(text, xy=mid, xytext=(24, -54), textcoords="offset points",
-                        fontsize=8.5, color=style.INK, va="center", ha="left",
-                        zorder=7, bbox=box)
-        else:
-            ax.annotate(text, xy=mid, xytext=(0.74, 0.90), textcoords="axes fraction",
-                        fontsize=8.5, color=style.INK, va="center", ha="center",
-                        zorder=7, bbox=box, arrowprops=lead)
-
         for arm, rule, tag, marker, _ in POINTS:
             key = f"{arm}+{rule}"
             r = res[key]
             c = RULE_COLORS[rule][arm]
-            ax.plot(r["eff_ci"], [r["y"], r["y"]], color=c, lw=1.6, alpha=0.9,
-                    solid_capstyle="round", zorder=3)
-            if np.isfinite(r["y_ci"][0]):
-                ax.plot([r["eff"], r["eff"]], r["y_ci"], color=c, lw=1.6, alpha=0.9,
-                        solid_capstyle="round", zorder=3)
+            ax.errorbar([r["eff"]], [r["y"]],
+                        xerr=[[r["eff"] - r["eff_ci"][0]], [r["eff_ci"][1] - r["eff"]]],
+                        fmt="none", ecolor=c, elinewidth=1.4, capsize=3.5,
+                        capthick=1.4, alpha=0.9, zorder=3)
+            # No vertical bar. The honest one is the PAIRED gap from the reference,
+            # and re-centring that on the point draws a segment that does not contain
+            # the point whenever the gap is significant -- which is exactly the case a
+            # reader must not misread. The mean's own interval would straddle the point
+            # but is driven by between-protein variance (~5 pLDDT) and makes every
+            # configuration look identical. So the pLDDT comparison is quoted in the
+            # caption, paired, and the plane carries only its position.
             ax.plot([r["eff"]], [r["y"]], marker, ms=10, color=c, mec=style.SURFACE,
                     mew=1.2, zorder=5)
             # Every point names its arm AND its rule on the plane: three marker shapes
@@ -238,6 +238,14 @@ def main() -> None:
         ax.spines[["top", "right"]].set_visible(False)
         ax.margins(x=0.30, y=0.30)
 
+    # One pLDDT range for both panels: the hosts are meant to be compared by eye, and
+    # two auto ranges make a 2-point gap and a 6-point gap look the same size.
+    lo = min(min(res[f"{a}+{r_}"]["y"] for a, r_, *_ in POINTS) for res in data.values())
+    hi = max(max(res[f"{a}+{r_}"]["y"] for a, r_, *_ in POINTS) for res in data.values())
+    hi = max(hi, max(res["_origin"] for res in data.values()))
+    for ax in axes:
+        ax.set_ylim(lo - 3.0, hi + 3.0)
+
     handles = []
     for rule in ("random", "relatedness", "off_manifold"):
         marker = {"random": "o", "relatedness": "s", "off_manifold": "D"}[rule]
@@ -247,17 +255,16 @@ def main() -> None:
                        mec=style.SURFACE, mew=1.2,
                        label=f"{RULE_LABEL[rule]} · {arm}"
                              + ("  (no prior)" if arm == "naive" else "  (GLP)")))
-    fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, -0.09), ncol=3,
+    handles.append(Line2D([], [], color=style.SURFACE, lw=0, marker="*", ms=14,
+                          mec=style.SECONDARY, mew=1.6,
+                          label="sin steering ($\\alpha$=0, sin prior, sitios al azar)"))
+    handles.append(Line2D([], [], color=style.SECONDARY, lw=1.4, marker="",
+                          label="barras: IC 95%"))
+    handles.append(Line2D([], [], color=style.INK, lw=1.2, ls=(0, (4, 3)), marker="",
+                          label="pareja a eficacia igualada"))
+    fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, -0.09), ncol=4,
                frameon=False, fontsize=9, handletextpad=0.5, columnspacing=2.2,
                labelspacing=0.7)
-    fig.suptitle(
-        f"R8xT4, gravy, 1B prior, alpha={args.alpha:g}, {'gated' if gated else 'UNGATED'}; "
-        f"n={data['ESM-2-8M']['_n']} pairs — 20 starts at GRAVY ~-0.9 steered up, 19 at "
-        f"~+0.3 steered down, sign-flipped\n"
-        f"Horizontal bars: that configuration's own 95% CI.   Vertical bars: the 95% CI of "
-        f"its PAIRED {ylab} gap from the dashed line, drawn around its own mean — not the "
-        f"spread of its proteins",
-        fontsize=8.5, color=style.MUTED, y=1.0)
     fig.tight_layout()
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(args.out, dpi=200, bbox_inches="tight")
