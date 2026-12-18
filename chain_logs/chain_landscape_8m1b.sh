@@ -28,7 +28,13 @@ SCALER=$TRAIN_RUN/checkpoints/rep_statistics.pt
 EVAL_DIR=$DATA/uniref50_100m/swissprot/processed
 
 ALPHAS="0,0.25,0.5,1,2,3,5"
-CELL="8:4"; CELLTAG="r8_t4_n20"
+# The budget is a knob, and it defaults SMALL. R8xT4 is ~24% of a ~135-residue protein
+# and every rule there lands with foldability badly hit; R4xT2 is Huang et al.'s own
+# solubility/GFP setting (8 edits, ~6% of L here) and §84 measured much better folding
+# at that end. Override with GLP_CELL="8:4" to reproduce the large cell.
+CELL="${GLP_CELL:-4:2}"
+CELLTAG="r${CELL%%:*}_t${CELL##*:}_n20"
+NALPHA=$(awk -F, '{print NF}' <<<"$ALPHAS")   # for the inventory's row-count assertion
 TAG=_8m1b_a7
 STEER_CFG=configs/esm8m_1b_stream_d24_steer.yaml
 STEER_OUT=runs/esm8m_1b_stream_d24_steer
@@ -37,6 +43,11 @@ OLD_OUT=runs/uniref50_500m_4096_d24_steering     # the 500M twins, for the fake 
 # rule | extra flags | expected name suffix (before TAG). Order = the landscape's families.
 # gain nu=0 and composite lam=1 carry no suffix: they ARE their family's parent cell.
 JOBS=(
+  # The two reference rules FIRST. They exist at the 1B prior only at R8xT4, so the
+  # thirteen rules below had nothing to be compared against in their own cell -- the
+  # trade-off line of selector_forest.png is fitted with `random` among its rules.
+  "random|                        |"
+  "off_manifold|                  |"
   "gain|                           |"
   "gain|--selection-nu 0.25        |_nu025"
   "gain|--selection-nu 0.5         |_nu05"
@@ -61,7 +72,7 @@ log "preflight OK — ${#JOBS[@]} rules to run at the 1B prior"
 
 if [ -n "$WAIT_FOR_LOG" ]; then
   log "waiting for $WAIT_FOR_LOG to report ALL DONE"
-  while ! grep -q "ALL DONE" "$WAIT_FOR_LOG" 2>/dev/null; do sleep 120; done
+  while ! grep -q "] ALL DONE" "$WAIT_FOR_LOG" 2>/dev/null; do sleep 120; done
   log "predecessor finished"
 fi
 
@@ -97,9 +108,14 @@ for spec in "${JOBS[@]}"; do
   fi
   log "################ gen rule=$SEL flags='$FLAGS' -> $NAME"
   # shellcheck disable=SC2086
-  run_stage "gen/$NAME" \
-    --export=ALL,GLP_SELECTION="$SEL",GLP_CELLS="$CELL",GLP_ALPHAS="$ALPHAS",GLP_NAME_TAG="$TAG",GLP_STEER_CONFIG="$STEER_CFG",GLP_TRAINED_RUN="$TRAIN_RUN" \
-    scripts/cluster/submit_huang_regime.sh $FLAGS
+  # NEVER put a comma-valued var on --export: sbatch's own parser splits the list on
+  # commas, so GLP_ALPHAS="0,0.25,..." arrives as GLP_ALPHAS=0 and the launcher's default
+  # hides it -- the cell completes cleanly with 1/7 of its rows, all at alpha=0. That is
+  # what voided this chain's first run (2026-12-17). Export into THIS shell instead and
+  # pass only --export=ALL.
+  export GLP_SELECTION="$SEL" GLP_CELLS="$CELL" GLP_ALPHAS="$ALPHAS" \
+         GLP_NAME_TAG="$TAG" GLP_STEER_CONFIG="$STEER_CFG" GLP_TRAINED_RUN="$TRAIN_RUN"
+  run_stage "gen/$NAME" --export=ALL scripts/cluster/submit_huang_regime.sh $FLAGS
 done
 
 # ------------------------------------------------- stage 2: folding, batched under the 2h cap
@@ -120,6 +136,7 @@ flush_fold
 
 # ------------------------------------------------------------------------- inventory
 log "################ inventory (rows / folded / alphas / 500M-twin check)"
+BAD=0
 for d in "${DIRS[@]}"; do
   b=$(basename "$d"); twin="$OLD_OUT/${b%$TAG}"
   n=$(tail -n +2 "$d/expB_diffmean_gravy.csv" 2>/dev/null | wc -l)
@@ -132,8 +149,16 @@ for d in "${DIRS[@]}"; do
       same="*** IDENTICAL TO 500M TWIN — §64 FAKE, the prior did not load ***"
     else same="differs from 500M twin OK"; fi
   fi
-  log "  $b: rows=$n folded=$f alphas=[ $a] $same"
+  # Assert the row count, not "rows > 0": the only symptom of the --export comma bug is a
+  # cell with 1/7 of its rows, and the first run of this chain reported "alphas=[ 0.0 ] OK"
+  # for all thirteen. 20 starts x 2 directions x 2 arms x |alphas|.
+  want=$(( 20 * 2 * 2 * NALPHA ))
+  verdict="OK"
+  [ "$n" -eq "$want" ] || verdict="*** WRONG ROW COUNT: $n, expected $want — alpha grid truncated? ***"
+  log "  $b: rows=$n/$want folded=$f alphas=[ $a] $same $verdict"
+  [ "$verdict" = "OK" ] || BAD=$((BAD+1))
 done
+[ "${BAD:-0}" -eq 0 ] || log "################ $BAD CELL(S) BAD — do not analyse this grid"
 log "ALL DONE"
 log "next: python scripts/plot_property_forest_selectors.py --runs $STEER_OUT"
 log "      python scripts/plot_selector_forest.py            (same --runs once it takes one)"
