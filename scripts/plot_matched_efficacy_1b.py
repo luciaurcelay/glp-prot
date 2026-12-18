@@ -39,10 +39,12 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -63,6 +65,18 @@ POINTS = [
 # channels, so a reader finds "the blue pair" or "the dark points" without the legend.
 # `off_manifold` is shown as `density` -- it is the GLP's own density, and the flag name
 # reads as a judgement it does not make. The flag is unchanged.
+# The star: the held-out natural proteins each run generates FROM, folded as they are --
+# no sampling rounds, no steering, no prior. NOT the alpha=0 cell, which has already been
+# through the whole decoding loop. Each host steers a different contrast and so a
+# different start set, so each panel needs its own (§13, "baseline discipline": the two
+# directions' sets differ from each other too, which is why this is taken over the same
+# (direction, init) pairs the panel plots and never as a pooled average).
+NATURAL = {
+    "ESM-2-8M": f"{os.environ.get('GLP_RUNS_ROOT', 'runs')}/uniref50_500m_4096_d24_steering"
+                "/natural_starts_hydro",
+    "ESM-2-650M": "runs/esm650m_1b_stream_d24_steer/natural_starts_hydro_650m",
+}
+
 RULE_LABEL = {"random": "random", "relatedness": "relatedness", "off_manifold": "density"}
 RULE_COLORS = {
     # ORANGE_DARK (#d63226) reads as red, not as dark orange, so the pair is ORANGE_MID
@@ -71,6 +85,34 @@ RULE_COLORS = {
     "relatedness": {"naive": style.BLUE_LIGHT, "corrected": style.BLUE_DARK},
     "off_manifold": {"naive": style.PURPLE_LIGHT, "corrected": style.PURPLE_DARK},
 }
+
+
+def natural_start_level(host_dir: str, shared, metric: str):
+    """Mean fold confidence of the natural starting proteins behind `shared`, or None.
+
+    `shared` holds "up:<init id>" / "down:<init id>"; the folded file names them
+    low_<id> / high_<id> ("up" starts from the LOW-property set), and is restricted to the
+    same pairs the panel plots so the star is that panel's own baseline.
+    """
+    host = next(h for h, d in HOSTS.items() if d == host_dir)
+    f = Path(NATURAL[host]) / "fold_confidence.csv"
+    if not f.exists():
+        print(f"[star] {host}: no folded natural starts at {f} — star omitted")
+        return None
+    d = pd.read_csv(f).set_index("sample_id")
+    want, vals = {"up": ("low", "up"), "down": ("high", "down")}, []
+    for key in shared:
+        direction, init = key.split(":")
+        for prefix in want[direction]:
+            sid = f"{prefix}_{int(init):02d}"
+            if sid in d.index:
+                vals.append(float(d.loc[sid, metric]))
+                break
+    if not vals:
+        print(f"[star] {host}: folded file has none of this panel's starts — star omitted")
+        return None
+    print(f"[star] {host}: {len(vals)} natural starts, mean {metric} {np.mean(vals):.1f}")
+    return float(np.mean(vals))
 
 
 def measure(host_dir: str, alpha: float, gated: bool, metric: str, n_boot: int, seed: int):
@@ -86,9 +128,7 @@ def measure(host_dir: str, alpha: float, gated: bool, metric: str, n_boot: int, 
         shared = v.index if shared is None else shared.intersection(v.index)
     shared = np.array(sorted(shared))
     cols = {k: v.loc[shared, ["eff", "plddt", "ptm"]].to_numpy(float) for k, v in arms.items()}
-    z = load(host_dir, "random", gated)
-    z = z[(z["alpha"] == 0.0) & (~z["corrected"])]
-    zero_ref = z[["plddt", "plddt", "ptm"]].to_numpy(float)
+
 
     rng = np.random.default_rng(seed)
     draws = {k: np.empty((n_boot, 3)) for k in arms}
@@ -117,7 +157,7 @@ def measure(host_dir: str, alpha: float, gated: bool, metric: str, n_boot: int, 
     # that is a starting state and not a result. It is NOT the only alpha=0 state: each
     # rule and arm has its own (they span 65.1-70.1 pLDDT at 8M, since the site rule still
     # chooses where to edit at alpha=0), so this anchor is one specific cell, named.
-    res["_origin"] = float(np.nanmean(zero_ref[:, j]))
+    res["_origin"] = natural_start_level(host_dir, shared, metric)
     res["_ref_eff"] = np.nanmean(cols[ref], axis=0)[0]
 
     def contrast(a: str, b: str, col: int):
@@ -188,11 +228,12 @@ def main() -> None:
     fig, axes = plt.subplots(1, 2, figsize=(13.4, 5.8))
     for ax, (host, res) in zip(axes, data.items()):
         ax.axvline(0, color=style.BASELINE, lw=1, zorder=1)
-        ax.plot([0], [res["_origin"]], "*", ms=18, color=style.SURFACE,
-                mec=style.SECONDARY, mew=1.6, zorder=5)
-        ax.annotate("sin steering", xy=(0, res["_origin"]), xytext=(-14, 6),
-                    textcoords="offset points", ha="right", va="center",
-                    fontsize=9, color=style.SECONDARY, zorder=6)
+        if res["_origin"] is not None:
+            ax.plot([0], [res["_origin"]], "*", ms=18, color=style.SURFACE,
+                    mec=style.SECONDARY, mew=1.6, zorder=5)
+            ax.annotate("proteínas naturales de partida", xy=(0, res["_origin"]),
+                        xytext=(14, 0), textcoords="offset points", ha="left",
+                        va="center", fontsize=9, color=style.SECONDARY, zorder=6)
 
 
         a, b = res["corrected+off_manifold"], res["corrected+random"]
@@ -234,7 +275,9 @@ def main() -> None:
     # two auto ranges make a 2-point gap and a 6-point gap look the same size.
     lo = min(min(res[f"{a}+{r_}"]["y"] for a, r_, *_ in POINTS) for res in data.values())
     hi = max(max(res[f"{a}+{r_}"]["y"] for a, r_, *_ in POINTS) for res in data.values())
-    hi = max(hi, max(res["_origin"] for res in data.values()))
+    origins = [res["_origin"] for res in data.values() if res["_origin"] is not None]
+    hi = max([hi] + origins)
+    lo = min([lo] + origins)
     for ax in axes:
         ax.set_ylim(lo - 1.2, hi + 1.2)
 
@@ -249,7 +292,7 @@ def main() -> None:
                              + ("  (no prior)" if arm == "naive" else "  (GLP)")))
     handles.append(Line2D([], [], color=style.SURFACE, lw=0, marker="*", ms=14,
                           mec=style.SECONDARY, mew=1.6,
-                          label="sin steering ($\\alpha$=0, sin prior, sitios al azar)"))
+                          label="proteínas naturales de partida (sin generar)"))
     handles.append(Line2D([], [], color=style.SECONDARY, lw=1.4, marker="",
                           label="barras: IC 95%"))
     handles.append(Line2D([], [], color=style.INK, lw=1.2, ls=(0, (4, 3)), marker="",
