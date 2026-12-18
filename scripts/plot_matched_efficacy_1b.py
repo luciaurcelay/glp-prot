@@ -54,7 +54,18 @@ POINTS = [
     ("corrected", "relatedness", None, "s", (0, -16)),
     ("corrected", "off_manifold", "GPS-0", "D", (0, 12)),
 ]
-RULE_ES = {"random": "random", "relatedness": "relatedness", "off_manifold": "off_manifold"}
+# Colour encodes the RULE, lightness the arm: the two axes of the 2x3 design are the two
+# channels, so a reader finds "the blue pair" or "the dark points" without the legend.
+# `off_manifold` is shown as `density` -- it is the GLP's own density, and the flag name
+# reads as a judgement it does not make. The flag is unchanged.
+RULE_LABEL = {"random": "random", "relatedness": "relatedness", "off_manifold": "density"}
+RULE_COLORS = {
+    # ORANGE_DARK (#d63226) reads as red, not as dark orange, so the pair is ORANGE_MID
+    # against a tint of it: unmistakably one hue at two lightnesses.
+    "random": {"naive": "#f9c08c", "corrected": style.ORANGE_MID},
+    "relatedness": {"naive": style.BLUE_LIGHT, "corrected": style.BLUE_DARK},
+    "off_manifold": {"naive": style.PURPLE_LIGHT, "corrected": style.PURPLE_DARK},
+}
 
 
 def measure(host_dir: str, alpha: float, gated: bool, metric: str, n_boot: int, seed: int):
@@ -143,7 +154,7 @@ def main() -> None:
         "ESM-2-8M": {"naive+random": (0, -26, "center"),
                      "naive+relatedness": (0, -30, "center"),
                      "naive+off_manifold": (-14, 10, "center"),
-                     "corrected+random": (-40, 4, "right"),
+                     "corrected+random": (16, 4, "left"),
                      "corrected+relatedness": (12, -26, "left"),
                      "corrected+off_manifold": (0, 12, "center")},
         "ESM-2-650M": {"naive+random": (0, -26, "center"),
@@ -162,19 +173,28 @@ def main() -> None:
         p = res["_pair"]
         ax.plot([a["eff"], b["eff"]], [a["y"], b["y"]], color=style.INK, lw=1.2,
                 ls=(0, (4, 3)), zorder=2)
-        ax.annotate(f"same efficacy ({p['eff'][0]:+.3f} "
-                    f"[{p['eff'][1]:+.3f}, {p['eff'][2]:+.3f}]),\n"
-                    f"{ylab} {p['y'][0]:+.1f} [{p['y'][1]:+.1f}, {p['y'][2]:+.1f}]",
-                    xy=((a["eff"] + b["eff"]) / 2, (a["y"] + b["y"]) / 2),
-                    xytext=(24, -54 if host == "ESM-2-650M" else 0),
-                    textcoords="offset points", fontsize=8.5,
-                    color=style.INK, va="center", ha="left", zorder=7,
-                    bbox=dict(fc=style.SURFACE, ec=style.GRID, lw=0.8, pad=3))
+        # The box sits where that panel has room, with a leader back to the connector:
+        # the two planes are not alike enough for one offset to clear both.
+        box = dict(fc=style.SURFACE, ec=style.GRID, lw=0.8, pad=3)
+        lead = dict(arrowstyle="-", color=style.BASELINE, lw=0.9,
+                    shrinkA=2, shrinkB=2)
+        text = (f"same efficacy ({p['eff'][0]:+.3f} "
+                f"[{p['eff'][1]:+.3f}, {p['eff'][2]:+.3f}]),\n"
+                f"{ylab} {p['y'][0]:+.1f} [{p['y'][1]:+.1f}, {p['y'][2]:+.1f}]")
+        mid = ((a["eff"] + b["eff"]) / 2, (a["y"] + b["y"]) / 2)
+        if host == "ESM-2-650M":
+            ax.annotate(text, xy=mid, xytext=(24, -54), textcoords="offset points",
+                        fontsize=8.5, color=style.INK, va="center", ha="left",
+                        zorder=7, bbox=box)
+        else:
+            ax.annotate(text, xy=mid, xytext=(0.74, 0.90), textcoords="axes fraction",
+                        fontsize=8.5, color=style.INK, va="center", ha="center",
+                        zorder=7, bbox=box, arrowprops=lead)
 
         for arm, rule, tag, marker, _ in POINTS:
             key = f"{arm}+{rule}"
             r = res[key]
-            c = style.steering_arm_color(arm == "corrected")
+            c = RULE_COLORS[rule][arm]
             ax.plot(r["eff_ci"], [r["y"], r["y"]], color=c, lw=1.6, alpha=0.9,
                     solid_capstyle="round", zorder=3)
             ax.plot([r["eff"], r["eff"]], r["y_ci"], color=c, lw=1.6, alpha=0.9,
@@ -184,7 +204,7 @@ def main() -> None:
             # Every point names its arm AND its rule on the plane: three marker shapes
             # against a legend is what produced an inverted reading once (CLAUDE.md, §64).
             *off, ha = OFFSETS[host][key]
-            label = f"{arm} + {rule}" + (f"\n{tag}" if tag else "")
+            label = f"{arm} + {RULE_LABEL[rule]}" + (f"\n{tag}" if tag else "")
             label += f"\n{ylab} {r['y_abs']:.1f}"
             ax.annotate(label, xy=(r["eff"], r["y"]), xytext=tuple(off),
                         textcoords="offset points", fontsize=8.3, ha=ha,
@@ -203,17 +223,18 @@ def main() -> None:
         ax.spines[["top", "right"]].set_visible(False)
         ax.margins(x=0.30, y=0.30)
 
-    handles = [
-        Line2D([], [], color=style.STEERING_ARM_COLORS["naive"], lw=0, marker="o", ms=9,
-               mec=style.SURFACE, mew=1.2, label="naive — no prior"),
-        Line2D([], [], color=style.STEERING_ARM_COLORS["corrected"], lw=0, marker="o", ms=9,
-               mec=style.SURFACE, mew=1.2, label="corrected — with the GLP correction"),
-        Line2D([], [], color=style.SECONDARY, lw=0, marker="o", ms=8, label="random"),
-        Line2D([], [], color=style.SECONDARY, lw=0, marker="s", ms=8, label="relatedness"),
-        Line2D([], [], color=style.SECONDARY, lw=0, marker="D", ms=8, label="off_manifold"),
-    ]
-    fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, -0.06), ncol=5,
-               frameon=False, fontsize=9, handletextpad=0.5, columnspacing=1.8)
+    handles = []
+    for rule in ("random", "relatedness", "off_manifold"):
+        marker = {"random": "o", "relatedness": "s", "off_manifold": "D"}[rule]
+        for arm in ("naive", "corrected"):
+            handles.append(
+                Line2D([], [], color=RULE_COLORS[rule][arm], lw=0, marker=marker, ms=9,
+                       mec=style.SURFACE, mew=1.2,
+                       label=f"{RULE_LABEL[rule]} · {arm}"
+                             + ("  (no prior)" if arm == "naive" else "  (GLP)")))
+    fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, -0.09), ncol=3,
+               frameon=False, fontsize=9, handletextpad=0.5, columnspacing=2.2,
+               labelspacing=0.7)
     fig.suptitle(
         "Each configuration against naive + random (Huang et al.'s generation procedure), "
         f"paired on the same start protein; {'gated' if gated else 'UNGATED'}, alpha={args.alpha:g}, "
