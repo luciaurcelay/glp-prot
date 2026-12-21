@@ -131,7 +131,7 @@ The steering work is large enough that it has its own documents. **Read `docs/gp
 before touching steering** — it states the algorithm, every variant and its verdict, the
 scope, what is explicitly not claimed, and the measurement rules, each tied to a numbered
 section of `docs/steering_history.md` (the live notebook, latest §85). The pipeline how-to
-is `docs/steering_methodology.md`. What follows is only what an agent must know *before*
+is in the same file (section 14). What follows is only what an agent must know *before*
 it runs anything; none of it is the result.
 
 **Where it stands.** GPS-0 — select sites by the prior's density (`--mask-selection

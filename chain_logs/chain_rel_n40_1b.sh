@@ -21,7 +21,7 @@
 # mean||h||, so the SAME numbers are comparable across properties AND across hosts even
 # though d_model is 640 vs 2560 -- which is what makes a two-host figure legitimate at all.
 # Do not "rescale it for 650M": that would break the comparability it exists to provide.
-# `--alpha-mode relative` also REQUIRES an explicit --alphas (docs/steering_methodology.md).
+# `--alpha-mode relative` also REQUIRES an explicit --alphas (docs/gps.md section 14.1).
 #
 # THE CONTRASTS ARE THE CANONICAL ONES, VERIFIED BY VECTOR NORM, NOT BY NAME. The three
 # 8M runs record vector_norm 3.7036 / 2.9446 / 3.3343 and the files below match to four

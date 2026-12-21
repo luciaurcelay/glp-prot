@@ -556,7 +556,7 @@ python scripts/eval_generation.py --config configs/esm8m_h100.yaml   # + SAE-rec
 sbatch launchers/submit_probing_pipeline.sh [config] [eval_dir] [ckpt] [scaler] [n_shards_per_split] [max_proteins]
 
 # --- W4 steering: implemented, and now the project's largest script ---
-#     (86 flags; docs/steering_methodology.md is the how-to, docs/gps.md the method)
+#     (86 flags; docs/gps.md is the method, and section 14 is the how-to)
 sbatch launchers/submit_steering.sh B <UNIQUE-NAME> …   # then submit_fold.sh
 # auto_interp_metaneurons.py was a stub and is deleted — meta-neuron autointerp is the
 # scripts/autointerp_*.py family (docs/autointerp_plan.md), via launchers/submit_autointerp_*.sh.

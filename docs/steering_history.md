@@ -6,12 +6,19 @@ yet**; these experiments are running ahead of that gate, not instead of it).
 
 This is the **changelog**: every run, in order, with what was tried, what came
 out, and why. For a short current-state description of what the pipeline
-actually does (no history, no results), see `docs/steering_methodology.md`
+actually does (no history, no results), see `docs/gps.md` section 14
 instead — that's the doc to read first if you just need to understand the
 experiment, not how it got here.
 
 Implementation: `scripts/run_steering.py`, launched via
 `launchers/submit_steering.sh`.
+
+**A note on the script names below.** Entries name the script that ran at the time. The
+one-off `adhoc_*.py` analyses, and the launchers that only ran them, were deleted in the
+2026-12-21 cleanup once their question closed — about 25 of the names below no longer
+exist on disk. The entries are left exactly as written, because they record what was run;
+`git log --diff-filter=D --name-only` finds any of them, and the *results* are in the
+entry itself, not in the script.
 
 ## 1. Exp 4.1 (original, single-experiment version)
 
@@ -22,7 +29,7 @@ for `Zinc finger_C2H2-type` (InterPLM's released esm2-8m/layer-4 SAE,
 regex `C.{2,4}C.{12}H.{3,5}H` (+ a looser variant). Methodology: Part 0
 off-manifold diagnostic, Part 1 masked-Gibbs generation loop with SAE clamp +
 optional GLP SDEdit correction, Part 2 per-sequence evaluation, Part 3 Pareto +
-rescue sanity check — see `docs/steering_methodology.md` for what each part
+rescue sanity check — see `docs/gps.md` section 3.3 for what each part
 does; this section is the results log only.
 
 ## 2. Exp 4.1 (baseline) + exp41_pilot — results: null on concept, and why
@@ -226,7 +233,7 @@ settles — the direction is right, the magnitude is not yet compelling.
 `run_steering.py` was rewritten around `glprot_steering_spec.md` v2 into two
 separate experiments sharing Part 0 (off-manifold diagnostic) and Part 3
 (Pareto/three-regime/rescue) infrastructure but otherwise deliberately not
-mechanically identical — see `docs/steering_methodology.md` for the
+mechanically identical — see `docs/gps.md` section 3.2 for the
 current-state description, or the module docstring for the exact spec:
 
 - **Exp A** (`--experiment A`, out-dir `steering_sae_zinc[_variant]`) — SAE-feature
