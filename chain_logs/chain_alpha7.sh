@@ -85,13 +85,13 @@ for SEL in $RULES; do
   log "################ 8M generation, rule=$SEL, alphas $ALPHAS"
   run_stage "gen/8m/$SEL" \
     --export=ALL,GLP_SELECTION="$SEL",GLP_CELLS="$CELL",GLP_ALPHAS="$ALPHAS",GLP_NAME_TAG="$TAG8" \
-    scripts/cluster/submit_huang_regime.sh
+    scripts/launchers/submit_huang_regime.sh
 done
 DIRS8=(); for SEL in $RULES; do
   DIRS8+=("$D8/steering_diffmean_hydro_hre_${SEL}_gravy_${CELLTAG}${TAG8}")
 done
 log "################ 8M folding: ${DIRS8[*]}"
-run_stage "fold/8m" scripts/cluster/submit_fold_many.sh "${DIRS8[@]}"
+run_stage "fold/8m" scripts/launchers/submit_fold_many.sh "${DIRS8[@]}"
 
 # ------------------------------------------------- family 2: ESM-2-650M, 100M-act GLP
 # submit_gps0_650m.sh loops over GLP_RULES inside one allocation and resolves the 650M
@@ -101,12 +101,12 @@ D650=runs/esm650m_100m_4096_d24_steer
 log "################ 650M-100M generation, rules $RULES, alphas $ALPHAS"
 run_stage "gen/650m-100m" \
   --export=ALL,GLP_RULES="$RULES",GLP_CELLS="$CELL",GLP_ALPHAS="$ALPHAS",GLP_NAME_TAG="$TAG650" \
-  scripts/cluster/submit_gps0_650m.sh
+  scripts/launchers/submit_gps0_650m.sh
 DIRS650=(); for SEL in $RULES; do
   DIRS650+=("$D650/steering_diffmean_hydro_hre_${SEL}_gravy_${CELLTAG}${TAG650}")
 done
 log "################ 650M-100M folding: ${DIRS650[*]}"
-run_stage "fold/650m-100m" scripts/cluster/submit_fold_many.sh "${DIRS650[@]}"
+run_stage "fold/650m-100m" scripts/launchers/submit_fold_many.sh "${DIRS650[@]}"
 
 # --------------------------------------------------- family 3: ESM-2-650M, 1B-act GLP
 # Same host, layer 18, d=1280, 24 blocks and the SAME gravy contrast -- so paired per
@@ -116,12 +116,12 @@ D1B=runs/esm650m_1b_stream_d24_steer
 log "################ 650M-1B generation, rules $RULES, alphas $ALPHAS"
 run_stage "gen/650m-1b" \
   --export=ALL,GLP_RULES="$RULES",GLP_CELLS="$CELL",GLP_ALPHAS="$ALPHAS",GLP_NAME_TAG="$TAG1B",GLP_STEER_CONFIG=configs/esm650m_1b_stream_d24_steer.yaml,GLP_OUT_DIR="$D1B",GLP_TRAINED_RUN="$RUNS_ROOT_DEFAULT/esm650m_1b_stream_d24" \
-  scripts/cluster/submit_gps0_650m.sh
+  scripts/launchers/submit_gps0_650m.sh
 DIRS1B=(); for SEL in $RULES; do
   DIRS1B+=("$D1B/steering_diffmean_hydro_hre_${SEL}_gravy_${CELLTAG}${TAG1B}")
 done
 log "################ 650M-1B folding: ${DIRS1B[*]}"
-run_stage "fold/650m-1b" scripts/cluster/submit_fold_many.sh "${DIRS1B[@]}"
+run_stage "fold/650m-1b" scripts/launchers/submit_fold_many.sh "${DIRS1B[@]}"
 
 # ----------------------------------------------------------------------- inventory
 log "################ inventory"

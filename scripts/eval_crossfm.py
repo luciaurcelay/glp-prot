@@ -25,7 +25,7 @@ annotated here", which is the question a detector should answer, but it is not C
 
 Model code is loaded by path from the training snapshot (--crossfm-code) so that the exact
 class is used, and the state dict is loaded strictly. Needs x_transformers: run it in the
-training container, see scripts/cluster/submit_eval_crossfm.sh.
+training container, see scripts/launchers/submit_eval_crossfm.sh.
 """
 import argparse
 import csv

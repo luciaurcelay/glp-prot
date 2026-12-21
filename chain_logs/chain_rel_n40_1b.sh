@@ -197,7 +197,7 @@ if [ -f "$PREV_LOG" ]; then
 fi
 
 # ------------------------------------------------------------------------- preflight
-for f in "$CFG8" "$CFG650" scripts/cluster/submit_steering.sh; do
+for f in "$CFG8" "$CFG650" scripts/launchers/submit_steering.sh; do
   [ -e "$f" ] || { log "PREFLIGHT FAILED: missing $f"; exit 1; }
 done
 for P in gravy charge instability; do
@@ -240,7 +240,7 @@ for HOST in 8m 650m; do
     DIRS+=("$DIR")
     log "################ $HOST/1B, $P, relative alpha, n$NSEQ x 2 directions, r$ROUNDS"
     run_until_rows "gen/$HOST/$P" "$CSV" "$MAXA" -- --time=02:00:00 \
-      scripts/cluster/submit_steering.sh B "$NAME" "$CFG" "$ALPHAS" "" \
+      scripts/launchers/submit_steering.sh B "$NAME" "$CFG" "$ALPHAS" "" \
         --property "$P" --alpha-mode relative \
         --directions up,down --max-heldout "$NSEQ" \
         --n-rounds "$ROUNDS" --t-start "$TSTART" --temperature 1.0 \

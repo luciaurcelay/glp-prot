@@ -3,7 +3,7 @@
 autointerp (Bills et al.-style) on every STABLE cluster from Step 3.
 
 This script does NOT call an LLM API itself (MN5 compute nodes have no internet —
-scripts/cluster/README.md — so an API-calling pipeline can't run inside the SLURM
+scripts/launchers/README.md — so an API-calling pipeline can't run inside the SLURM
 job that has the activations/checkpoint loaded anyway). Instead it writes, per
 stable cluster, the top-k activating examples (sequence context, not just IDs, per
 the spec) as both a machine-readable JSON and a ready-to-read Markdown digest, plus

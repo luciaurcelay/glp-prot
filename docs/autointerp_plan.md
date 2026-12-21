@@ -122,7 +122,7 @@ Splits, because selection otherwise hides inside the number: the bundle's protei
 ## 3. Stage A — localization (built, queued)
 
 `scripts/autointerp_localization.py`, `tests/test_autointerp_localization.py`,
-`scripts/cluster/submit_autointerp_localization.sh`. Job 49106347.
+`scripts/launchers/submit_autointerp_localization.sh`. Job 49106347.
 
 **Metric.** Within a protein, rank residues by the unit's activation and ask whether the
 concept's annotated residues sit on top: AUC (`0.5` = chance) and AP (which penalizes the
@@ -216,7 +216,7 @@ The simulator never sees activations, marks, bands, the arm, the group, or any p
 number — pinned by `test_simulator_prompt_hides_activations`.
 
 **Built 2026-11-17**: `autointerp_explain.py simulate`,
-`scripts/cluster/submit_autointerp_simulate.sh`, 6 tests. The held-out sampler is
+`scripts/launchers/submit_autointerp_simulate.sh`, 6 tests. The held-out sampler is
 `--bundle-heldout-per-band` in Stage A (default 4 → 20 per unit, half `select` half
 `report`, no extra GPU); the candidate loop is Stage B's `--n-candidates`; the driver
 scores and summarizes. Two things it refuses to do, both because they would look like
@@ -785,7 +785,7 @@ should be identical; a difference means something changed). Then read
 `650m_simulate`. When both jobs were submitted, SLURM gave no start estimate.
 
 **If the queue stalls: the login node is a partial fallback.** `alogin4` has H100s, but a
-process is killed at 300 s of CPU time (see `scripts/cluster/README.md`). Stage C resumes
+process is killed at 300 s of CPU time (see `scripts/launchers/README.md`). Stage C resumes
 per (unit, level), so it can be finished in about 10–15 relaunches. Stage A at full size
 will not fit; a winners-only version (`--n-random 0 --n-perm 0`) might, and is all the
 controls need. **Not measured.** If it is done this way, cancel the queued jobs.

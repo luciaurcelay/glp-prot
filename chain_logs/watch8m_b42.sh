@@ -13,7 +13,7 @@
 #   - fd_vs_steps.json missing -> eval only (submit_eval_generation.sh)
 # so neither phase can cost the other's work.
 cd /gpfs/home/bsc/bsc070332/projects/glp-prot
-source scripts/cluster/cluster.env
+source scripts/launchers/cluster.env
 CFG=configs/esm8m_100m_4096_b42.yaml
 RUN=uniref50_100m_4096_b42
 CK=$GLP_RUNS_ROOT/$RUN/checkpoints
@@ -31,10 +31,10 @@ for ((i=1; i<=6; i++)); do
   until free; do sleep 60; done
   if [[ ! -f $CK/glp_final.pt ]]; then
     J=$(sbatch --parsable --qos=acc_debug --time=02:00:00 \
-        scripts/cluster/submit_train_glp.sh $CFG) || { log "train sbatch failed"; exit 1; }
+        scripts/launchers/submit_train_glp.sh $CFG) || { log "train sbatch failed"; exit 1; }
     log "train try $i: job $J"
   else
-    J=$(sbatch --parsable scripts/cluster/submit_eval_generation.sh $CFG 50000) \
+    J=$(sbatch --parsable scripts/launchers/submit_eval_generation.sh $CFG 50000) \
       || { log "eval sbatch failed"; exit 1; }
     log "eval try $i: job $J"
   fi

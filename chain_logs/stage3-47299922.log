@@ -10,7 +10,7 @@ load CUDA/12.4 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
 CPLUS_INCLUDE_PATH, CUDA_HOME, CUDA_VERSION, CUDA_INC, CUDA_INSTALL_PATH) 
 [env_mn5] repo=/gpfs/home/bsc/bsc070332/projects/glp-prot  data_root=/gpfs/scratch/bsc70/bsc070332/glp-prot-data  runs_root=/gpfs/projects/bsc70/bsc070332/glp-prot-runs  python=/gpfs/home/bsc/bsc070332/envs/glpprot_venv/bin/python  device_check=True
 [chain] stage 3: SMOKE: all new flags, n=2 (expected to produce nothing usable)
-[chain] + scripts/cluster/submit_steering.sh B smoke_mf1 configs/configs_lucia/esm8m_500m_4096_d24.yaml 0\,1 2 --property gravy --mahalanobis --mahalanobis-tau p95 --mahalanobis-filter-tau p99 --select-by glp --n-candidates 2 --candidate-select-by glp --ckpt /gpfs/projects/bsc70/bsc070332/glp-prot-runs/uniref50_500m_4096_d24/checkpoints/glp_final.pt --scaler /gpfs/projects/bsc70/bsc070332/glp-prot-runs/uniref50_500m_4096_d24/checkpoints/rep_statistics.pt --eval-dir /gpfs/scratch/bsc70/bsc070332/glp-prot-data/uniref50_500m_4096/swissprot/processed --no-fold 
+[chain] + scripts/launchers/submit_steering.sh B smoke_mf1 configs/configs_lucia/esm8m_500m_4096_d24.yaml 0\,1 2 --property gravy --mahalanobis --mahalanobis-tau p95 --mahalanobis-filter-tau p99 --select-by glp --n-candidates 2 --candidate-select-by glp --ckpt /gpfs/projects/bsc70/bsc070332/glp-prot-runs/uniref50_500m_4096_d24/checkpoints/glp_final.pt --scaler /gpfs/projects/bsc70/bsc070332/glp-prot-runs/uniref50_500m_4096_d24/checkpoints/rep_statistics.pt --eval-dir /gpfs/scratch/bsc70/bsc070332/glp-prot-data/uniref50_500m_4096/swissprot/processed --no-fold 
 unload CUDA/12.4 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
 CPLUS_INCLUDE_PATH, CUDA_HOME, CUDA_VERSION, CUDA_INC, CUDA_INSTALL_PATH) 
 unload PYTHON/3.11.5 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH,
@@ -35,13 +35,17 @@ CPLUS_INCLUDE_PATH, CUDA_HOME, CUDA_VERSION, CUDA_INC, CUDA_INSTALL_PATH)
 [contrast/gravy] pool=5790 filtered seqs; high=100 low_in=100 heldout_low=40 heldout_high=40
 [contrast/gravy] contrast-set mean length: high=142.3 low=138.4 (gap +0.13 pool SD)
 [contrast/gravy] contrast separation: +2.46 pool SD of gravy (the signal the vector is built from)
-Loading weights:   0%|          | 0/102 [00:00<?, ?it/s]Loading weights: 100%|██████████| 102/102 [00:00<00:00, 17060.21it/s]
+
+Loading weights:   0%|          | 0/102 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 102/102 [00:00<00:00, 17060.21it/s]
 [contrast/gravy] wrote runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_smoke_mf1/gravy_contrast.json (||v||=3.7036, mean||h||=28.8292, hydrophobicity (GRAVY) high=0.3321 vs low=-0.7894, 40+40 held out)
 [steering] gravy contrast: high=0.3321 vs low=-0.7894 (||v||=3.7036), 40 held-out starting sequences
 [steering] contrast-set length gap +0.13 pool SD (rebuild with --match-length --restart if this is large)
 [steering] --n-sequences ignored for experiment B — using all held-out sequences per direction (paired design)
 [steering] directions=up(n=40),down(n=40)
-Loading weights:   0%|          | 0/107 [00:00<?, ?it/s]Loading weights: 100%|██████████| 107/107 [00:00<00:00, 14055.89it/s]
+
+Loading weights:   0%|          | 0/107 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 107/107 [00:00<00:00, 14055.89it/s]
 /gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.0.attention` of type `<class 'transformers.models.esm.modeling_esm.EsmAttention'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
   warnings.warn(
 /gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.0` of type `<class 'transformers.models.esm.modeling_esm.EsmLayer'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
@@ -68,7 +72,9 @@ CPLUS_INCLUDE_PATH, CUDA_HOME, CUDA_VERSION, CUDA_INC, CUDA_INSTALL_PATH)
   warnings.warn(
 [diagnostic-B] alpha=1.0    mean diffusion loss = 0.95740  (baseline 0.86944) -> corrected 0.83782 (recovers +136.0% of the excess)
 [diagnostic-B] wrote runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_smoke_mf1/off_manifold_diagnostic.csv + runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_smoke_mf1/figures/off_manifold_diagnostic.png (monotonic=True)
-Loading weights:   0%|          | 0/102 [00:00<?, ?it/s]Loading weights: 100%|██████████| 102/102 [00:00<00:00, 15916.48it/s]
+
+Loading weights:   0%|          | 0/102 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 102/102 [00:00<00:00, 15916.48it/s]
 Traceback (most recent call last):
   File "/gpfs/home/bsc/bsc070332/projects/glp-prot/scripts/run_steering.py", line 2890, in <module>
     main()

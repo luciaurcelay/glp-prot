@@ -82,7 +82,7 @@ export GLP_NSEQ=20
 
 for f in "$GLP_STEER_CONFIG" "$GLP_CONTRAST" \
          "$GLP_TRAINED_RUN/checkpoints/glp_final.pt" \
-         "$GLP_TRAINED_RUN/checkpoints/rep_statistics.pt" scripts/cluster/_cell_tag.sh; do
+         "$GLP_TRAINED_RUN/checkpoints/rep_statistics.pt" scripts/launchers/_cell_tag.sh; do
   [ -e "$f" ] || { log "PREFLIGHT FAILED: missing $f"; exit 1; }
 done
 # The masked-scope cell these are read against must exist, or there is no reference.
@@ -101,7 +101,7 @@ run_cell() {   # run_cell <tag> <time> [extra run_steering args...]
   log "################ cell $tag -> hre_random_gravy_${CELLTAG}${GLP_NAME_TAG}"
   # --export=ALL because GLP_ALPHAS is comma-valued (the sbatch --export comma bug).
   run_stage "gen/$tag" --export=ALL --time="$tlim" \
-    scripts/cluster/submit_gps0_650m.sh --steer-scope all "$@"
+    scripts/launchers/submit_gps0_650m.sh --steer-scope all "$@"
   DIRS+=("$OUT/steering_diffmean_hydro_hre_random_gravy_${CELLTAG}${GLP_NAME_TAG}")
 }
 
@@ -113,7 +113,7 @@ run_cell sall 02:00:00
 
 # ------------------------------------------------------------------- folding
 log "################ folding ${#DIRS[@]} cells: ${DIRS[*]}"
-run_stage "fold" --time=02:00:00 scripts/cluster/submit_fold_many.sh "${DIRS[@]}"
+run_stage "fold" --time=02:00:00 scripts/launchers/submit_fold_many.sh "${DIRS[@]}"
 
 # ------------------------------------------------------------------- inventory
 log "################ inventory (want rows=240, folded=240 per cell)"

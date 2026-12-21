@@ -75,7 +75,7 @@ stage() {   # stage <label> <worklist> [<extra sbatch args>...]
   for attempt in 1 2; do
     log "################ $label: $n cells from $wl (attempt $attempt)"
     jid="$(GLP_WORKLIST="$PWD/$wl" submit --export=ALL --job-name="glp-$label" \
-            --time=02:00:00 "$@" scripts/cluster/submit_fanout.sh)" \
+            --time=02:00:00 "$@" scripts/launchers/submit_fanout.sh)" \
       || { log "FAILED to submit $label"; return 1; }
     log "$label -> job $jid"
     if wait_for "$jid"; then return 0; fi

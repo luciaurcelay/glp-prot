@@ -67,7 +67,7 @@ for PROP in charge instability; do
   log "################ $PROP: generation (2 rules x 3 cells)"
   GLP_PROPERTY="$PROP" GLP_CELLS="$CELLS" GLP_NAME_TAG=_650m \
     run_stage "gen/$PROP" --export=ALL,GLP_PROPERTY="$PROP",GLP_CELLS="$CELLS",GLP_NAME_TAG=_650m \
-      scripts/cluster/submit_gps0_650m.sh
+      scripts/launchers/submit_gps0_650m.sh
 
   # Cell dirs, in the leaf shape run_steering builds (leaf-prop == property for both of
   # these; only gravy maps to "hydro").
@@ -81,9 +81,9 @@ for PROP in charge instability; do
 
   # ~21 min per 240-row cell -> four fit in a 2h allocation, so two fold jobs.
   log "################ $PROP: folding 1/2"
-  run_stage "fold1/$PROP" scripts/cluster/submit_fold_many.sh "${DIRS[@]:0:4}"
+  run_stage "fold1/$PROP" scripts/launchers/submit_fold_many.sh "${DIRS[@]:0:4}"
   log "################ $PROP: folding 2/2"
-  run_stage "fold2/$PROP" scripts/cluster/submit_fold_many.sh "${DIRS[@]:4}"
+  run_stage "fold2/$PROP" scripts/launchers/submit_fold_many.sh "${DIRS[@]:4}"
 
   for d in "${DIRS[@]}"; do
     n=$(tail -n +2 "$d/expB_diffmean_${PROP}.csv" 2>/dev/null | wc -l)
@@ -96,7 +96,7 @@ log "################ done. Reading both properties:"
 for PROP in charge instability; do
   for M in plddt ptm; do
     echo "===== $PROP / $M"
-    ( source scripts/cluster/env_mn5.sh >/dev/null 2>&1
+    ( source scripts/launchers/env_mn5.sh >/dev/null 2>&1
       python scripts/plots/plot_hre_matched_efficacy.py \
         --steer-root "$OUT_DIR" --name-tag _650m --property "$PROP" \
         --cells "4x8,8x4,16x2" --metric "$M" \

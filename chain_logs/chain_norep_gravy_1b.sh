@@ -174,8 +174,8 @@ if [ -f "$DOSE_LOG" ]; then
 fi
 
 # ------------------------------------------------------------------------------ preflight
-for f in "$CFG8" "$CFG650" scripts/cluster/submit_mask_windows.sh \
-         scripts/cluster/submit_fold_many.sh; do
+for f in "$CFG8" "$CFG650" scripts/launchers/submit_mask_windows.sh \
+         scripts/launchers/submit_fold_many.sh; do
   [ -e "$f" ] || { log "PREFLIGHT FAILED: missing $f"; exit 1; }
 done
 [ -s "$CONTRAST8" ]   || { log "PREFLIGHT FAILED: no 8M gravy contrast at $CONTRAST8"; exit 1; }
@@ -213,7 +213,7 @@ export GLP_CELLS="$CELLS_ALL" GLP_ALPHAS="$ALPHAS" GLP_NSEQ="$NSEQ"
 export GLP_NAME_TAG="$TAG8" GLP_SELECTION=random
 export GLP_EVAL_DIR_STEER="$EVAL8"
 run_stage "gen/8m1b/gravy/norep" --export=ALL --time=02:00:00 \
-  scripts/cluster/submit_mask_windows.sh --mask-without-replacement
+  scripts/launchers/submit_mask_windows.sh --mask-without-replacement
 for M in m01 m025 m05 m10; do DIRS8+=("$(cell_dir "$OUT8" "$M" "$TAG8")"); done
 
 # The cheap host carries the gate: if --mask-without-replacement or GLP_NAME_TAG does not
@@ -234,7 +234,7 @@ for CELL in $CELLS_ALL; do
   MTAG="m$(echo "$F" | sed 's/^0\.//')"
   log "################ stage: 650M/1B, gravy, cell $CELL, WITHOUT replacement"
   GLP_CELLS="$CELL" run_stage "gen/650m/gravy/$CELL" --export=ALL --time=02:00:00 \
-    scripts/cluster/submit_mask_windows.sh --mask-without-replacement
+    scripts/launchers/submit_mask_windows.sh --mask-without-replacement
   D650="$(cell_dir "$OUT650" "$MTAG" "$TAG650")"
   DIRS650+=("$D650")
   if [ -z "$GATED650" ]; then
@@ -252,7 +252,7 @@ fold_in_threes() {   # fold_in_threes <label> <dirs...>
   while [ "$#" -gt 0 ]; do
     i=$((i+1))
     log "################ folding $label batch $i: $1 ${2:-} ${3:-}"
-    run_stage "fold/$label/$i" --time=02:00:00 scripts/cluster/submit_fold_many.sh \
+    run_stage "fold/$label/$i" --time=02:00:00 scripts/launchers/submit_fold_many.sh \
       "$1" ${2:+"$2"} ${3:+"$3"}
     shift; [ "$#" -gt 0 ] && shift; [ "$#" -gt 0 ] && shift
   done

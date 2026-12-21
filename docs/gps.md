@@ -830,7 +830,7 @@ Hard-won; violating them has produced wrong conclusions in this project at least
 | the loop, all flags | `scripts/run_steering.py` (Exp B) |
 | property registry, degeneracy gate, contrast resolution | `glp_plm/eval/steering_properties.py` |
 | contrast building | `scripts/build_property_contrast.py` (`--match-length`; check the length-gap warning) |
-| cluster launchers | `scripts/cluster/submit_steering.sh B <UNIQUE-NAME>`, `submit_huang_regime.sh`, `submit_fold.sh` |
+| cluster launchers | `scripts/launchers/submit_steering.sh B <UNIQUE-NAME>`, `submit_huang_regime.sh`, `submit_fold.sh` |
 | folding | separate stage, own Python 3.12 venv (project venv has no `esm`) |
 | the selector landscape | `scripts/plots/plot_selector_landscape.py` → `docs/figures/selector_landscape.png` |
 | the 2×3 ablation (the criterion's figure) | `docs/figures/ablation_2x3.png` |

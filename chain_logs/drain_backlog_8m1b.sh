@@ -100,7 +100,7 @@ run_huangreg() {
   j="$(GLP_STEER_CONFIG=configs/esm8m_1b_stream_d24.yaml \
        GLP_TRAINED_RUN="$R/esm8m_1b_stream_d24" \
        GLP_PROPERTY="$prop" GLP_SELECTION="$sel" GLP_NAME_TAG=_8m1b \
-       submit_retry "$label" -- scripts/cluster/submit_huang_regime.sh)" || return 1
+       submit_retry "$label" -- scripts/launchers/submit_huang_regime.sh)" || return 1
   wait_for_job "$j"
   log "$label done (job $j left the queue): $(sacct -j "$j" -X -n -o State,Elapsed | xargs)"
 }
@@ -136,11 +136,11 @@ run_huangreg "instability/random       (was 48872316)" instability random
 log "=== huangreg grid drained; moving to probing"
 
 drain_until "probing_auc (was 48871413)" "$METRICS/probing.json" -- \
-  scripts/cluster/submit_run_probing.sh configs/esm8m_1b_stream_d24.yaml auc "" \
+  scripts/launchers/submit_run_probing.sh configs/esm8m_1b_stream_d24.yaml auc "" \
   "$EVAL" "$CKPT" "$STATS" --train-manifest "$MANIFEST"
 
 drain_until "probing_continuous (was 48871414)" "$METRICS/probing_continuous.json" -- \
-  scripts/cluster/submit_probe_continuous.sh configs/esm8m_1b_stream_d24.yaml \
+  scripts/launchers/submit_probe_continuous.sh configs/esm8m_1b_stream_d24.yaml \
   "$EVAL" "$CKPT" "$STATS" --train-manifest "$MANIFEST"
 
 log "=== all done"

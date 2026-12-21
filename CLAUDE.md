@@ -43,17 +43,17 @@ glp_plm/            our package
 configs/            esm8m_h100.yaml — the single canonical config (6-blk/d=320, MN5/H100,
                     fp32/precache, real UniRef50 @ 100M acts). Historical Mac PoC configs
                     (poc_mac.yaml, local_clean.yaml, mid_mn5.yaml) are retired — see its
-                    header comment and scripts/cluster/README.md "Config unification".
+                    header comment and scripts/launchers/README.md "Config unification".
 scripts/            _bootstrap.py + one CLI per phase (§11)
   plots/            every plot_*.py (figures land in docs/figures/)
-  cluster/          MN5 (BSC) SLURM launchers — see scripts/cluster/README.md
+  launchers/        MN5 (BSC) SLURM launchers + env_mn5.sh/cluster.env — see scripts/launchers/README.md
 tests/              24 test files; test_hook_parity.py is the live parity guard
 runs/               outputs (gitignored) — runs/<run>/{metrics,figures,run_summary.md}
 ```
 
 ## Environment (see SETUP.md)
 - InterPLM needs **Python 3.11**. The repo `.venv` no longer exists: the environment is
-  `$GLP_VENV` = `/home/bsc/bsc070332/envs/glpprot_venv` (set in `scripts/cluster/cluster.env`),
+  `$GLP_VENV` = `/home/bsc/bsc070332/envs/glpprot_venv` (set in `scripts/launchers/cluster.env`),
   and its `python` only runs after `env_mn5.sh`'s module line (`module load intel impi mkl
   hdf5 python/3.11.5-gcc`, then `unset PYTHONHOME PYTHONPATH`) — without it, it fails on
   `libpython3.11.so.1.0`.
@@ -80,11 +80,11 @@ root: every launcher's `#SBATCH --output/--error` points there (mirrored as
 The project moved to **cluster-only** (2026-07-29 — the local Mac PoC configs are
 retired, see repo layout above); the venv above is for tests/local dev, not for running
 the pipeline. On MN5 (BSC, account `bsc70`, `acc` partition = H100), use the SLURM
-launchers in `scripts/cluster/` — default to `sbatch scripts/cluster/submit_pipeline.sh`
+launchers in `scripts/launchers/` — default to `sbatch scripts/launchers/submit_pipeline.sh`
 (one job, all seven stages, `python` calls sequentially — designed to work under the
 `acc_debug` QOS's one-job-at-a-time limit; override `--qos`/`--time` for a real run past
 smoke-test scale) rather than invoking `$GLP_VENV/bin/python` directly. See
-`scripts/cluster/README.md` for one-time setup (submodules first!) and known gaps
+`scripts/launchers/README.md` for one-time setup (submodules first!) and known gaps
 (UniRef50 true streaming stub; no steering launcher yet; login-node PYTHONHOME/quota/ulimit
 gotchas — all written up there, don't re-derive).
 
@@ -112,7 +112,7 @@ gotchas — all written up there, don't re-derive).
 - **Cluster-only now:** W1/W1.5 developed/ran the PoC locally on Apple Silicon (MPS/CPU,
   fp32); that path is retired (2026-07-29) now that RAM/disk headroom is no longer the
   binding constraint — everything from W2 on runs on MN5 via `configs/esm8m_h100.yaml`
-  and `scripts/cluster/`.
+  and `scripts/launchers/`.
 
 ## Current status
 W1 complete (**Gate G1 passed**) plus a mid-scale **local** run (`configs/local_clean.yaml`)
@@ -179,7 +179,7 @@ Four things to know before running the new ones (full rationale: `docs/steering_
 ### Exp B on hydrophobicity (diff-of-means × GRAVY) is measured
 Canonical run: `runs/steering_crg/steering_diffmean_hydro_bidir_n40` (bidirectional, 40
 held-out starts per direction, t_start 0.7, 1120 generations, all folded). Launch with
-`scripts/cluster/submit_steering.sh B <UNIQUE-NAME> …` — the name is **required** (see
+`scripts/launchers/submit_steering.sh B <UNIQUE-NAME> …` — the name is **required** (see
 below), then `submit_fold.sh`, then `plot_steering_report.py` +
 `analyze_steering_naturalness.py`.
 

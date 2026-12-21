@@ -40,12 +40,12 @@ gen_job() {   # gen_job <label> <worklist-line>
     esac
   done
   env "${envs[@]}" sbatch --parsable --export=ALL --qos="$QOS" --time="$TIME" \
-      --job-name="glp-$label" scripts/cluster/submit_huang_regime.sh
+      --job-name="glp-$label" scripts/launchers/submit_huang_regime.sh
 }
 
 fold_job() {   # fold_job <label> <run-dir> <dependency>
   sbatch --parsable --qos="$QOS" --time="$TIME" --job-name="glp-fold-$1" \
-         --dependency="afterany:$3" scripts/cluster/submit_fold_many.sh "$2"
+         --dependency="afterany:$3" scripts/launchers/submit_fold_many.sh "$2"
 }
 
 for spec in "gen_650m_charge.txt:charge" "gen_650m_instability.txt:instability"; do

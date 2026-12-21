@@ -12,7 +12,7 @@ Features are cached to .npy next to the checkpoints, keyed by model/layer/split,
 embedding ~100k sequences through 650M is the expensive part and the head trains in
 seconds -- re-running to change the head costs nothing after the first pass.
 
-Needs a GPU for the embedding pass. Run via scripts/cluster/submit_train_property_oracles.sh.
+Needs a GPU for the embedding pass. Run via scripts/launchers/submit_train_property_oracles.sh.
 
 Usage:
   python scripts/train_property_oracles.py --out-dir runs/property_oracles

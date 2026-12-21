@@ -137,8 +137,8 @@ PY
 }
 
 # ------------------------------------------------------------------------------ preflight
-for f in "$CFG8" "$CFG650" scripts/cluster/submit_mask_windows.sh \
-         scripts/cluster/submit_fold_many.sh; do
+for f in "$CFG8" "$CFG650" scripts/launchers/submit_mask_windows.sh \
+         scripts/launchers/submit_fold_many.sh; do
   [ -e "$f" ] || { log "PREFLIGHT FAILED: missing $f"; exit 1; }
 done
 for P in charge instability; do
@@ -181,7 +181,7 @@ for P in charge instability; do
   export GLP_NAME_TAG="$TAG8" GLP_SELECTION=random
   export GLP_EVAL_DIR_STEER="$EVAL8"
   run_stage "gen/8m1b/$P/norep" --export=ALL --time=02:00:00 \
-    scripts/cluster/submit_mask_windows.sh --mask-without-replacement
+    scripts/launchers/submit_mask_windows.sh --mask-without-replacement
   for M in m01 m025 m05 m10; do DIRS8+=("$(cell_dir "$OUT8" "$P" "$M" "$TAG8")"); done
   # Gate on the cheap host, per property: GLP_PROPERTY not reaching run_steering.py is
   # the exact fault that cost the 2026-12-04 chain its 650M row, and the property is the
@@ -203,7 +203,7 @@ for P in charge instability; do
     MTAG="m$(echo "$F" | sed 's/^0\.//')"
     log "################ stage: 650M/1B, $P, cell $CELL, WITHOUT replacement"
     GLP_CELLS="$CELL" run_stage "gen/650m/$P/$CELL" --export=ALL --time=02:00:00 \
-      scripts/cluster/submit_mask_windows.sh --mask-without-replacement
+      scripts/launchers/submit_mask_windows.sh --mask-without-replacement
     D650="$(cell_dir "$OUT650" "$P" "$MTAG" "$TAG650")"
     DIRS650+=("$D650")
     if [ -z "$GATED650" ]; then
@@ -223,7 +223,7 @@ fold_in_pairs() {   # fold_in_pairs <label> <dirs...>
   while [ "$#" -gt 0 ]; do
     i=$((i+1))
     log "################ folding $label batch $i: $1 ${2:-}"
-    run_stage "fold/$label/$i" --time=02:00:00 scripts/cluster/submit_fold_many.sh "$1" ${2:+"$2"}
+    run_stage "fold/$label/$i" --time=02:00:00 scripts/launchers/submit_fold_many.sh "$1" ${2:+"$2"}
     shift; [ "$#" -gt 0 ] && shift
   done
 }

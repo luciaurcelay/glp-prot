@@ -80,7 +80,7 @@ run_huangreg() {
        GLP_TRAINED_RUN="$R/esm8m_1b_stream_d24" \
        GLP_PROPERTY="$prop" GLP_SELECTION="$sel" GLP_NAME_TAG=_8m1b \
        sbatch --qos=acc_debug --time=02:00:00 --parsable \
-         scripts/cluster/submit_huang_regime.sh 2>&1)"
+         scripts/launchers/submit_huang_regime.sh 2>&1)"
   if ! [[ "$j" =~ ^[0-9]+$ ]]; then
     log "SUBMIT FAILED $label: $j"
     return 1
@@ -127,12 +127,12 @@ log "=== huangreg grid drained; moving to probing"
 
 drain_until "probing_auc (was 48871413)" "$METRICS/probing.json" -- \
   sbatch --qos=acc_debug --time=02:00:00 --parsable \
-    scripts/cluster/submit_run_probing.sh configs/esm8m_1b_stream_d24.yaml auc "" \
+    scripts/launchers/submit_run_probing.sh configs/esm8m_1b_stream_d24.yaml auc "" \
     "$EVAL" "$CKPT" "$STATS" --train-manifest "$MANIFEST"
 
 drain_until "probing_continuous (was 48871414)" "$METRICS/probing_continuous.json" -- \
   sbatch --qos=acc_debug --time=02:00:00 --parsable \
-    scripts/cluster/submit_probe_continuous.sh configs/esm8m_1b_stream_d24.yaml \
+    scripts/launchers/submit_probe_continuous.sh configs/esm8m_1b_stream_d24.yaml \
     "$EVAL" "$CKPT" "$STATS" --train-manifest "$MANIFEST"
 
 log "=== all done"

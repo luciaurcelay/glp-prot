@@ -78,7 +78,7 @@ run_stage() {
 # ------------------------------------------------------------------- preflight
 export GLP_NSEQ="$NSEQ"
 for f in "$STEER_CFG_8M1B" configs/esm650m_1b_stream_d24_steer.yaml \
-         scripts/cluster/submit_huang_regime.sh scripts/cluster/submit_gps0_650m.sh \
+         scripts/launchers/submit_huang_regime.sh scripts/launchers/submit_gps0_650m.sh \
          "$RUNS/esm8m_1b_stream_d24/checkpoints/glp_final.pt" \
          "$RUNS/esm650m_1b_stream_d24/checkpoints/glp_final.pt"; do
   [ -e "$f" ] || { log "PREFLIGHT FAILED: missing $f"; exit 1; }
@@ -118,7 +118,7 @@ TAG=_a7
 OUT=runs/uniref50_500m_4096_d24_steering
 log "################ 8M-500M generation, rule=$RULES, alphas $ALPHAS"
 export GLP_SELECTION="$RULES" GLP_CELLS="$CELL" GLP_ALPHAS="$ALPHAS" GLP_NAME_TAG="$TAG"
-run_stage "gen/8m/$RULES" --export=ALL scripts/cluster/submit_huang_regime.sh
+run_stage "gen/8m/$RULES" --export=ALL scripts/launchers/submit_huang_regime.sh
 ALLDIRS+=("$OUT/steering_diffmean_hydro_hre_${RULES}_gravy_${CELLTAG}${TAG}")
 FOLD8=("$OUT/steering_diffmean_hydro_hre_${RULES}_gravy_${CELLTAG}${TAG}")
 
@@ -128,7 +128,7 @@ OUT=runs/esm8m_1b_stream_d24_steer
 log "################ 8M-1B generation, rule=$RULES, alphas $ALPHAS"
 export GLP_NAME_TAG="$TAG"
 export GLP_STEER_CONFIG="$STEER_CFG_8M1B" GLP_TRAINED_RUN="$RUNS/esm8m_1b_stream_d24"
-run_stage "gen/8m1b/$RULES" --export=ALL scripts/cluster/submit_huang_regime.sh
+run_stage "gen/8m1b/$RULES" --export=ALL scripts/launchers/submit_huang_regime.sh
 unset GLP_SELECTION GLP_STEER_CONFIG GLP_TRAINED_RUN
 ALLDIRS+=("$OUT/steering_diffmean_hydro_hre_${RULES}_gravy_${CELLTAG}${TAG}")
 FOLD8+=("$OUT/steering_diffmean_hydro_hre_${RULES}_gravy_${CELLTAG}${TAG}")
@@ -139,7 +139,7 @@ TAG=_650m_a7
 OUT=runs/esm650m_100m_4096_d24_steer
 log "################ 650M-100M generation, rules $RULES, alphas $ALPHAS"
 export GLP_RULES="$RULES" GLP_CELLS="$CELL" GLP_ALPHAS="$ALPHAS" GLP_NAME_TAG="$TAG"
-run_stage "gen/650m-100m" --export=ALL --time=01:45:00 scripts/cluster/submit_gps0_650m.sh
+run_stage "gen/650m-100m" --export=ALL --time=01:45:00 scripts/launchers/submit_gps0_650m.sh
 ALLDIRS+=("$OUT/steering_diffmean_hydro_hre_${RULES}_gravy_${CELLTAG}${TAG}")
 FOLD650=("$OUT/steering_diffmean_hydro_hre_${RULES}_gravy_${CELLTAG}${TAG}")
 
@@ -150,16 +150,16 @@ log "################ 650M-1B generation, rules $RULES, alphas $ALPHAS"
 export GLP_NAME_TAG="$TAG"
 export GLP_STEER_CONFIG=configs/esm650m_1b_stream_d24_steer.yaml GLP_OUT_DIR="$OUT"
 export GLP_TRAINED_RUN="$RUNS/esm650m_1b_stream_d24"
-run_stage "gen/650m-1b" --export=ALL --time=01:45:00 scripts/cluster/submit_gps0_650m.sh
+run_stage "gen/650m-1b" --export=ALL --time=01:45:00 scripts/launchers/submit_gps0_650m.sh
 ALLDIRS+=("$OUT/steering_diffmean_hydro_hre_${RULES}_gravy_${CELLTAG}${TAG}")
 FOLD650+=("$OUT/steering_diffmean_hydro_hre_${RULES}_gravy_${CELLTAG}${TAG}")
 
 # ---------------------------------------------------------------------------- folding
 # 560 rows is ~50 min, so two cells fill a 2h allocation and four do not.
 log "################ folding the two 8M cells: ${FOLD8[*]}"
-run_stage "fold/8m" --time=02:00:00 scripts/cluster/submit_fold_many.sh "${FOLD8[@]}"
+run_stage "fold/8m" --time=02:00:00 scripts/launchers/submit_fold_many.sh "${FOLD8[@]}"
 log "################ folding the two 650M cells: ${FOLD650[*]}"
-run_stage "fold/650m" --time=02:00:00 scripts/cluster/submit_fold_many.sh "${FOLD650[@]}"
+run_stage "fold/650m" --time=02:00:00 scripts/launchers/submit_fold_many.sh "${FOLD650[@]}"
 
 # -------------------------------------------------------------------------- inventory
 log "################ inventory (want rows=560, folded=560, 7 alphas)"

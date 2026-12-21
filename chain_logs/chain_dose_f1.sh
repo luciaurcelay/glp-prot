@@ -159,7 +159,7 @@ for SEL in random off_manifold; do
   log "################ 8M/1B, cell 10:1%, rule $SEL, both arms"
   # --export=ALL because GLP_ALPHAS is comma-valued (the recorded sbatch --export bug).
   GLP_SELECTION="$SEL" run_stage "gen/8m1b/$SEL" --export=ALL --time=01:00:00 \
-    scripts/cluster/submit_huang_regime.sh
+    scripts/launchers/submit_huang_regime.sh
   DIRS+=("$OUT8/steering_diffmean_hydro_hre_${SEL}_gravy_r10_f1_n${NSEQ}${TAG8}")
 done
 assert_fractional "$OUT8/steering_diffmean_hydro_hre_random_gravy_r10_f1_n${NSEQ}${TAG8}" "0.01" "random" \
@@ -178,14 +178,14 @@ export GLP_CELLS="10:1%"
 for SEL in random off_manifold; do
   log "################ 650M/1B, cell 10:1%, rule $SEL, both arms"
   GLP_RULES="$SEL" run_stage "gen/650m/$SEL" --export=ALL --time=01:45:00 \
-    scripts/cluster/submit_gps0_650m.sh
+    scripts/launchers/submit_gps0_650m.sh
   DIRS+=("$OUT650/steering_diffmean_hydro_hre_${SEL}_gravy_r10_f1_n${NSEQ}${TAG650}")
 done
 
 # ------------------------------------------------------------------------------ folding
 log "################ folding ${#DIRS[@]} cells in two allocations"
-run_stage "fold/a" --time=02:00:00 scripts/cluster/submit_fold_many.sh "${DIRS[@]:0:2}"
-run_stage "fold/b" --time=02:00:00 scripts/cluster/submit_fold_many.sh "${DIRS[@]:2}"
+run_stage "fold/a" --time=02:00:00 scripts/launchers/submit_fold_many.sh "${DIRS[@]:0:2}"
+run_stage "fold/b" --time=02:00:00 scripts/launchers/submit_fold_many.sh "${DIRS[@]:2}"
 
 # ---------------------------------------------------------------------------- inventory
 log "################ inventory (want rows=240, folded=240 per cell)"

@@ -7,10 +7,10 @@
 # Sizing: the b24 cell trained + evaluated in ~50 min on one H100 (jobs 44513605/44513606),
 # so 42 blocks is ~1.75x that, ~90 min — inside acc_debug's 2h wall, but not by much. If it
 # times out, train_glp.py auto-resumes from its checkpoint on resubmission; the attempts
-# are ONE run (scripts/cluster/README.md).
+# are ONE run (scripts/launchers/README.md).
 #
 # Launch:
-#   sbatch scripts/cluster/submit_train_eval_generation.sh configs/esm8m_100m_4096_b42.yaml 50000
+#   sbatch scripts/launchers/submit_train_eval_generation.sh configs/esm8m_100m_4096_b42.yaml 50000
 
 device: cuda
 precision: fp32

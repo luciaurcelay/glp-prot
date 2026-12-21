@@ -1,5 +1,5 @@
 #!/bin/bash
-# Resubmits scripts/cluster/submit_autointerp_facets.sh until it writes its DONE marker.
+# Resubmits scripts/launchers/submit_autointerp_facets.sh until it writes its DONE marker.
 # Every step inside it resumes, so a TIMEOUT just means "submit again". acc_debug allows
 # one submitted job per user, hence one at a time and a wait between them.
 #   nohup bash chain_logs/chain_autointerp_facets.sh > chain_logs/facets_$(date +%Y%m%d_%H%M%S).log 2>&1 &
@@ -13,7 +13,7 @@ for try in $(seq 1 "$MAX_TRIES"); do
   [ -e "$DONE" ] && break
   jid=""
   while [ -z "$jid" ]; do
-    jid="$(sbatch --parsable scripts/cluster/submit_autointerp_facets.sh 2>/tmp/sb.facets.$$)"
+    jid="$(sbatch --parsable scripts/launchers/submit_autointerp_facets.sh 2>/tmp/sb.facets.$$)"
     if [ -z "$jid" ]; then
       log "sbatch refused: $(tr '\n' ' ' < /tmp/sb.facets.$$); retrying in 5 min"
       sleep 300

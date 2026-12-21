@@ -24,14 +24,14 @@ only on the data (model/layer/seqs/seed/count), not on `n_blocks`, so sharing is
 
 Each cell is train → FD/PCA, via the individual launchers (not `submit_pipeline.sh`, which
 would also probe). Both stages read `store_dir`. From the repo root on MN5, for each of
-d3/d12/d24 (crg562661 must override account/QOS — see scripts/cluster/README.md):
+d3/d12/d24 (crg562661 must override account/QOS — see scripts/launchers/README.md):
 
 ```bash
 CFG=configs/configs_lucia/esm8m_500m_4096_d24.yaml   # etc.
 TRAIN=$(sbatch --account=ehpc394 --qos=acc_ehpc --time=1-12:00:00 \
-    scripts/cluster/submit_train_glp.sh "$CFG" | awk '{print $NF}')
+    scripts/launchers/submit_train_glp.sh "$CFG" | awk '{print $NF}')
 sbatch --account=ehpc394 --qos=acc_ehpc --dependency=afterok:$TRAIN \
-    scripts/cluster/submit_eval_generation.sh "$CFG"
+    scripts/launchers/submit_eval_generation.sh "$CFG"
 ```
 
 The 6-block run finished in ~2.6h; deeper cells cost more compute but the same one-epoch

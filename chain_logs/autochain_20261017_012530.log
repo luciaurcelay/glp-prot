@@ -2,6 +2,6 @@
 [2026-10-17T01:25:30+02:00] stage A: waiting on 47413867 (full-data 8M probing)
 [2026-10-17T01:34:32+02:00] stage A [47413867] -> COMPLETED
 [2026-10-17T01:34:32+02:00] stage B: 650M 1A untrained control
-[2026-10-17T01:34:32+02:00] submitted scripts/cluster/submit_randinit_probing_650m.sh as 47414574 (attempt 1/3)
-[2026-10-17T02:31:37+02:00] scripts/cluster/submit_randinit_probing_650m.sh [47414574] -> COMPLETED
+[2026-10-17T01:34:32+02:00] submitted scripts/launchers/submit_randinit_probing_650m.sh as 47414574 (attempt 1/3)
+[2026-10-17T02:31:37+02:00] scripts/launchers/submit_randinit_probing_650m.sh [47414574] -> COMPLETED
 [2026-10-17T02:31:37+02:00] chain done

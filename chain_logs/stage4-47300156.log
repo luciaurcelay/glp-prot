@@ -10,7 +10,7 @@ load CUDA/12.4 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
 CPLUS_INCLUDE_PATH, CUDA_HOME, CUDA_VERSION, CUDA_INC, CUDA_INSTALL_PATH) 
 [env_mn5] repo=/gpfs/home/bsc/bsc070332/projects/glp-prot  data_root=/gpfs/scratch/bsc70/bsc070332/glp-prot-data  runs_root=/gpfs/projects/bsc70/bsc070332/glp-prot-runs  python=/gpfs/home/bsc/bsc070332/envs/glpprot_venv/bin/python  device_check=True
 [chain] stage 4: Exp B on thermostability (n=15/direction, relative alphas)
-[chain] + scripts/cluster/submit_steering.sh B thermostability_mf1 configs/configs_lucia/esm8m_500m_4096_d24.yaml 0\,0.05\,0.25\,1\,2 '' --max-heldout 15 --property thermostability --alpha-mode relative --mahalanobis --mahalanobis-filter-tau p99 --ckpt /gpfs/projects/bsc70/bsc070332/glp-prot-runs/uniref50_500m_4096_d24/checkpoints/glp_final.pt --scaler /gpfs/projects/bsc70/bsc070332/glp-prot-runs/uniref50_500m_4096_d24/checkpoints/rep_statistics.pt --eval-dir /gpfs/scratch/bsc70/bsc070332/glp-prot-data/uniref50_500m_4096/swissprot/processed --no-fold 
+[chain] + scripts/launchers/submit_steering.sh B thermostability_mf1 configs/configs_lucia/esm8m_500m_4096_d24.yaml 0\,0.05\,0.25\,1\,2 '' --max-heldout 15 --property thermostability --alpha-mode relative --mahalanobis --mahalanobis-filter-tau p99 --ckpt /gpfs/projects/bsc70/bsc070332/glp-prot-runs/uniref50_500m_4096_d24/checkpoints/glp_final.pt --scaler /gpfs/projects/bsc70/bsc070332/glp-prot-runs/uniref50_500m_4096_d24/checkpoints/rep_statistics.pt --eval-dir /gpfs/scratch/bsc70/bsc070332/glp-prot-data/uniref50_500m_4096/swissprot/processed --no-fold 
 unload CUDA/12.4 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
 CPLUS_INCLUDE_PATH, CUDA_HOME, CUDA_VERSION, CUDA_INC, CUDA_INSTALL_PATH) 
 unload PYTHON/3.11.5 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH,
@@ -36,14 +36,18 @@ CPLUS_INCLUDE_PATH, CUDA_HOME, CUDA_VERSION, CUDA_INC, CUDA_INSTALL_PATH)
 [contrast/thermostability] contrast-set mean length: high=147.9 low=137.1 (gap +0.37 pool SD)
 [contrast/thermostability] WARNING: the two contrast sets differ in length by +0.37 pool SD, so the diff-of-means vector partly encodes LENGTH rather than the property. Rebuild with --match-length --restart.
 [contrast/thermostability] contrast separation: +2.48 pool SD of thermostability (the signal the vector is built from)
-Loading weights:   0%|          | 0/102 [00:00<?, ?it/s]Loading weights: 100%|██████████| 102/102 [00:00<00:00, 15918.25it/s]
+
+Loading weights:   0%|          | 0/102 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 102/102 [00:00<00:00, 15918.25it/s]
 [contrast/thermostability] wrote runs/uniref50_500m_4096_d24_steering/steering_diffmean_thermo_thermostability_mf1/thermostability_contrast.json (||v||=3.3028, mean||h||=28.7498, thermostability (IVYWREL fraction) high=0.4569 vs low=0.3031, 40+40 held out)
 [steering] thermostability contrast: high=0.4569 vs low=0.3031 (||v||=3.3028), 40 held-out starting sequences
 [steering] contrast-set length gap +0.37 pool SD (rebuild with --match-length --restart if this is large)
 [steering] alpha-mode=relative: alpha is now the fraction of mean||h||=28.7498 added along v/||v|| (raw-mode alpha x 8.705)
 [steering] --max-heldout 15: up 40->15, down 40->15 starts per direction. REDUCED POWER — this is a pilot, do not quote it against a full-n run as the same experiment.
 [steering] directions=up(n=15),down(n=15)
-Loading weights:   0%|          | 0/107 [00:00<?, ?it/s]Loading weights: 100%|██████████| 107/107 [00:00<00:00, 14712.51it/s]
+
+Loading weights:   0%|          | 0/107 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 107/107 [00:00<00:00, 14712.51it/s]
 /gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.0.attention` of type `<class 'transformers.models.esm.modeling_esm.EsmAttention'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
   warnings.warn(
 /gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/nnsight/intervention/envoy.py:758: UserWarning: Module `model.esm.encoder.layer.0` of type `<class 'transformers.models.esm.modeling_esm.EsmLayer'>` has pre-defined a `output` attribute. nnsight access for `output` will be mounted at `.nns_output` instead of `.output` for this module only.
@@ -73,7 +77,9 @@ CPLUS_INCLUDE_PATH, CUDA_HOME, CUDA_VERSION, CUDA_INC, CUDA_INSTALL_PATH)
 [diagnostic-B] alpha=1.0    mean diffusion loss = 2.21937  (baseline 0.86944) -> corrected 0.91397 (recovers +96.7% of the excess)
 [diagnostic-B] alpha=2.0    mean diffusion loss = 2.91138  (baseline 0.86944) -> corrected 1.01957 (recovers +92.6% of the excess)
 [diagnostic-B] wrote runs/uniref50_500m_4096_d24_steering/steering_diffmean_thermo_thermostability_mf1/off_manifold_diagnostic.csv + runs/uniref50_500m_4096_d24_steering/steering_diffmean_thermo_thermostability_mf1/figures/off_manifold_diagnostic.png (monotonic=True)
-Loading weights:   0%|          | 0/102 [00:00<?, ?it/s]Loading weights: 100%|██████████| 102/102 [00:00<00:00, 16181.97it/s]
+
+Loading weights:   0%|          | 0/102 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 102/102 [00:00<00:00, 16181.97it/s]
 [exp-b] dir=up alpha=0.0 corrected=False init_id=0 thermostability +0.3226->+0.3871 (d=+0.0645) pppl=14.83 dloss=0.7193
 [exp-b] dir=up alpha=0.0 corrected=False init_id=1 thermostability +0.2991->+0.3271 (d=+0.0280) pppl=20.45 dloss=0.6726
 [exp-b] dir=up alpha=0.0 corrected=False init_id=2 thermostability +0.2846->+0.4538 (d=+0.1692) pppl=13.52 dloss=0.6623

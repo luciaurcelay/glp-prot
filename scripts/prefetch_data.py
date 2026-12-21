@@ -1,11 +1,11 @@
 #!/usr/bin/env python
 """Prefetch Swiss-Prot (+ optional UniRef50) data (PLAN §11).
 
-Data counterpart of scripts/cluster/prefetch_weights.sh (model/SAE weights — those
+Data counterpart of scripts/launchers/prefetch_weights.sh (model/SAE weights — those
 land in the HF cache under $GLP_RUNS_ROOT/hf_cache, durable project storage). This
 script's downloads are large but regenerable, so they go under $GLP_DATA_ROOT
-instead (scratch — see scripts/cluster/cluster.env). Run on a LOGIN node — it needs
-internet access, compute nodes are not assumed to have any (scripts/cluster/README.md)
+instead (scratch — see scripts/launchers/cluster.env). Run on a LOGIN node — it needs
+internet access, compute nodes are not assumed to have any (scripts/launchers/README.md)
 — to warm the cache before submitting the actual pipeline jobs. Downloads:
   - the labeled Swiss-Prot eval slice (same REST query build_swissprot_eval.py uses)
     -> $GLP_DATA_ROOT/swissprot/swissprot_annotated_eval_<n_prot>.tsv
@@ -22,7 +22,7 @@ output_dir — no --config needed. Match --n-seqs/--n-prot to whatever you'll pa
 extract_activations.py / build_swissprot_eval.py so the filenames line up and those
 scripts' skip-if-exists check finds this file already fetched (both use
 glp_plm.utils.resolve_shared_dir for the same path). Requires $GLP_DATA_ROOT to be
-set (source scripts/cluster/env_mn5.sh first).
+set (source scripts/launchers/env_mn5.sh first).
 """
 import argparse
 import os
@@ -49,7 +49,7 @@ def main():
     args = ap.parse_args()
 
     if not os.environ.get("GLP_DATA_ROOT"):
-        sys.exit("GLP_DATA_ROOT is not set — source scripts/cluster/env_mn5.sh first.")
+        sys.exit("GLP_DATA_ROOT is not set — source scripts/launchers/env_mn5.sh first.")
 
     swissprot_dir = resolve_shared_dir("swissprot", "GLP_DATA_ROOT")
 

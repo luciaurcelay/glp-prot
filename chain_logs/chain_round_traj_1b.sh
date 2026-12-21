@@ -79,7 +79,7 @@ wait_for() {
 }
 
 # ---------------------------------------------------------------- preflight
-for f in "$CFG8" scripts/cluster/submit_mask_windows.sh scripts/cluster/submit_fold.sh; do
+for f in "$CFG8" scripts/launchers/submit_mask_windows.sh scripts/launchers/submit_fold.sh; do
   [ -e "$f" ] || { log "PREFLIGHT FAILED: missing $f"; exit 1; }
 done
 grep -q -- "--log-round-sequences" scripts/run_steering.py \
@@ -115,7 +115,7 @@ if [ "${GLP_TRAJ_SKIP_SMOKE:-0}" != "1" ]; then
   export GLP_STEER_CONFIG="$CFG8" GLP_TRAINED_RUN="$CKPT8" GLP_EVAL_DIR_STEER="$EVAL8"
   export GLP_CONTRAST="${CONTRAST[gravy]}" GLP_PROPERTY=gravy GLP_SELECTION=random
   export GLP_NAME_TAG="$TAG" SMOKE=1
-  jid="$(submit --export=ALL --time=00:30:00 scripts/cluster/submit_mask_windows.sh \
+  jid="$(submit --export=ALL --time=00:30:00 scripts/launchers/submit_mask_windows.sh \
          --mask-without-replacement --log-round-sequences)" || exit 1
   log "smoke gen -> job $jid"
   wait_for "$jid" || { log "SMOKE FAILED: generation job did not complete"; exit 1; }
@@ -126,7 +126,7 @@ if [ "${GLP_TRAJ_SKIP_SMOKE:-0}" != "1" ]; then
     || { log "SMOKE FAILED: no/unexpected round_sequences.csv in $SMOKE_DIR"; exit 1; }
   [ "$n" -ge 8 ] || { log "SMOKE FAILED: trajectory log has $n rows"; exit 1; }
   log "smoke: trajectory log has $n rows"
-  jid="$(submit --time=00:30:00 scripts/cluster/submit_fold.sh "$SMOKE_DIR" \
+  jid="$(submit --time=00:30:00 scripts/launchers/submit_fold.sh "$SMOKE_DIR" \
          --input "$SMOKE_DIR/round_sequences.csv" --out "$SMOKE_DIR/fold_rounds.csv")" || exit 1
   log "smoke fold -> job $jid"
   wait_for "$jid" || { log "SMOKE FAILED: fold job did not complete"; exit 1; }
@@ -155,7 +155,7 @@ for P in $PROPS; do
     export GLP_STEER_CONFIG="$CFG8" GLP_TRAINED_RUN="$CKPT8" GLP_EVAL_DIR_STEER="$EVAL8"
     export GLP_CONTRAST="${CONTRAST[$P]}" GLP_PROPERTY="$P" GLP_SELECTION=random
     export GLP_NAME_TAG="$TAG" GLP_CELLS="$CELLS" GLP_ALPHAS="$ALPHAS" GLP_NSEQ="$NSEQ"
-    jid="$(submit --export=ALL --time=02:00:00 scripts/cluster/submit_mask_windows.sh \
+    jid="$(submit --export=ALL --time=02:00:00 scripts/launchers/submit_mask_windows.sh \
            --mask-without-replacement --log-round-sequences)" \
       || { log "  FAILED to submit generation for $P"; break; }
     log "  gen $P attempt $attempt -> job $jid"
@@ -205,7 +205,7 @@ for d in "${DIRS[@]}"; do
   for attempt in 1 2 3 4 5 6; do
     have="$(rows_of "$d/fold_rounds.csv")"
     [ "$have" -ge "$WANT_FOLD" ] && { log "  folded $(basename "$d"): $have rows"; break; }
-    jid="$(submit --time=02:00:00 scripts/cluster/submit_fold.sh "$d" \
+    jid="$(submit --time=02:00:00 scripts/launchers/submit_fold.sh "$d" \
            --input "$d/round_sequences.csv" --out "$d/fold_rounds.csv")" \
       || { log "  FAILED to submit fold for $(basename "$d")"; break; }
     log "  fold $(basename "$d") pass $attempt (have $have/$WANT_FOLD) -> job $jid"

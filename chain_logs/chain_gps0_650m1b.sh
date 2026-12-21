@@ -15,7 +15,7 @@
 #   setsid nohup bash chain_logs/chain_gps0_650m1b.sh \
 #     > chain_logs/gps0_650m1b_$(date +%Y%m%d_%H%M%S).log 2>&1 &
 cd /gpfs/home/bsc/bsc070332/projects/glp-prot
-source scripts/cluster/cluster.env
+source scripts/launchers/cluster.env
 
 TAG=_650m1b
 CELLS=(
@@ -46,11 +46,11 @@ for ((i=1; i<=8; i++)); do
     J=$(GLP_STEER_CONFIG=configs/esm650m_1b_stream_d24_steer.yaml \
         GLP_OUT_DIR=runs/esm650m_1b_stream_d24_steer \
         GLP_TRAINED_RUN=$GLP_RUNS_ROOT/esm650m_1b_stream_d24 \
-        GLP_NAME_TAG=$TAG sbatch --parsable scripts/cluster/submit_gps0_650m.sh) \
+        GLP_NAME_TAG=$TAG sbatch --parsable scripts/launchers/submit_gps0_650m.sh) \
       || { log "generation sbatch failed"; exit 1; }
     log "generation try $i: job $J"
   else
-    J=$(sbatch --parsable scripts/cluster/submit_fold_many.sh "${CSV_DIRS[@]}") \
+    J=$(sbatch --parsable scripts/launchers/submit_fold_many.sh "${CSV_DIRS[@]}") \
       || { log "fold sbatch failed"; exit 1; }
     log "fold try $i: job $J"
   fi

@@ -86,14 +86,14 @@ run_stage() {
 # Mirrors job 48945604 (650M-1B) with the 8M store/manifest. The TRAINING config, not the
 # steer clone: probing belongs beside the checkpoint it scores, as it does for 650M-1B.
 log "################ 8M-1B probing, 1-D AUC on the frozen concept set"
-run_stage "probing/auc" scripts/cluster/submit_run_probing.sh \
+run_stage "probing/auc" scripts/launchers/submit_run_probing.sh \
   configs/esm8m_1b_stream_d24.yaml auc "" "$EVAL_DIR" "$CKPT" "$SCALER" \
   --metrics-suffix _frozen110 --train-manifest "$MANIFEST"
 
 # Mirrors job 48946369.
 log "################ 8M-1B probing, continuous properties (Spearman)"
 run_stage "probing/continuous" --qos=acc_debug --time=02:00:00 \
-  scripts/cluster/submit_probe_continuous.sh \
+  scripts/launchers/submit_probe_continuous.sh \
   configs/esm8m_1b_stream_d24.yaml "$EVAL_DIR" "$CKPT" "$SCALER" \
   --max-proteins 10000 --train-manifest "$MANIFEST"
 
@@ -105,13 +105,13 @@ for SEL in $RULES; do
   log "################ 8M-1B generation, rule=$SEL, alphas $ALPHAS"
   run_stage "gen/8m1b/$SEL" \
     --export=ALL,GLP_SELECTION="$SEL",GLP_CELLS="$CELL",GLP_ALPHAS="$ALPHAS",GLP_NAME_TAG="$TAG",GLP_STEER_CONFIG="$STEER_CFG",GLP_TRAINED_RUN="$TRAIN_RUN" \
-    scripts/cluster/submit_huang_regime.sh
+    scripts/launchers/submit_huang_regime.sh
 done
 DIRS=(); for SEL in $RULES; do
   DIRS+=("$STEER_OUT/steering_diffmean_hydro_hre_${SEL}_gravy_${CELLTAG}${TAG}")
 done
 log "################ 8M-1B folding: ${DIRS[*]}"
-run_stage "fold/8m1b" scripts/cluster/submit_fold_many.sh "${DIRS[@]}"
+run_stage "fold/8m1b" scripts/launchers/submit_fold_many.sh "${DIRS[@]}"
 
 # ------------------------------------------------------------------------- inventory
 log "################ inventory"

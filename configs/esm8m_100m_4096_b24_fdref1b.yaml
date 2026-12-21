@@ -8,7 +8,7 @@
 # compare this run's FD with esm8m_1b_stream_d24_fdown (2.950 @1000 steps, floor 1.2340).
 #
 # Launch (weights live in the training run's dir, which this output_dir is not):
-#   sbatch scripts/cluster/submit_eval_generation.sh \
+#   sbatch scripts/launchers/submit_eval_generation.sh \
 #     configs/esm8m_100m_4096_b24_fdref1b.yaml 50000 \
 #     --ckpt   $GLP_RUNS_ROOT/uniref50_100m_4096_b24/checkpoints/glp_final.pt \
 #     --scaler $GLP_RUNS_ROOT/uniref50_100m_4096_b24/checkpoints/rep_statistics.pt
