@@ -59,4 +59,4 @@ done
 
 fold_done || { log "gave up before folding completed"; exit 1; }
 log "folded; now build the panel:"
-log "  python scripts/plot_gps0_650m1b_tradeoff.py"
+log "  python scripts/plots/plot_gps0_650m1b_tradeoff.py"

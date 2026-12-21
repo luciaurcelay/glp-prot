@@ -260,7 +260,7 @@ for spec in "${DONE_DIRS[@]}"; do
   log "  $(basename "$d"): rows=$(rows_of "$d/expB_diffmean_$c.csv") folded=$(rows_of "$d/fold_confidence.csv")"
 done
 log "ALL DONE -- read with plot_hre_matched_efficacy.py per (host, schedule):"
-log "  python scripts/plot_hre_matched_efficacy.py --steer-root $OUT8 --name-tag _me8m1b \\"
+log "  python scripts/plots/plot_hre_matched_efficacy.py --steer-root $OUT8 --name-tag _me8m1b \\"
 log "      --arm-contrast random --metric plddt --alphas ${ALPHAS#0,}"
 log "The script's STEER_ROOT/NAME_TAG/--property select one block; it has no schedule axis,"
 log "so the with-vs-without comparison needs one added (same shape as --name-tag)."

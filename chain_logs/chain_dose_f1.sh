@@ -22,7 +22,7 @@
 #   650M/1B  `_650m1b`        random, off_manifold
 # Leaves `..._gravy_r10_f1_n20<tag>`.
 #
-# AFTER IT LANDS: add ("1%", "r10_f1_n20", 13) to CELLS in scripts/plot_c1_property.py --
+# AFTER IT LANDS: add ("1%", "r10_f1_n20", 13) to CELLS in scripts/plots/plot_c1_property.py --
 # both c1 and c2 import that list, so one edit moves both figures. 13 is frac*134*10, the
 # convention the other three entries use; the REALISED budget is ~13 too (mean k 1.29).
 #
@@ -200,5 +200,5 @@ v=[float(x['sites_edits']) for x in r if x.get('sites_edits') not in (None,'')]
 print(f'mean sites_edits {np.mean(v):.1f}' if v else 'sites_edits n/a')" 2>/dev/null)
   log "  $(basename "$d"): rows=$n folded=$f  [$k]"
 done
-log "ALL DONE -- then add (\"1%\", \"r10_f1_n20\", 13) to CELLS in scripts/plot_c1_property.py"
+log "ALL DONE -- then add (\"1%\", \"r10_f1_n20\", 13) to CELLS in scripts/plots/plot_c1_property.py"
 log "(c1 and c2 both import that list) and rerun plot_c1_property.py + plot_matched_property.py."

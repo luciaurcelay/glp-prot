@@ -114,4 +114,4 @@
 [2026-12-11 07:29:53]   steering_diffmean_hydro_mwin_random_gravy_r10_m025_n20_norep_8m1b_prior1b_traj: traj 2400/2400, folded 2400/2400
 [2026-12-11 07:29:53]   steering_diffmean_hydro_mwin_random_gravy_r10_m05_n20_norep_8m1b_prior1b_traj: traj 2400/2400, folded 2400/2400
 [2026-12-11 07:29:53]   steering_diffmean_hydro_mwin_random_gravy_r10_m10_n20_norep_8m1b_prior1b_traj: traj 2400/2400, folded 2400/2400
-[2026-12-11 07:29:53] ALL DONE -- plot with: python scripts/plot_round_trajectory.py
+[2026-12-11 07:29:53] ALL DONE -- plot with: python scripts/plots/plot_round_trajectory.py

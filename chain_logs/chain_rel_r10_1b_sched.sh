@@ -230,6 +230,6 @@ for spec in "${DIRS[@]}"; do
   log "  $(basename "$(dirname "$d")")/$(basename "$d"): rows=$(rows_of "$d/expB_diffmean_$c.csv")"
 done
 log "################ drawing the grid"
-python scripts/plot_so3_steering_effect_grid.py --rows 8m,8m_norep,650m,650m_norep 2>&1 || \
+python scripts/plots/plot_so3_steering_effect_grid.py --rows 8m,8m_norep,650m,650m_norep 2>&1 || \
   log "WARNING: grid plot failed (its ROWS may still need the r10 keys)"
 log "ALL DONE"

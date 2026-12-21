@@ -171,7 +171,7 @@ def fit_power_law(C, L):
 def draw_flops_vs_loss(ax, runs: List[RunInfo]) -> Optional[str]:
     """Draw the compute-scaling panel onto `ax` (no title); returns the fit summary, or
     None if fewer than two runs have both FLOPs and a loss. Shared by `flops_vs_loss`
-    and scripts/plot_scaling_pair.py."""
+    and scripts/plots/plot_scaling_pair.py."""
     import numpy as np
 
     pts = [r for r in runs if r.flops and r.smoothed_loss is not None]

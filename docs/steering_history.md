@@ -3078,7 +3078,7 @@ first picture of the correction operator that a single run cannot: what it does 
 function of how far steering pushed the activation, across two model scales (500M and
 650M), two steering methods, and a perturbation range of +0.002 to +872 in excess GLP
 loss. Figure: `docs/figures/operator_diagnostic.png`, from
-`scripts/plot_operator_diagnostic.py`.
+`scripts/plots/plot_operator_diagnostic.py`.
 
 **On the SAE-clamp arm the relation is a line on log-log with slope 1.030 (r=0.979,
 n=92) spanning 3.6 decades.** Slope one means the operator removes a fixed *fraction*
@@ -3281,7 +3281,7 @@ is not cheap damage.
 It replicates across the T=4 column: **+1.90 pLDDT** (p=0.0029) at R=4 and **+4.61**
 (p=0.00014) at R=16, with no significant efficacy difference at any of the three
 (-0.020 / -0.051 / -0.085, p=0.57 / 0.96 / 0.76). Figure: `docs/figures/huang_regime.png`
-(`scripts/plot_huang_regime.py`).
+(`scripts/plots/plot_huang_regime.py`).
 
 **Four qualifications, none optional.** (a) **pTM does not move** — the separation is
 pLDDT-only, and the two metrics have disagreed before here (§13 finding 3), so this rests
@@ -3424,8 +3424,8 @@ falsified, and it costs the same as these two λ.
 ### 39.1 RESULT — the gap is filled and empty: composite is discarded (2026-10-22)
 
 All 18 cells generated and folded the same day (`chain_logs/sweep_lambda_20261022_122011.log`).
-Analysis: `scripts/plot_hre_matched_efficacy.py` (now λ-aware) and the λ-axis figure
-`scripts/plot_lambda_sweep.py` → `docs/figures/lambda_sweep_plddt.png`.
+Analysis: `scripts/plots/plot_hre_matched_efficacy.py` (now λ-aware) and the λ-axis figure
+`scripts/plots/plot_lambda_sweep.py` → `docs/figures/lambda_sweep_plddt.png`.
 
 pLDDT offset vs uniform random at matched efficacy, **corrected** arm, regression over all
 cells, with composition distance as a covariate (the preregistered estimator):
@@ -3482,7 +3482,7 @@ verdicts — only the chord separates them.
 Six arms (ν = 0, 0.25, 0.5, 1, 2, ∞) plus `relatedness` and uniform `random` as flanking
 controls, R8×T4, hydrophobicity, 20 held-out starts per direction, both directions,
 corrected arm, n=39 paired inits after the shared composition gate. Analysis
-`scripts/plot_nu_tradeoff.py` → `docs/figures/nu_tradeoff.png`. Efficacy is per-arm
+`scripts/plots/plot_nu_tradeoff.py` → `docs/figures/nu_tradeoff.png`. Efficacy is per-arm
 steering-attributable and direction-signed (§13 finding 1); foldability is the absolute
 pLDDT of the steered output, never a filter (§13 finding 4); the bootstrap resamples init
 proteins **coherently** across arms so the above-the-chord quantity is paired on proteins.
@@ -3629,7 +3629,7 @@ why the blend failed, the proposal that replaces it, and the cheap screen that p
 Three sweeps (§38 grid, §39 λ, §40 ν) accumulated eleven rules that had never been read
 together, because each sweep plotted its own axis. All eleven sit on the SAME cell — gravy,
 R8×T4, 20 starts/direction, alphas 0/1/5, corrected arm — so one scatter is legitimate.
-`scripts/plot_selector_landscape.py` → `docs/figures/selector_landscape.png`, n=39 paired
+`scripts/plots/plot_selector_landscape.py` → `docs/figures/selector_landscape.png`, n=39 paired
 inits, coherent bootstrap.
 
 | rule | efficacy | pLDDT | Δeff vs random | ΔpLDDT vs random |
@@ -3938,7 +3938,7 @@ reader asked to estimate a perpendicular distance to a line that is not drawn. I
 drawn with the intervals behind, at low weight, and labels on leaders — the cloud IS the
 finding, but it should be legible.
 
-`scripts/plot_selector_forest.py` draws the decision instead: per rule, the leave-one-out
+`scripts/plots/plot_selector_forest.py` draws the decision instead: per rule, the leave-one-out
 residual above the OLS trade-off line, on both metrics. Leave-one-out is the validity of
 the test, not a refinement — with fifteen points a rule fitted into its own reference line
 tilts it.
@@ -4676,7 +4676,7 @@ refusal of `instability`.
 
 The λ sweep's fold sidecars landed 03:21–04:19 today, after `85790af` wrote the analysis
 blind. Running it on them settles GPS-O. Figure: `docs/figures/beam_score_landscape.png`
-(new, `scripts/plot_beam_score_landscape.py`); numbers: `runs/gpso_beam/gpso_beam.json`.
+(new, `scripts/plots/plot_beam_score_landscape.py`); numbers: `runs/gpso_beam/gpso_beam.json`.
 
 **Efficacy: inert.** All 18 contrasts (3 λ × 3 α × 2 arms) give p ≥ 0.095 with
 |effect| ≤ 0.019, against steering effects of +0.3 to +1.8 in the same units. Known
@@ -5544,7 +5544,7 @@ to find: the nine cells collapse onto one curve per host, ordered by the **total
 budget R×T**, and R and T matter only through their product. The trade-off is monotone
 along that curve at both hosts (8M: 73.2 pLDDT at 8 edits → 54.6 at 128; 650M: 72.2 →
 61.0). `docs/figures/budget_tradeoff_hosts.png`, from
-`scripts/plot_budget_tradeoff_hosts.py`, draws it; cells sharing a budget are drawn with
+`scripts/plots/plot_budget_tradeoff_hosts.py`, draws it; cells sharing a budget are drawn with
 one marker shape so the collapse is visible.
 
 This retires the idea that a cleverer (R, T) is an available lever — §13.7's "two
@@ -5583,7 +5583,7 @@ Three things this does not license:
 GPS's claim is not a better point on the trade-off curve; it is **more property gain for
 less foldability lost than a random method**, i.e. a curve sitting above `random`'s.
 §60.1 makes that well-posed: the nine `random` cells collapse onto one curve per host
-ordered by R×T, so "above the curve" is drawable. `scripts/plot_curve_shift_hosts.py`,
+ordered by R×T, so "above the curve" is drawable. `scripts/plots/plot_curve_shift_hosts.py`,
 figure `docs/figures/curve_shift_hosts.png`.
 
 The primary reading is **budget-matched and fits no curve** — `off_manifold` against

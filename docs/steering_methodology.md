@@ -258,7 +258,7 @@ sbatch --account=ehpc394 scripts/cluster/submit_steering.sh B <UNIQUE-NAME> <con
   --property charge --alpha-mode relative \
   --ckpt <...>/glp_final.pt --scaler <...>/rep_statistics.pt
 sbatch --account=ehpc394 scripts/cluster/submit_fold.sh <run-dir>      # ESMFold2 pLDDT/pTM
-$GLP_VENV/bin/python scripts/plot_steering_report.py       --run-dir <run-dir>
+$GLP_VENV/bin/python scripts/plots/plot_steering_report.py       --run-dir <run-dir>
 $GLP_VENV/bin/python scripts/analyze_steering_naturalness.py --run-dir <run-dir>
 
 # once two or more properties have been run:

@@ -21,7 +21,7 @@
 #   nohup setsid bash chain_logs/chain_me650_chargeinst.sh > chain_logs/me650_ci_$(date +%Y%m%d_%H%M%S).log 2>&1 &
 #
 # Read afterwards (no GPU):
-#   python scripts/plot_hre_matched_efficacy.py --steer-root runs/esm650m_100m_4096_d24_steer \
+#   python scripts/plots/plot_hre_matched_efficacy.py --steer-root runs/esm650m_100m_4096_d24_steer \
 #       --name-tag _650m --property charge --cells "4x8,8x4,16x2" --metric plddt
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -97,7 +97,7 @@ for PROP in charge instability; do
   for M in plddt ptm; do
     echo "===== $PROP / $M"
     ( source scripts/cluster/env_mn5.sh >/dev/null 2>&1
-      python scripts/plot_hre_matched_efficacy.py \
+      python scripts/plots/plot_hre_matched_efficacy.py \
         --steer-root "$OUT_DIR" --name-tag _650m --property "$PROP" \
         --cells "4x8,8x4,16x2" --metric "$M" \
         --out "docs/figures/hre_me_650m_${PROP}_${M}.png" ) 2>&1 | tail -n 40

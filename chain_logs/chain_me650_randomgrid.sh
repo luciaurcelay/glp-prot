@@ -25,7 +25,7 @@
 #   nohup setsid bash chain_logs/chain_me650_randomgrid.sh > chain_logs/me650_rnd_$(date +%Y%m%d_%H%M%S).log 2>&1 &
 #
 # Read afterwards (no GPU), against the 8M line above:
-#   python scripts/plot_hre_matched_efficacy.py --steer-root runs/esm650m_100m_4096_d24_steer \
+#   python scripts/plots/plot_hre_matched_efficacy.py --steer-root runs/esm650m_100m_4096_d24_steer \
 #       --name-tag _650m --arm-contrast random --metric plddt
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -94,7 +94,7 @@ log "################ the contrast, 650M, full grid under random"
 for M in plddt ptm; do
   echo "===== $M"
   ( source scripts/cluster/env_mn5.sh >/dev/null 2>&1
-    python scripts/plot_hre_matched_efficacy.py \
+    python scripts/plots/plot_hre_matched_efficacy.py \
       --steer-root "$OUT_DIR" --name-tag _650m --arm-contrast random --metric "$M" \
       --out "docs/figures/hre_me_650m_correction_${M}.png" ) 2>&1 | \
     sed -n "/the CORRECTION at matched/,/^$/p"

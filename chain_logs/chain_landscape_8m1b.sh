@@ -160,5 +160,5 @@ for d in "${DIRS[@]}"; do
 done
 [ "${BAD:-0}" -eq 0 ] || log "################ $BAD CELL(S) BAD — do not analyse this grid"
 log "ALL DONE"
-log "next: python scripts/plot_property_forest_selectors.py --runs $STEER_OUT"
-log "      python scripts/plot_selector_forest.py            (same --runs once it takes one)"
+log "next: python scripts/plots/plot_property_forest_selectors.py --runs $STEER_OUT"
+log "      python scripts/plots/plot_selector_forest.py            (same --runs once it takes one)"

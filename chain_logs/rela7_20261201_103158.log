@@ -35,7 +35,7 @@
 [2026-12-01 19:55:02]   steering_diffmean_hydro_hre_relatedness_gravy_r8_t4_n20_8m1b_a7: rows=560 folded=560 alphas=[ 0.0 0.25 0.5 1.0 2.0 3.0 5.0 ]
 [2026-12-01 19:55:02]   steering_diffmean_hydro_hre_relatedness_gravy_r8_t4_n20_650m_a7: rows=560 folded=560 alphas=[ 0.0 0.25 0.5 1.0 2.0 3.0 5.0 ]
 [2026-12-01 19:55:02]   steering_diffmean_hydro_hre_relatedness_gravy_r8_t4_n20_650m1b_a7: rows=560 folded=560 alphas=[ 0.0 0.25 0.5 1.0 2.0 3.0 5.0 ]
-[2026-12-01 19:55:02] ALL DONE -- then: python scripts/plot_alpha7_families.py (and --metric ptm).
+[2026-12-01 19:55:02] ALL DONE -- then: python scripts/plots/plot_alpha7_families.py (and --metric ptm).
 [2026-12-01 19:55:02] plot_alpha7_families.py prefers the TAGGED relatedness cell over the untagged
 [2026-12-01 19:55:02] 3-alpha one automatically, so the 8M/500M panel switches to the seven-alpha grid
 [2026-12-01 19:55:02] the moment family 1 lands; its docstring note about relatedness existing for one

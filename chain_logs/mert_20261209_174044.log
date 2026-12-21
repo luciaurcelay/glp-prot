@@ -324,7 +324,7 @@
 [2026-12-11 00:59:39]   steering_diffmean_instability_hre_random_instability_r16_t4_n20_me650m1b_norep: rows=240 folded=240
 [2026-12-11 00:59:39]   steering_diffmean_instability_hre_random_instability_r16_t8_n20_me650m1b_norep: rows=240 folded=240
 [2026-12-11 00:59:39] ALL DONE -- read with plot_hre_matched_efficacy.py per (host, schedule):
-[2026-12-11 00:59:39]   python scripts/plot_hre_matched_efficacy.py --steer-root runs/esm8m_1b_stream_d24_steer --name-tag _me8m1b \
+[2026-12-11 00:59:39]   python scripts/plots/plot_hre_matched_efficacy.py --steer-root runs/esm8m_1b_stream_d24_steer --name-tag _me8m1b \
 [2026-12-11 00:59:39]       --arm-contrast random --metric plddt --alphas 1,5
 [2026-12-11 00:59:39] The script's STEER_ROOT/NAME_TAG/--property select one block; it has no schedule axis,
 [2026-12-11 00:59:39] so the with-vs-without comparison needs one added (same shape as --name-tag).

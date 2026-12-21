@@ -66,7 +66,7 @@
 [2026-12-09 06:35:41]   esm650m_1b_stream_d24_steer/steering_diffmean_instability_rel_instability_n40_r10_norep_650m1b: rows=1120
 [2026-12-09 06:35:41] ################ drawing the grid
 Traceback (most recent call last):
-  File "/gpfs/home/bsc/bsc070332/projects/glp-prot/scripts/plot_so3_steering_effect_grid.py", line 50, in <module>
+  File "/gpfs/home/bsc/bsc070332/projects/glp-prot/scripts/plots/plot_so3_steering_effect_grid.py", line 50, in <module>
     import matplotlib
 ModuleNotFoundError: No module named 'matplotlib'
 [2026-12-09 06:35:41] WARNING: grid plot failed (its ROWS may still need the r10 keys)

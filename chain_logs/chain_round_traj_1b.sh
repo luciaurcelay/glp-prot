@@ -218,4 +218,4 @@ for d in "${DIRS[@]}"; do
   log "  $(basename "$d"): traj $(rows_of "$d/round_sequences.csv")/$WANT_FOLD, "\
 "folded $(rows_of "$d/fold_rounds.csv")/$WANT_FOLD"
 done
-log "ALL DONE -- plot with: python scripts/plot_round_trajectory.py"
+log "ALL DONE -- plot with: python scripts/plots/plot_round_trajectory.py"

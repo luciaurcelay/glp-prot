@@ -4,7 +4,7 @@
 [2026-12-09 15:34:58] preflight ok
 [2026-12-09 15:34:58] ################ inventory (want rows=240 and folded=240 per cell)
 [2026-12-09 15:34:58] ALL DONE -- read with plot_hre_matched_efficacy.py per (host, schedule):
-[2026-12-09 15:34:58]   python scripts/plot_hre_matched_efficacy.py --steer-root runs/esm8m_1b_stream_d24_steer --name-tag _me8m1b \
+[2026-12-09 15:34:58]   python scripts/plots/plot_hre_matched_efficacy.py --steer-root runs/esm8m_1b_stream_d24_steer --name-tag _me8m1b \
 [2026-12-09 15:34:58]       --arm-contrast random --metric plddt --alphas 1,5
 [2026-12-09 15:34:58] The script's STEER_ROOT/NAME_TAG/--property select one block; it has no schedule axis,
 [2026-12-09 15:34:58] so the with-vs-without comparison needs one added (same shape as --name-tag).

@@ -132,4 +132,4 @@ for d in "${DIRS8[@]}" "${DIRS650[@]}" "${DIRS1B[@]}"; do
         "$d/expB_diffmean_gravy.csv" 2>/dev/null | sort -g -u | tr '\n' ' ')
   log "  $(basename "$d"): rows=$n folded=$f alphas=[ $a]"
 done
-log "ALL DONE -- read with: python scripts/plot_cell_tradeoff_by_alpha.py (needs the new tags wired in)"
+log "ALL DONE -- read with: python scripts/plots/plot_cell_tradeoff_by_alpha.py (needs the new tags wired in)"

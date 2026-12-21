@@ -177,7 +177,7 @@ PY
 )
   log "  $(basename "$d"): rows=$n folded=$f alphas=[ $a ]"
 done
-log "ALL DONE -- then: python scripts/plot_alpha7_families.py (and --metric ptm)."
+log "ALL DONE -- then: python scripts/plots/plot_alpha7_families.py (and --metric ptm)."
 log "plot_alpha7_families.py prefers the TAGGED relatedness cell over the untagged"
 log "3-alpha one automatically, so the 8M/500M panel switches to the seven-alpha grid"
 log "the moment family 1 lands; its docstring note about relatedness existing for one"

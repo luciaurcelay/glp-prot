@@ -340,7 +340,7 @@ def main():
     # optimisation vocabulary over a filtered line plot. And the trade-off they were drawn to
     # show does not exist here: structural confidence is flat across alpha and arm, so the
     # second axis carried noise and the figures were unreadable. The claims are made instead
-    # by scripts/plot_steering_report.py (divergence, baseline drift, stacked dose-response),
+    # by scripts/plots/plot_steering_report.py (divergence, baseline drift, stacked dose-response),
     # where the flat naturalness panel IS the dominance statement.
     style.apply_style()
     import matplotlib.pyplot as plt

@@ -31,5 +31,5 @@
 [2026-12-02 01:19:48]   steering_diffmean_hydro_hre_off_manifold_gravy_r10_f1_n20_8m1b_prior1b: rows=240 folded=240  [mean sites_edits 13.0]
 [2026-12-02 01:19:48]   steering_diffmean_hydro_hre_random_gravy_r10_f1_n20_650m1b: rows=240 folded=240  [mean sites_edits 13.0]
 [2026-12-02 01:19:49]   steering_diffmean_hydro_hre_off_manifold_gravy_r10_f1_n20_650m1b: rows=240 folded=240  [mean sites_edits 13.0]
-[2026-12-02 01:19:49] ALL DONE -- then add ("1%", "r10_f1_n20", 13) to CELLS in scripts/plot_c1_property.py
+[2026-12-02 01:19:49] ALL DONE -- then add ("1%", "r10_f1_n20", 13) to CELLS in scripts/plots/plot_c1_property.py
 [2026-12-02 01:19:49] (c1 and c2 both import that list) and rerun plot_c1_property.py + plot_matched_property.py.

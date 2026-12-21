@@ -680,11 +680,11 @@ Hard-won; violating them has produced wrong conclusions in this project at least
 | contrast building | `scripts/build_property_contrast.py` (`--match-length`; check the length-gap warning) |
 | cluster launchers | `scripts/cluster/submit_steering.sh B <UNIQUE-NAME>`, `submit_huang_regime.sh`, `submit_fold.sh` |
 | folding | separate stage, own Python 3.12 venv (project venv has no `esm`) |
-| the selector landscape | `scripts/plot_selector_landscape.py` → `docs/figures/selector_landscape.png` |
+| the selector landscape | `scripts/plots/plot_selector_landscape.py` → `docs/figures/selector_landscape.png` |
 | the 2×3 ablation (the criterion's figure) | `docs/figures/ablation_2x3.png` |
-| beam score plane | `scripts/plot_beam_score_landscape.py` → `docs/figures/beam_score_landscape.png` |
-| matched efficacy | `scripts/plot_hre_matched_efficacy.py` (has `--property`, has **no schedule axis**) |
-| cross-host curve shift | `scripts/plot_curve_shift_hosts.py` |
+| beam score plane | `scripts/plots/plot_beam_score_landscape.py` → `docs/figures/beam_score_landscape.png` |
+| matched efficacy | `scripts/plots/plot_hre_matched_efficacy.py` (has `--property`, has **no schedule axis**) |
+| cross-host curve shift | `scripts/plots/plot_curve_shift_hosts.py` |
 | the full notebook | `docs/steering_history.md` — §13 (the Exp B rebuild), §19 (the reopenings), §38–§57 (the GPS arc), §59–§69 (the 1B-prior era) |
 
 Two naming traps that have each caused an inverted reading: **`GPS_BASE` in

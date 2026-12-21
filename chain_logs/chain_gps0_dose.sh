@@ -217,5 +217,5 @@ for d in "${DIRS8[@]}" "${DIRS650[@]}" "$F10"; do
   f=$(tail -n +2 "$d/fold_confidence.csv" 2>/dev/null | wc -l)
   log "  $(basename "$d"): rows=$n folded=$f"
 done
-log "ALL DONE -- then: python scripts/plot_matched_property.py (GPS-0 line) and"
-log "python scripts/plot_c1_property.py."
+log "ALL DONE -- then: python scripts/plots/plot_matched_property.py (GPS-0 line) and"
+log "python scripts/plots/plot_c1_property.py."

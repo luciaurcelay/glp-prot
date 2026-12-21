@@ -2245,7 +2245,7 @@ def pareto_exp_b(rows: List[dict], out_dir: Path, run: RunLogger, suffix: str = 
     # generation setup rates the degenerate poly-Leu/Val sequences as the most natural output
     # in the run — so the figure ranks its points by a quantity that is inverted where it
     # matters. The rescue fraction below is still logged (spec Part 3), and the figures that
-    # carry the claims are built by scripts/plot_steering_report.py against ESMFold2 pTM.
+    # carry the claims are built by scripts/plots/plot_steering_report.py against ESMFold2 pTM.
     plt.close(fig)
 
     frac, n_comp = _rescue_fraction(naive, corrected)

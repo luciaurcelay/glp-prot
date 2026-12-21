@@ -64,4 +64,4 @@ bash scripts/cluster/submit_mask_windows.sh "$@"
 date
 echo
 echo "=== fold the new cells (six per allocation), then:"
-echo "    python scripts/plot_rounds_mask_grid.py --natural .../natural_starts_hydro"
+echo "    python scripts/plots/plot_rounds_mask_grid.py --natural .../natural_starts_hydro"
