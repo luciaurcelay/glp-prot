@@ -74,7 +74,7 @@ export GLP_NSEQ=20
 
 for f in "$GLP_STEER_CONFIG" "$GLP_CONTRAST" \
          "$GLP_TRAINED_RUN/checkpoints/glp_final.pt" \
-         "$GLP_TRAINED_RUN/checkpoints/rep_statistics.pt" scripts/launchers/_cell_tag.sh; do
+         "$GLP_TRAINED_RUN/checkpoints/rep_statistics.pt" launchers/_cell_tag.sh; do
   [ -e "$f" ] || { log "PREFLIGHT FAILED: missing $f"; exit 1; }
 done
 # The seed-0 plain run this is read against must already be there, or the comparison has
@@ -91,13 +91,13 @@ for S in $SEEDS; do
   # --export=ALL because GLP_ALPHAS is comma-valued: sbatch --export=VAR=a,b truncates at
   # the first comma (recorded in the project memory as the sbatch --export comma bug).
   run_stage "gen/seed$S" --export=ALL --time=01:00:00 \
-    scripts/launchers/submit_gps0_650m.sh --seed "$S"
+    launchers/submit_gps0_650m.sh --seed "$S"
   DIRS+=("$OUT/steering_diffmean_hydro_hre_random_gravy_${CELLTAG}${GLP_NAME_TAG}")
 done
 
 # ------------------------------------------------------------------- folding
 log "################ folding ${#DIRS[@]} cells: ${DIRS[*]}"
-run_stage "fold" --time=02:00:00 scripts/launchers/submit_fold_many.sh "${DIRS[@]}"
+run_stage "fold" --time=02:00:00 launchers/submit_fold_many.sh "${DIRS[@]}"
 
 # ------------------------------------------------------------------- inventory
 # 240 rows per cell: 3 alphas x 2 directions x 20 inits x 2 arms. Anything less is a

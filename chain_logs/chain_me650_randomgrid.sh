@@ -71,16 +71,16 @@ cell_dir() { echo "$OUT_DIR/steering_diffmean_hydro_hre_random_gravy_r${1%%:*}_t
 log "################ generation: random rule, 6 missing cells ($NEW_CELLS)"
 run_stage "gen/random-grid" \
   --export=ALL,GLP_RULES=random,GLP_CELLS="$NEW_CELLS",GLP_NAME_TAG=_650m \
-  scripts/launchers/submit_gps0_650m.sh
+  launchers/submit_gps0_650m.sh
 
 NEW_DIRS=(); for C in $NEW_CELLS; do NEW_DIRS+=("$(cell_dir "$C")"); done
 log "cells: ${NEW_DIRS[*]}"
 
 # ~21 min per 240-row cell -> four fit in a 2h allocation, so two fold jobs.
 log "################ folding 1/2"
-run_stage "fold1" scripts/launchers/submit_fold_many.sh "${NEW_DIRS[@]:0:4}"
+run_stage "fold1" launchers/submit_fold_many.sh "${NEW_DIRS[@]:0:4}"
 log "################ folding 2/2"
-run_stage "fold2" scripts/launchers/submit_fold_many.sh "${NEW_DIRS[@]:4}"
+run_stage "fold2" launchers/submit_fold_many.sh "${NEW_DIRS[@]:4}"
 
 log "################ inventory (all nine cells, random rule)"
 for C in $ALL_CELLS; do
@@ -93,7 +93,7 @@ done
 log "################ the contrast, 650M, full grid under random"
 for M in plddt ptm; do
   echo "===== $M"
-  ( source scripts/launchers/env_mn5.sh >/dev/null 2>&1
+  ( source launchers/env_mn5.sh >/dev/null 2>&1
     python scripts/plots/plot_hre_matched_efficacy.py \
       --steer-root "$OUT_DIR" --name-tag _650m --arm-contrast random --metric "$M" \
       --out "docs/figures/hre_me_650m_correction_${M}.png" ) 2>&1 | \

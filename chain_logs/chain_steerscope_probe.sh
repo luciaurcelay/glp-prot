@@ -100,8 +100,8 @@ export GLP_CELLS="8:4"
 export GLP_ALPHAS="$ALPHAS"
 export GLP_NSEQ=20
 
-# shellcheck source=scripts/launchers/_cell_tag.sh
-. scripts/launchers/_cell_tag.sh
+# shellcheck source=launchers/_cell_tag.sh
+. launchers/_cell_tag.sh
 
 for f in "$GLP_STEER_CONFIG" "$GLP_CONTRAST" \
          "$GLP_TRAINED_RUN/checkpoints/glp_final.pt" \
@@ -141,7 +141,7 @@ run_cell() {   # run_cell <tag> <time> <correct-selection>
   log "################ cell $tag -> $leaf"
   # --export=ALL because GLP_ALPHAS is comma-valued (the sbatch --export comma bug).
   run_stage "gen/$tag" --export=ALL --time="$tlim" \
-    scripts/launchers/submit_gps0_650m.sh --steer-scope probe \
+    launchers/submit_gps0_650m.sh --steer-scope probe \
       --correct-selection "$sel" --n-correct "$M"
   DIRS+=("$dir")
 }
@@ -153,7 +153,7 @@ run_cell prnd4 01:00:00 random
 
 # ------------------------------------------------------------------- folding
 log "################ folding ${#DIRS[@]} cells: ${DIRS[*]}"
-run_stage "fold" --time=02:00:00 scripts/launchers/submit_fold_many.sh "${DIRS[@]}"
+run_stage "fold" --time=02:00:00 launchers/submit_fold_many.sh "${DIRS[@]}"
 
 # ------------------------------------------------------------------- inventory
 log "################ inventory (want rows=240, folded=240 per cell)"

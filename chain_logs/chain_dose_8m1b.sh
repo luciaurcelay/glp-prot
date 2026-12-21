@@ -65,7 +65,7 @@ run_stage() {
   wait_for "$jid" || log "WARNING: $label not COMPLETED (gen and fold both resume)"
 }
 
-for f in "$CFG" scripts/launchers/_cell_tag.sh scripts/launchers/submit_huang_regime.sh; do
+for f in "$CFG" launchers/_cell_tag.sh launchers/submit_huang_regime.sh; do
   [ -e "$f" ] || { log "PREFLIGHT FAILED: missing $f"; exit 1; }
 done
 log "preflight ok"
@@ -80,14 +80,14 @@ export GLP_STEER_CONFIG="$CFG" GLP_SELECTION=random GLP_PROPERTY=gravy
 export GLP_CELLS="10:2.5% 10:5% 10:10%" GLP_ALPHAS="$ALPHAS" GLP_NSEQ="$NSEQ"
 export GLP_NAME_TAG="$TAG"
 log "################ 8M/1B, cells 10:2.5% 10:5% 10:10%, rule random, both arms"
-run_stage "gen/8m1b" --export=ALL --time=02:00:00 scripts/launchers/submit_huang_regime.sh
+run_stage "gen/8m1b" --export=ALL --time=02:00:00 launchers/submit_huang_regime.sh
 
 DIRS=()
 for F in f2.5 f5 f10; do
   DIRS+=("$OUT/steering_diffmean_hydro_hre_random_gravy_r10_${F}_n${NSEQ}${TAG}")
 done
 log "################ folding: ${DIRS[*]}"
-run_stage "fold" --time=02:00:00 scripts/launchers/submit_fold_many.sh "${DIRS[@]}"
+run_stage "fold" --time=02:00:00 launchers/submit_fold_many.sh "${DIRS[@]}"
 
 log "################ inventory (want rows=240, folded=240)"
 for d in "${DIRS[@]}"; do

@@ -115,8 +115,8 @@ assert_fractional() {   # assert_fractional <leaf> <expected-fraction>
 }
 
 # ------------------------------------------------------------------------ preflight
-for f in "$CFG8" "$CFG650" "$CONTRAST650" scripts/launchers/_cell_tag.sh \
-         scripts/launchers/submit_huang_regime.sh scripts/launchers/submit_gps0_650m.sh; do
+for f in "$CFG8" "$CFG650" "$CONTRAST650" launchers/_cell_tag.sh \
+         launchers/submit_huang_regime.sh launchers/submit_gps0_650m.sh; do
   [ -e "$f" ] || { log "PREFLIGHT FAILED: missing $f"; exit 1; }
 done
 # The 650M f10 cell is the third point of that host's curve and is NOT regenerated.
@@ -144,7 +144,7 @@ export GLP_NAME_TAG="$TAG8"
 if [ "${DOSE_SKIP_8M:-0}" = "1" ]; then
   log "stage 1 SKIPPED (DOSE_SKIP_8M=1); the gate below still runs on its output"
 else
-  run_stage "gen/8m" --export=ALL --time=02:00:00 scripts/launchers/submit_huang_regime.sh
+  run_stage "gen/8m" --export=ALL --time=02:00:00 launchers/submit_huang_regime.sh
 fi
 for F in f2.5 f5 f10; do
   DIRS8+=("$OUT8/steering_diffmean_hydro_hre_random_gravy_r10_${F}_n${NSEQ}${TAG8}")
@@ -169,7 +169,7 @@ for CELL in "10:2.5%" "10:5%"; do
   # --export=ALL: GLP_ALPHAS is comma-valued and sbatch --export=VAR=a,b truncates at the
   # first comma (the project's recorded sbatch --export comma bug).
   GLP_CELLS="$CELL" run_stage "gen/650m $CELL" --export=ALL --time=01:15:00 \
-    scripts/launchers/submit_gps0_650m.sh
+    launchers/submit_gps0_650m.sh
   DIRS650+=("$OUT650/steering_diffmean_hydro_hre_random_gravy_r10_${F}_n${NSEQ}${TAG650}")
 done
 
@@ -179,7 +179,7 @@ done
 FOLD=("${DIRS8[@]}" "${DIRS650[@]}")
 [ -s "$F10/fold_confidence.csv" ] || FOLD+=("$F10")
 log "################ folding ${#FOLD[@]} cells: ${FOLD[*]}"
-run_stage "fold" --time=02:00:00 scripts/launchers/submit_fold_many.sh "${FOLD[@]}"
+run_stage "fold" --time=02:00:00 launchers/submit_fold_many.sh "${FOLD[@]}"
 
 # -------------------------------------------------------------------------- inventory
 # 240 rows per cell: 3 alphas x 2 directions x 20 inits x 2 arms. Short of that is a

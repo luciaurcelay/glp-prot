@@ -22,9 +22,9 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-if [ -z "${GLP_DATA_ROOT:-}" ] && [ -f "$REPO_ROOT/scripts/launchers/cluster.env" ]; then
+if [ -z "${GLP_DATA_ROOT:-}" ] && [ -f "$REPO_ROOT/launchers/cluster.env" ]; then
   # shellcheck disable=SC1091
-  source "$REPO_ROOT/scripts/launchers/cluster.env"
+  source "$REPO_ROOT/launchers/cluster.env"
 fi
 
 B="${1:-${GLP_DATA_ROOT:?set GLP_DATA_ROOT or pass a target directory}/benchmarks}"
@@ -60,5 +60,5 @@ Done. Benchmark root: $B
 Next:
   python scripts/benchmark_property_proxies.py --out-dir runs/property_benchmarks
   python scripts/run_published_deepsol.py          # verify the deposited DeepSol1 port
-  sbatch scripts/launchers/submit_train_property_oracles.sh   # ESM-2 650M oracles
+  sbatch launchers/submit_train_property_oracles.sh   # ESM-2 650M oracles
 EOF

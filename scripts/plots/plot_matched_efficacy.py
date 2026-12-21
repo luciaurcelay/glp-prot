@@ -221,7 +221,7 @@ def main() -> None:
               "absent from the frontier:")
         for tag, cv, leaf in unfolded:
             print(f"!!   {tag:<9} coverage {cv*100:3.0f}%   {leaf}")
-        print("!! Fold them (scripts/launchers/submit_fold_many.sh) before reading the "
+        print("!! Fold them (launchers/submit_fold_many.sh) before reading the "
               "ends of this figure.")
     cut = statistics.median(comp.values()) + FLAG_MARGIN
     inits = sorted({i for t in data for a in data[t] for arm in data[t][a]

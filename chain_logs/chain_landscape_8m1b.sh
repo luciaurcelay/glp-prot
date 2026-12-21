@@ -115,7 +115,7 @@ for spec in "${JOBS[@]}"; do
   # pass only --export=ALL.
   export GLP_SELECTION="$SEL" GLP_CELLS="$CELL" GLP_ALPHAS="$ALPHAS" \
          GLP_NAME_TAG="$TAG" GLP_STEER_CONFIG="$STEER_CFG" GLP_TRAINED_RUN="$TRAIN_RUN"
-  run_stage "gen/$NAME" --export=ALL scripts/launchers/submit_huang_regime.sh $FLAGS
+  run_stage "gen/$NAME" --export=ALL launchers/submit_huang_regime.sh $FLAGS
 done
 
 # ------------------------------------------------- stage 2: folding, batched under the 2h cap
@@ -124,7 +124,7 @@ BATCH=()
 flush_fold() {
   [ ${#BATCH[@]} -eq 0 ] && return 0
   log "################ fold: ${BATCH[*]}"
-  run_stage "fold/${#BATCH[@]}cells" scripts/launchers/submit_fold_many.sh "${BATCH[@]}"
+  run_stage "fold/${#BATCH[@]}cells" launchers/submit_fold_many.sh "${BATCH[@]}"
   BATCH=()
 }
 for d in "${DIRS[@]}"; do

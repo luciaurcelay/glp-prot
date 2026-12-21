@@ -18,7 +18,7 @@ OUT=docs/autointerp/650m_frozen110_smoke
 
 J=""
 for i in $(seq 1 40); do
-  out="$(MAX_UNITS=5 DRAWS=1 sbatch --parsable scripts/launchers/submit_autointerp_maxex.sh \
+  out="$(MAX_UNITS=5 DRAWS=1 sbatch --parsable launchers/submit_autointerp_maxex.sh \
          configs/esm650m_100m_4096_d24.yaml \
          "$GLP_DATA_ROOT/esm650m_pilot_l18/swissprot/processed" \
          "$GLP_RUNS_ROOT/esm650m_100m_4096_d24/metrics/probing_partial_frozen110.jsonl" \

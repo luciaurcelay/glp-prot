@@ -194,7 +194,7 @@ def load(run_dir: Path, csv_name: Optional[str]) -> Tuple[List[dict], List[dict]
             raise SystemExit(f"no generation CSV found in {run_dir}")
     side = run_dir / "fold_confidence.csv"
     if not side.exists():
-        raise SystemExit(f"{side} missing — run scripts/launchers/submit_fold.sh on this run first")
+        raise SystemExit(f"{side} missing — run launchers/submit_fold.sh on this run first")
 
     gen = {r["sample_id"]: r for r in csv.DictReader(open(gen_path))}
     folds = list(csv.DictReader(open(side)))

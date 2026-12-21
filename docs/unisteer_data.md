@@ -176,7 +176,7 @@ them onto the pool's 879 channels. The eval store is read, never written, so pro
 numbers are unaffected.
 
 ```bash
-source scripts/launchers/env_mn5.sh
+source launchers/env_mn5.sh
 python scripts/relabel_eval_for_pool.py \
   --eval-processed $GLP_DATA_ROOT/uniref50_100m/swissprot/processed \
   --full-tsv  $GLP_DATA_ROOT/swissprot/swissprot_full.tsv.gz \

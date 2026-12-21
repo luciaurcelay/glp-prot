@@ -67,13 +67,13 @@ Instead, both packages are put on `sys.path` explicitly:
 ## Cluster (MN5, BSC)
 
 Don't hand-run `.venv/bin/python` over SSH for the pipeline — use the SLURM launchers
-in `scripts/launchers/` (separate venv, on cluster storage, built against Python
+in `launchers/` (separate venv, on cluster storage, built against Python
 3.11.5-gcc + CUDA via `module load`). Default entrypoint is one job running all seven
 stages sequentially:
 ```bash
-sbatch scripts/launchers/submit_pipeline.sh configs/esm8m_h100.yaml 5000000 20000
+sbatch launchers/submit_pipeline.sh configs/esm8m_h100.yaml 5000000 20000
 ```
-See `scripts/launchers/README.md` for one-time setup, the per-stage launchers (for
+See `launchers/README.md` for one-time setup, the per-stage launchers (for
 rerunning a single stage), and the `acc_debug` QOS caveat (time-capped, one job at a
 time — override `--qos`/`--time` for a real run past smoke-test scale).
 

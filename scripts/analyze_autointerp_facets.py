@@ -1,4 +1,4 @@
-"""Read out the facets experiment (scripts/launchers/submit_autointerp_facets.sh).
+"""Read out the facets experiment (launchers/submit_autointerp_facets.sh).
 
 Two questions, answered on the probe WINNERS of both arms:
 

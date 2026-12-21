@@ -82,10 +82,10 @@ Default if the pilot is inconclusive: **layer 24** (depth-parity with 8M layer-4
 cd /home/crg/crg562661/projects/glp-prot
 for L in 18 24; do
   B=$(sbatch --account=ehpc394 --qos=acc_ehpc --time=04:00:00 \
-        scripts/launchers/submit_build_swissprot_eval.sh configs/esm650m_pilot_l${L}.yaml 20000 30 \
+        launchers/submit_build_swissprot_eval.sh configs/esm650m_pilot_l${L}.yaml 20000 30 \
       | awk '{print $NF}')
   sbatch --account=ehpc394 --qos=acc_ehpc --time=02:00:00 --export=ALL,METHODS=raw_layer \
-        --dependency=afterok:$B scripts/launchers/submit_run_probing.sh configs/esm650m_pilot_l${L}.yaml
+        --dependency=afterok:$B launchers/submit_run_probing.sh configs/esm650m_pilot_l${L}.yaml
 done
 ```
 Decide by mean raw-layer AUC across qualifying concepts (paired over concepts), l18 vs l24.

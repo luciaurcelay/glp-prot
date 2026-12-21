@@ -4,7 +4,7 @@
 Embeds a shuffled UniRef50 pool at the hooked layer through the same ActivationExtractor
 as extract_activations.py (hook parity) and commits shards into the run's bounded buffer.
 Restartable: continues from the pool position recorded with the last committed shard.
-The trainer is `train_glp.py`; `scripts/launchers/submit_train_stream.sh` runs both.
+The trainer is `train_glp.py`; `launchers/submit_train_stream.sh` runs both.
 """
 import argparse
 import json

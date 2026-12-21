@@ -90,15 +90,15 @@ for P in charge instability; do
 done
 
 if [ "${#PENDING[@]}" -gt 0 ]; then
-  [ -e scripts/launchers/submit_fold_many.sh ] \
-    || { log "PREFLIGHT FAILED: missing scripts/launchers/submit_fold_many.sh"; exit 1; }
+  [ -e launchers/submit_fold_many.sh ] \
+    || { log "PREFLIGHT FAILED: missing launchers/submit_fold_many.sh"; exit 1; }
   i=0
   set -- "${PENDING[@]}"
   while [ "$#" -gt 0 ]; do
     i=$((i+1))
     log "################ folding 650m resume batch $i: $1 ${2:-}"
     run_stage "fold/650m-resume/$i" --time=02:00:00 \
-      scripts/launchers/submit_fold_many.sh "$1" ${2:+"$2"}
+      launchers/submit_fold_many.sh "$1" ${2:+"$2"}
     shift; [ "$#" -gt 0 ] && shift
   done
 else

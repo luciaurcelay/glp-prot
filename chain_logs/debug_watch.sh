@@ -42,7 +42,7 @@ while true; do
     log "counter clear (usage=0) -- submitting glp-loc to acc_debug"
     # Submit BEFORE cancelling: a rejection here must cost us nothing.
     jid=$(sbatch --qos=acc_debug --time=01:00:00 --cpus-per-task=20 --parsable \
-            scripts/launchers/submit_autointerp_localization.sh \
+            launchers/submit_autointerp_localization.sh \
             "$CFG" "$PROC" "$PART" "$OUT" --bundle 2>&1)
     if [[ "$jid" =~ ^[0-9]+$ ]]; then
       log "accepted as $jid; retiring acc_bsccs copies"
@@ -56,7 +56,7 @@ while true; do
       log "$jid finished: $st"
       if [ "$st" = "COMPLETED" ]; then
         jid2=$(sbatch --qos=acc_debug --time=00:30:00 --cpus-per-task=20 --parsable \
-                 scripts/launchers/submit_autointerp_explain.sh 2>&1)
+                 launchers/submit_autointerp_explain.sh 2>&1)
         log "glp-explain submitted: $jid2"
       else
         log "not COMPLETED -- skipping glp-explain (the afterok chain would have skipped too)"

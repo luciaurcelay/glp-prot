@@ -172,7 +172,7 @@ glp-prot/
 │                                     #   100M acts. Historical Mac PoC configs (poc_mac.yaml,
 │                                     #   local_clean.yaml) and the mid_mn5.yaml replication
 │                                     #   step are retired — folded in 2026-07-29, see its
-│                                     #   header + scripts/launchers/README.md "Config unification".
+│                                     #   header + launchers/README.md "Config unification".
 │                                     #   esm650m_h100.yaml (stretch, 650M scaling point) NOT YET WRITTEN.
 ├── glp_plm/
 │   ├── config.py                     # single dataclass config schema (YAML)
@@ -445,8 +445,8 @@ which now holds only reference docs, not run outputs).
 
 **Week 2 — Scale on cluster + generation-quality gate. — [~] PARTIAL (launchers verified end-to-end on MN5; esm8m_h100.yaml scale-up not yet run)**
 
-- [x] MN5 (BSC) SLURM launchers for the full pipeline (`scripts/launchers/`, account `bsc70` / `acc` partition).
-- [x] End-to-end smoke run on MN5: `run_mid_replicate.sh` (`configs/mid_mn5.yaml`, `local_clean`-equivalent hyperparameters) completed all 7 stages without error (job 43929721, 2026-07-28) — confirms the launcher chain, storage-split (`resolve_storage_dir`/`resolve_shared_dir`), and venv/module setup work on H100 nodes. Milestone complete; `mid_mn5.yaml`/`run_mid_replicate.sh` retired and folded into `configs/esm8m_h100.yaml` (2026-07-29, `scripts/launchers/README.md` "Config unification").
+- [x] MN5 (BSC) SLURM launchers for the full pipeline (`launchers/`, account `bsc70` / `acc` partition).
+- [x] End-to-end smoke run on MN5: `run_mid_replicate.sh` (`configs/mid_mn5.yaml`, `local_clean`-equivalent hyperparameters) completed all 7 stages without error (job 43929721, 2026-07-28) — confirms the launcher chain, storage-split (`resolve_storage_dir`/`resolve_shared_dir`), and venv/module setup work on H100 nodes. Milestone complete; `mid_mn5.yaml`/`run_mid_replicate.sh` retired and folded into `configs/esm8m_h100.yaml` (2026-07-29, `launchers/README.md` "Config unification").
 - [ ] Swap `esm8m_h100.yaml` to real UniRef50 at 100M acts *(done, 2026-07-29 — `data.train_fasta: uniref50`, `n_train_activations: 100000000`)*; bf16 + true streaming still pending (`Config.check_supported` rejects both; `producer_consumer.py` still a stub). Re-tune lr/batch for d=320 once those land.
 - [ ] Train at 100M → 300M; watch FD plateau. *(100M queued via `configs/esm8m_h100.yaml`; 300M needs streaming — see above)*
 - [x] FD (vs lower bound) + PCA overlap — implemented and run locally.
@@ -463,7 +463,7 @@ which now holds only reference docs, not run outputs).
 - [~] Nonlinearity falsification test (§6.5.1) — `scripts/test_nonlinearity.py` + `glp_plm/eval/falsification.py` implemented (RidgeCV of every GLP-beats-SAE meta-neuron's activation on the full 10,240-dim SAE dictionary, R² held out on a fresh random residue sample). Smoke-tested on cluster (12-block checkpoint, 5 concepts, all GLP wins, R² 0.46–0.96) 2026-08-17; full 24-block/500M run in progress.
 - [~] Continuous-property probing (GLProt probing spec Part 1/4, new axis beyond §6.5 — GRAVY/MW/pI/aromaticity/instability/charge/aliphatic index/helix-turn-sheet fraction via BioPython + modlAMP, `scripts/probe_continuous.py` + `glp_plm/eval/{continuous_properties,probing_continuous}.py`) — protein-level pooled features (mean-pool over residues; a deliberate divergence from §6.5's residue-level discrete probing, forced by continuous labels having no per-residue value), 1-D linear regression + Spearman ρ, same select-on-valid/report-on-test discipline. Smoke-tested on cluster 2026-08-17 (including the same-protein negative-sampling fix to `probing_1d.balanced_indices` — negatives for a concept are now restricted to proteins carrying at least one positive instance of it, closing a protein-identity shortcut); full run in progress.
 - [~] Train/eval leakage now asserted in code (not just prevented by `--exclude-from`) — `swissprot_labels.assert_no_leakage` (exact-sequence-hash check against every eval protein), wired into `extract_activations.py` (writes `train_manifest.json`), `run_probing.py`/`probe_continuous.py` (gate by default), and a standalone `scripts/verify_no_leakage.py`. Verified 2026-08-17 against the real `uniref50_100m` eval store (positive + negative controls both correct); no existing training store has a manifest yet (predates the feature), so the gate currently warns-and-skips on all of them until re-extracted.
-- [~] Part 7 output assembly — `scripts/make_probing_outputs.py` writes `probing_discrete.csv`/`concepts_frozen.json`/`probing_summary.json` (per-representation mean+CI, paired bootstrap with win counts, per-category table, via new shared `glp_plm/eval/stats.py`); `probing_continuous.csv`/`probing_falsification.csv` are written directly by their producing scripts. Figures added: category-colored per-concept scatter, per-category grouped bars, GRAVY activation-vs-property panel. Smoke-tested on cluster 2026-08-17 (schema verified against spec); full run in progress. Cluster launcher: `scripts/launchers/submit_probing_pipeline.sh` (bundles all four stages into one `acc_debug` job — `acc`/`acc_bsccs` was congested enough on 2026-08-17 that a `--dependency=afterok` chain wasn't practical).
+- [~] Part 7 output assembly — `scripts/make_probing_outputs.py` writes `probing_discrete.csv`/`concepts_frozen.json`/`probing_summary.json` (per-representation mean+CI, paired bootstrap with win counts, per-category table, via new shared `glp_plm/eval/stats.py`); `probing_continuous.csv`/`probing_falsification.csv` are written directly by their producing scripts. Figures added: category-colored per-concept scatter, per-category grouped bars, GRAVY activation-vs-property panel. Smoke-tested on cluster 2026-08-17 (schema verified against spec); full run in progress. Cluster launcher: `launchers/submit_probing_pipeline.sh` (bundles all four stages into one `acc_debug` job — `acc`/`acc_bsccs` was congested enough on 2026-08-17 that a `--dependency=afterok` chain wasn't practical).
 - [ ] *(stretch, not MVP)* Auto-interp; assemble novel-candidate subsection with structure-free held-out signal. `scripts/auto_interp_metaneurons.py` exists but is a `NotImplementedError` stub.
 - [~] **Deliverable D2 has a defensible local result**; cluster-scale numbers still pending.
 
@@ -549,8 +549,8 @@ python scripts/make_probing_outputs.py --config configs/local_clean.yaml --eval-
 python scripts/train_glp.py       --config configs/esm8m_h100.yaml
 python scripts/eval_generation.py --config configs/esm8m_h100.yaml   # + SAE-recon FD + %LR (G2)
 
-# --- cluster: probing extras bundled into one job (scripts/launchers/README.md "Probing extras") ---
-sbatch scripts/launchers/submit_probing_pipeline.sh [config] [eval_dir] [ckpt] [scaler] [n_shards_per_split] [max_proteins]
+# --- cluster: probing extras bundled into one job (launchers/README.md "Probing extras") ---
+sbatch launchers/submit_probing_pipeline.sh [config] [eval_dir] [ckpt] [scaler] [n_shards_per_split] [max_proteins]
 
 # --- stubs, not yet implemented ---
 python scripts/run_steering.py            --config ... --testbed glycine|broad   # W4

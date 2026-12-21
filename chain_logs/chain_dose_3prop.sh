@@ -161,9 +161,9 @@ cell_dir() {   # cell_dir <out-dir> <property> <frac-label> <tag>
 }
 
 # ------------------------------------------------------------------------ preflight
-for f in "$CFG8" "$CFG650" scripts/launchers/_cell_tag.sh \
-         scripts/launchers/submit_huang_regime.sh scripts/launchers/submit_gps0_650m.sh \
-         scripts/launchers/submit_fold_many.sh; do
+for f in "$CFG8" "$CFG650" launchers/_cell_tag.sh \
+         launchers/submit_huang_regime.sh launchers/submit_gps0_650m.sh \
+         launchers/submit_fold_many.sh; do
   [ -e "$f" ] || { log "PREFLIGHT FAILED: missing $f"; exit 1; }
 done
 for P in charge instability; do
@@ -203,7 +203,7 @@ for P in charge instability; do
   export GLP_CELLS="$CELLS_ALL" GLP_ALPHAS="$ALPHAS" GLP_NSEQ="$NSEQ"
   export GLP_NAME_TAG="$TAG8" GLP_SELECTION=random
   export GLP_EVAL_DIR_STEER="$EVAL8"
-  run_stage "gen/8m1b/$P" --export=ALL --time=02:00:00 scripts/launchers/submit_huang_regime.sh
+  run_stage "gen/8m1b/$P" --export=ALL --time=02:00:00 launchers/submit_huang_regime.sh
   for F in 1 2.5 5 10; do DIRS8+=("$(cell_dir "$OUT8" "$P" "$F" "$TAG8")"); done
 done
 assert_cell "$(cell_dir "$OUT8" charge 5 "$TAG8")" "0.05" "charge" \
@@ -219,7 +219,7 @@ fold_in_pairs() {   # fold_in_pairs <label> <dirs...>
   while [ "$#" -gt 0 ]; do
     i=$((i+1))
     log "################ folding $label batch $i: $1 ${2:-}"
-    run_stage "fold/$label/$i" --time=02:00:00 scripts/launchers/submit_fold_many.sh "$1" ${2:+"$2"}
+    run_stage "fold/$label/$i" --time=02:00:00 launchers/submit_fold_many.sh "$1" ${2:+"$2"}
     shift; [ "$#" -gt 0 ] && shift
   done
 }
@@ -245,7 +245,7 @@ for P in charge instability; do
     F="${CELL##*:}"; F="${F%\%}"
     log "################ stage: 650M/1B, property $P, cell $CELL, rule random"
     GLP_CELLS="$CELL" run_stage "gen/650m/$P/$CELL" --export=ALL --time=02:00:00 \
-      scripts/launchers/submit_gps0_650m.sh
+      launchers/submit_gps0_650m.sh
     D650="$(cell_dir "$OUT650" "$P" "$F" "$TAG650")"
     DIRS650+=("$D650")
     # Gate the FIRST 650M cell too. The 8M gate cannot catch a 650M-only fault: the

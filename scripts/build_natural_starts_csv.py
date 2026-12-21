@@ -34,7 +34,7 @@ Usage:
         --contrast $GLP_RUNS_ROOT/steering_crg/steering_diffmean_hydro_bidir_n40/gravy_contrast.json \
         --out-dir runs/uniref50_500m_4096_d24_steering/natural_starts_hydro
 then fold it (separate venv, see submit_fold.sh):
-    sbatch scripts/launchers/submit_fold.sh runs/uniref50_500m_4096_d24_steering/natural_starts_hydro \
+    sbatch launchers/submit_fold.sh runs/uniref50_500m_4096_d24_steering/natural_starts_hydro \
         --input runs/uniref50_500m_4096_d24_steering/natural_starts_hydro/natural_starts.csv
 """
 from __future__ import annotations
@@ -83,7 +83,7 @@ def main() -> None:
                             "length": len(seq), "sequence": seq})
                 n += 1
     print(f"[natural-starts] wrote {n} sequences to {out_path}")
-    print(f"[natural-starts] fold with: sbatch scripts/launchers/submit_fold.sh {out_dir} "
+    print(f"[natural-starts] fold with: sbatch launchers/submit_fold.sh {out_dir} "
           f"--input {out_path}")
 
 

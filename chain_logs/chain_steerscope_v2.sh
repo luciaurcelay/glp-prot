@@ -130,8 +130,8 @@ export GLP_CELLS="8:4"
 export GLP_ALPHAS="$ALPHAS"
 export GLP_NSEQ=20
 
-# shellcheck source=scripts/launchers/_cell_tag.sh
-. scripts/launchers/_cell_tag.sh
+# shellcheck source=launchers/_cell_tag.sh
+. launchers/_cell_tag.sh
 
 for f in "$GLP_STEER_CONFIG" "$GLP_CONTRAST" \
          "$GLP_TRAINED_RUN/checkpoints/glp_final.pt" \
@@ -174,7 +174,7 @@ run_cell() {  # run_cell <tag> <scope> <correct-selection> [extra sel args...]
   log "################ cell $tag -> $(basename "$dir")  [scope=$scope sel=$sel]"
   # --export=ALL because GLP_ALPHAS is comma-valued (the sbatch --export comma bug).
   run_stage "gen/$tag" --export=ALL --time=01:30:00 \
-    scripts/launchers/submit_gps0_650m.sh --steer-scope "$scope" \
+    launchers/submit_gps0_650m.sh --steer-scope "$scope" \
       --correct-selection "$sel" "$@"
   DIRS+=("$dir")
 }
@@ -198,8 +198,8 @@ run_cell poff4v2 probe off_manifold --n-correct "$M"
 
 # ------------------------------------------------------------------- folding
 log "################ folding ${#DIRS[@]} cells in two allocations"
-run_stage "fold/a" --time=02:00:00 scripts/launchers/submit_fold_many.sh "${DIRS[@]:0:3}"
-run_stage "fold/b" --time=02:00:00 scripts/launchers/submit_fold_many.sh "${DIRS[@]:3}"
+run_stage "fold/a" --time=02:00:00 launchers/submit_fold_many.sh "${DIRS[@]:0:3}"
+run_stage "fold/b" --time=02:00:00 launchers/submit_fold_many.sh "${DIRS[@]:3}"
 
 # ------------------------------------------------------------------- inventory
 log "################ inventory (want rows=240, folded=240 per cell)"

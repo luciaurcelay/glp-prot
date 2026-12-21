@@ -65,7 +65,7 @@ gen_job() {   # gen_job <label> <worklist-line>
   done
   local jid
   jid="$(env "${envs[@]}" sbatch --parsable --export=ALL --qos="$QOS" --time="$TIME" \
-          --job-name="glp-$label" scripts/launchers/submit_huang_regime.sh)"
+          --job-name="glp-$label" launchers/submit_huang_regime.sh)"
   echo "$jid"
 }
 
@@ -73,7 +73,7 @@ fold_job() {   # fold_job <label> <run-dir> [<dependency>]
   local label="$1" dir="$2" dep="${3:-}" args=()
   args=(--parsable --qos="$QOS" --time="$TIME" --job-name="glp-fold-$label")
   [ -n "$dep" ] && args+=(--dependency="afterany:$dep")
-  sbatch "${args[@]}" scripts/launchers/submit_fold_many.sh "$dir"
+  sbatch "${args[@]}" launchers/submit_fold_many.sh "$dir"
 }
 
 echo "=== 12 generation jobs + 16 fold jobs, one GPU each, qos=$QOS"

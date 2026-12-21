@@ -88,7 +88,7 @@ export GLP_TRAINED_RUN="$RUNS/esm650m_1b_stream_d24"
 export GLP_OUT_DIR="$OUT"
 CONTRAST="$RUNS/esm650m_100m_4096_d24_steer/steering_diffmean_hydro_650m_hydro_up_n40/gravy_contrast.json"
 for f in "$GLP_STEER_CONFIG" "$CONTRAST" "$GLP_TRAINED_RUN/checkpoints/glp_final.pt" \
-         "$GLP_TRAINED_RUN/checkpoints/rep_statistics.pt" scripts/launchers/_cell_tag.sh; do
+         "$GLP_TRAINED_RUN/checkpoints/rep_statistics.pt" launchers/_cell_tag.sh; do
   [ -e "$f" ] || { log "PREFLIGHT FAILED: missing $f"; exit 1; }
 done
 log "preflight ok: config, contrast, checkpoint, scaler, cell-tag helper"
@@ -129,7 +129,7 @@ DIRS=()
 # against.
 log "################ stage 1: 2x2, rules random + off_manifold, both arms, alphas $ALPHAS"
 export GLP_RULES="random off_manifold"
-run_stage "gen/2x2" --export=ALL --time=01:30:00 scripts/launchers/submit_gps0_650m.sh
+run_stage "gen/2x2" --export=ALL --time=01:30:00 launchers/submit_gps0_650m.sh
 for SEL in random off_manifold; do
   DIRS+=("$OUT/steering_diffmean_hydro_hre_${SEL}_gravy_${CELLTAG}${TAG}")
 done
@@ -146,14 +146,14 @@ for RULE in off_manifold on_manifold random; do
     random)       CT="_crnd${M}" ;;
   esac
   log "################ stage: correct-selection=$RULE m=$M (both arms; see note above)"
-  run_stage "gen/$RULE" --export=ALL --time=01:30:00 scripts/launchers/submit_gps0_650m.sh \
+  run_stage "gen/$RULE" --export=ALL --time=01:30:00 launchers/submit_gps0_650m.sh \
     --correct-selection "$RULE" --n-correct "$M"
   DIRS+=("$OUT/steering_diffmean_hydro_hre_random_gravy_${CELLTAG}${CT}${TAG}")
 done
 
 # ----------------------------------------------------------------------- folding
 log "################ folding ${#DIRS[@]} cells: ${DIRS[*]}"
-run_stage "fold" --time=02:00:00 scripts/launchers/submit_fold_many.sh "${DIRS[@]}"
+run_stage "fold" --time=02:00:00 launchers/submit_fold_many.sh "${DIRS[@]}"
 
 # ----------------------------------------------------------------------- inventory
 # Every cell wants 240 rows: 3 alphas x 2 directions x 20 inits x 2 arms. A cell short of

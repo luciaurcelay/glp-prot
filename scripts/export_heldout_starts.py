@@ -18,7 +18,7 @@ generated cell.
 Usage:
   python scripts/export_heldout_starts.py --contrast <property>_contrast.json \
       --out <run-dir>/heldout_starts.csv
-  sbatch scripts/launchers/submit_fold.sh <run-dir> --input <run-dir>/heldout_starts.csv \
+  sbatch launchers/submit_fold.sh <run-dir> --input <run-dir>/heldout_starts.csv \
       --out <run-dir>/heldout_starts_fold.csv
 """
 from __future__ import annotations

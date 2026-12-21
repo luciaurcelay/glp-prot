@@ -81,14 +81,14 @@ gen_lines() {   # gen_lines <host8|host650> <property> > worklist
          "GLP_CONTRAST=$(contrast_for "$host" "$prop")" \
          "GLP_CELLS='10:${f}%' GLP_ALPHAS=$ALPHAS GLP_NSEQ=$NSEQ" \
          "GLP_NAME_TAG=$tag GLP_SELECTION=random" \
-         "bash scripts/launchers/submit_huang_regime.sh"
+         "bash launchers/submit_huang_regime.sh"
   done
 }
 
 fold_lines() {   # fold_lines <out-dir> <property> <tag> > worklist
   local out="$1" prop="$2" tag="$3" f
   for f in $FRACS; do
-    echo "bash scripts/launchers/submit_fold_many.sh $out/steering_diffmean_${prop}_hre_random_${prop}_r10_f${f}_n${NSEQ}${tag}"
+    echo "bash launchers/submit_fold_many.sh $out/steering_diffmean_${prop}_hre_random_${prop}_r10_f${f}_n${NSEQ}${tag}"
   done
 }
 
@@ -97,7 +97,7 @@ submit() {   # submit <label> <worklist> [<dependency>]
   args=(--parsable --export=ALL --qos="$QOS" --time="$TIME" --job-name="glp-$label")
   [ -n "$dep" ] && args+=(--dependency="afterany:${dep//,/:}")
   local jid
-  jid="$(GLP_WORKLIST="$PWD/$wl" sbatch "${args[@]}" scripts/launchers/submit_fanout.sh)"
+  jid="$(GLP_WORKLIST="$PWD/$wl" sbatch "${args[@]}" launchers/submit_fanout.sh)"
   echo "  $label -> job $jid  ($(grep -cvE '^\s*(#|$)' "$wl") cells${dep:+, after $dep})" >&2
   echo "$jid"
 }

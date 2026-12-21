@@ -66,7 +66,7 @@ done
 for attempt in 1 2 3; do
   rows=$(tail -n +2 "$CSV" 2>/dev/null | wc -l)
   [ "$rows" -ge "$WANT" ] && { log "pilot complete: $rows rows"; break; }
-  jid="$(sbatch --parsable --time=02:00:00 scripts/launchers/submit_steering.sh \
+  jid="$(sbatch --parsable --time=02:00:00 launchers/submit_steering.sh \
     B "$NAME" "$CFG" "$ALPHAS" "" \
     --property charge --directions up,down --max-heldout 20 \
     --n-rounds 10 --t-start 0.7 --temperature 1.0 \

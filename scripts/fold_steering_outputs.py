@@ -22,7 +22,7 @@ confidence is the field-standard, independent axis: it asks whether the sequence
 structure at all, which Leu/Val stuffing cannot fake (hydrophobic-enriched sequences are
 aggregation-prone, not well-folded).
 
-Scales (measured, not assumed — see scripts/launchers/submit_fold.sh's notes):
+Scales (measured, not assumed — see launchers/submit_fold.sh's notes):
   * ESMFold2 returns pLDDT in [0,1] (natural ubiquitin ~0.80). Recorded here x100, i.e. the
     conventional 0-100 pLDDT everyone reports, matching the existing `plddt` column.
   * pTM / ipTM are TM-score units in [0,1] and recorded as-is.
@@ -47,7 +47,7 @@ necessary (not sufficient) structural precondition. State it as that, not as "fo
 coiled coil".
 
 Usage (on MN5, via the launcher which sets up the 3.12 module stack):
-  sbatch scripts/launchers/submit_fold.sh <steering-out-dir> [extra args...]
+  sbatch launchers/submit_fold.sh <steering-out-dir> [extra args...]
 Directly:
   <venv312>/bin/python scripts/fold_steering_outputs.py --run-dir <steering-out-dir>
 """

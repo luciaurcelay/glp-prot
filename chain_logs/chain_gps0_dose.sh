@@ -128,8 +128,8 @@ PYG
 }
 
 # ------------------------------------------------------------------------ preflight
-for f in "$CFG8" "$CFG650" "$CONTRAST650" scripts/launchers/_cell_tag.sh \
-         scripts/launchers/submit_huang_regime.sh scripts/launchers/submit_gps0_650m.sh; do
+for f in "$CFG8" "$CFG650" "$CONTRAST650" launchers/_cell_tag.sh \
+         launchers/submit_huang_regime.sh launchers/submit_gps0_650m.sh; do
   [ -e "$f" ] || { log "PREFLIGHT FAILED: missing $f"; exit 1; }
 done
 # The sixth cell, which this chain deliberately does not regenerate.
@@ -163,7 +163,7 @@ for SEL in random off_manifold; do
   # --export=ALL because GLP_ALPHAS is comma-valued and GLP_CELLS is space-valued (the
   # project's recorded sbatch --export comma bug).
   GLP_SELECTION="$SEL" run_stage "gen/8m1b/$SEL" --export=ALL --time=02:00:00 \
-    scripts/launchers/submit_huang_regime.sh
+    launchers/submit_huang_regime.sh
   for F in f2.5 f5 f10; do
     DIRS8+=("$OUT8/steering_diffmean_hydro_hre_${SEL}_gravy_r10_${F}_n${NSEQ}${TAG8}")
   done
@@ -193,7 +193,7 @@ for CELL in "10:2.5%" "10:5%"; do
   F="f${CELL##*:}"; F="${F%\%}"
   log "################ stage: 650M/1B, cell $CELL, rule off_manifold"
   GLP_CELLS="$CELL" run_stage "gen/650m $CELL" --export=ALL --time=01:45:00 \
-    scripts/launchers/submit_gps0_650m.sh
+    launchers/submit_gps0_650m.sh
   DIRS650+=("$OUT650/steering_diffmean_hydro_hre_off_manifold_gravy_r10_${F}_n${NSEQ}${TAG650}")
 done
 
@@ -204,10 +204,10 @@ done
 [ -s "$F10/fold_confidence.csv" ] || DIRS650+=("$F10")
 # Six 8M cells at ~21 min do not fit one 2h allocation; three and three do.
 log "################ folding ${#DIRS8[@]} cells (8M), in two allocations: ${DIRS8[*]}"
-run_stage "fold/8m/a" --time=02:00:00 scripts/launchers/submit_fold_many.sh "${DIRS8[@]:0:3}"
-run_stage "fold/8m/b" --time=02:00:00 scripts/launchers/submit_fold_many.sh "${DIRS8[@]:3}"
+run_stage "fold/8m/a" --time=02:00:00 launchers/submit_fold_many.sh "${DIRS8[@]:0:3}"
+run_stage "fold/8m/b" --time=02:00:00 launchers/submit_fold_many.sh "${DIRS8[@]:3}"
 log "################ folding ${#DIRS650[@]} cells (650M): ${DIRS650[*]}"
-run_stage "fold/650m" --time=02:00:00 scripts/launchers/submit_fold_many.sh "${DIRS650[@]}"
+run_stage "fold/650m" --time=02:00:00 launchers/submit_fold_many.sh "${DIRS650[@]}"
 
 # -------------------------------------------------------------------------- inventory
 # 240 rows per cell: 3 alphas x 2 directions x 20 inits x 2 arms.

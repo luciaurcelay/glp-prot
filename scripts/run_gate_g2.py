@@ -86,7 +86,7 @@ def main():
                                             "--skip-fd-pca (default: same as --out-dir/config output_dir). "
                                             "Separate from --out-dir because the run holding the original "
                                             "G1 numbers may not be one you have write access to (e.g. a "
-                                            "teammate's run) — this project's convention (scripts/launchers/"
+                                            "teammate's run) — this project's convention (launchers/"
                                             "submit_steering.sh) is to read a teammate's run but write your "
                                             "own gate_g2_* results into a run you own instead of fighting ACLs.")
     args = ap.parse_args()

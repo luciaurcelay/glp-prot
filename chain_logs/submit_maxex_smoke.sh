@@ -6,7 +6,7 @@
 set -uo pipefail
 cd /gpfs/home/bsc/bsc070332/projects/glp-prot
 for i in $(seq 1 60); do
-  out="$(MAX_UNITS=5 DRAWS=1 sbatch --parsable scripts/launchers/submit_autointerp_maxex.sh 2>&1)"
+  out="$(MAX_UNITS=5 DRAWS=1 sbatch --parsable launchers/submit_autointerp_maxex.sh 2>&1)"
   if [[ "$out" =~ ^[0-9]+$ ]]; then
     echo "[$(date +%H:%M:%S)] submitted job $out after $i attempt(s)"
     exit 0

@@ -100,12 +100,12 @@ for SEL in $RULES; do
   log "################ 8M-1B generation, rule=$SEL, alphas $ALPHAS"
   export GLP_SELECTION="$SEL" GLP_CELLS="$CELL" GLP_ALPHAS="$ALPHAS" GLP_NAME_TAG="$TAG"
   export GLP_STEER_CONFIG="$STEER_CFG_8M1B" GLP_TRAINED_RUN="$RUNS/esm8m_1b_stream_d24"
-  run_stage "gen/8m1b/$SEL" --export=ALL scripts/launchers/submit_huang_regime.sh
+  run_stage "gen/8m1b/$SEL" --export=ALL launchers/submit_huang_regime.sh
 done
 unset GLP_SELECTION GLP_STEER_CONFIG GLP_TRAINED_RUN
 DIRS=(); for SEL in $RULES; do DIRS+=("$OUT/steering_diffmean_hydro_hre_${SEL}_gravy_${CELLTAG}${TAG}"); done
 log "################ 8M-1B folding: ${DIRS[*]}"
-run_stage "fold/8m1b" scripts/launchers/submit_fold_many.sh "${DIRS[@]}"
+run_stage "fold/8m1b" launchers/submit_fold_many.sh "${DIRS[@]}"
 ALLDIRS+=("${DIRS[@]}")
 
 # --------------------------------------------------------- family 2: 8M, 500M-act GLP
@@ -116,12 +116,12 @@ OUT=runs/uniref50_500m_4096_d24_steering
 for SEL in $RULES; do
   log "################ 8M-500M generation, rule=$SEL, alphas $ALPHAS"
   export GLP_SELECTION="$SEL" GLP_CELLS="$CELL" GLP_ALPHAS="$ALPHAS" GLP_NAME_TAG="$TAG"
-  run_stage "gen/8m/$SEL" --export=ALL scripts/launchers/submit_huang_regime.sh
+  run_stage "gen/8m/$SEL" --export=ALL launchers/submit_huang_regime.sh
 done
 unset GLP_SELECTION
 DIRS=(); for SEL in $RULES; do DIRS+=("$OUT/steering_diffmean_hydro_hre_${SEL}_gravy_${CELLTAG}${TAG}"); done
 log "################ 8M-500M folding: ${DIRS[*]}"
-run_stage "fold/8m" scripts/launchers/submit_fold_many.sh "${DIRS[@]}"
+run_stage "fold/8m" launchers/submit_fold_many.sh "${DIRS[@]}"
 ALLDIRS+=("${DIRS[@]}")
 
 # ------------------------------------------------- family 3: ESM-2-650M, 100M-act GLP
@@ -130,10 +130,10 @@ TAG=_650m_a7
 OUT=runs/esm650m_100m_4096_d24_steer
 log "################ 650M-100M generation, rules $RULES, alphas $ALPHAS"
 export GLP_RULES="$RULES" GLP_CELLS="$CELL" GLP_ALPHAS="$ALPHAS" GLP_NAME_TAG="$TAG"
-run_stage "gen/650m-100m" --export=ALL scripts/launchers/submit_gps0_650m.sh
+run_stage "gen/650m-100m" --export=ALL launchers/submit_gps0_650m.sh
 DIRS=(); for SEL in $RULES; do DIRS+=("$OUT/steering_diffmean_hydro_hre_${SEL}_gravy_${CELLTAG}${TAG}"); done
 log "################ 650M-100M folding: ${DIRS[*]}"
-run_stage "fold/650m-100m" scripts/launchers/submit_fold_many.sh "${DIRS[@]}"
+run_stage "fold/650m-100m" launchers/submit_fold_many.sh "${DIRS[@]}"
 ALLDIRS+=("${DIRS[@]}")
 
 # --------------------------------------------------- family 4: ESM-2-650M, 1B-act GLP
@@ -145,10 +145,10 @@ log "################ 650M-1B generation, rules $RULES, alphas $ALPHAS"
 export GLP_RULES="$RULES" GLP_CELLS="$CELL" GLP_ALPHAS="$ALPHAS" GLP_NAME_TAG="$TAG"
 export GLP_STEER_CONFIG=configs/esm650m_1b_stream_d24_steer.yaml GLP_OUT_DIR="$OUT"
 export GLP_TRAINED_RUN="$RUNS/esm650m_1b_stream_d24"
-run_stage "gen/650m-1b" --export=ALL scripts/launchers/submit_gps0_650m.sh
+run_stage "gen/650m-1b" --export=ALL launchers/submit_gps0_650m.sh
 DIRS=(); for SEL in $RULES; do DIRS+=("$OUT/steering_diffmean_hydro_hre_${SEL}_gravy_${CELLTAG}${TAG}"); done
 log "################ 650M-1B folding: ${DIRS[*]}"
-run_stage "fold/650m-1b" scripts/launchers/submit_fold_many.sh "${DIRS[@]}"
+run_stage "fold/650m-1b" launchers/submit_fold_many.sh "${DIRS[@]}"
 ALLDIRS+=("${DIRS[@]}")
 
 # ------------------------------------------------------------------------- inventory

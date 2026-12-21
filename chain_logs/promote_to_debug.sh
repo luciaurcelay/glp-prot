@@ -77,7 +77,7 @@ drain() {
 
 drain 48871413 "$METRICS/probing.json" \
   sbatch --qos=acc_debug --time=02:00:00 --parsable \
-    scripts/launchers/submit_run_probing.sh configs/esm8m_1b_stream_d24.yaml auc "" \
+    launchers/submit_run_probing.sh configs/esm8m_1b_stream_d24.yaml auc "" \
     /gpfs/scratch/bsc70/bsc070332/glp-prot-data/uniref50_500m_4096/swissprot/processed \
     /gpfs/projects/bsc70/bsc070332/glp-prot-runs/esm8m_1b_stream_d24/checkpoints/glp_final.pt \
     /gpfs/projects/bsc70/bsc070332/glp-prot-runs/esm8m_1b_stream_d24/checkpoints/rep_statistics.pt \
@@ -85,7 +85,7 @@ drain 48871413 "$METRICS/probing.json" \
 
 drain 48871414 "$METRICS/probing_continuous.json" \
   sbatch --qos=acc_debug --time=02:00:00 --parsable \
-    scripts/launchers/submit_probe_continuous.sh configs/esm8m_1b_stream_d24.yaml \
+    launchers/submit_probe_continuous.sh configs/esm8m_1b_stream_d24.yaml \
     /gpfs/scratch/bsc70/bsc070332/glp-prot-data/uniref50_500m_4096/swissprot/processed \
     /gpfs/projects/bsc70/bsc070332/glp-prot-runs/esm8m_1b_stream_d24/checkpoints/glp_final.pt \
     /gpfs/projects/bsc70/bsc070332/glp-prot-runs/esm8m_1b_stream_d24/checkpoints/rep_statistics.pt \

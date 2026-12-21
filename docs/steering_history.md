@@ -11,7 +11,7 @@ instead — that's the doc to read first if you just need to understand the
 experiment, not how it got here.
 
 Implementation: `scripts/run_steering.py`, launched via
-`scripts/launchers/submit_steering.sh`.
+`launchers/submit_steering.sh`.
 
 ## 1. Exp 4.1 (original, single-experiment version)
 
@@ -1645,7 +1645,7 @@ Code: `--decoder {gibbs,beam}` with `--beam-width`/`--n-edits`/`--beam-temperatu
 `decoder`/`mask_selection`/beam params recorded in `summary.json`. Commits: ee6d686
 (confidence), 4149ed3 (relatedness sign fix), 324cf5b (beam decoder).
 
-Runs (all under `runs/steering_crg/`, folded with `scripts/launchers/submit_fold.sh`):
+Runs (all under `runs/steering_crg/`, folded with `launchers/submit_fold.sh`):
 
 ```
 steering_diffmean_hydro_confpilot_random_n10   # gibbs random baseline
@@ -1658,7 +1658,7 @@ steering_diffmean_hydro_beam_e10_asweep        # beam alpha sweep {0,1,3,8,20} a
 Launch pattern (matched setup, one shared canonical contrast so only the decoder/edits vary):
 
 ```bash
-sbatch --account=ehpc394 --qos=acc_ehpc scripts/launchers/submit_steering.sh \
+sbatch --account=ehpc394 --qos=acc_ehpc launchers/submit_steering.sh \
   B <NAME> configs/configs_lucia/esm8m_500m_4096_d24_steering_crg.yaml "0,0.257,1" 10 \
   --property gravy --alpha-mode relative \
   --ckpt .../uniref50_500m_4096_d24/checkpoints/glp_final.pt \
@@ -2352,7 +2352,7 @@ interpretable against them rather than against a stored number.
 - Of the 94 trained-GLP wins over the SAE, only **16 survive** with random weights.
 - `glp_rand` picked u=0.9 for all 104 concepts (trained: 95x 0.9, 9x 0.5).
 
-**Decision (preregistered in `scripts/launchers/submit_randinit_probing.sh`): §3.2 stands as
+**Decision (preregistered in `launchers/submit_randinit_probing.sh`): §3.2 stands as
 a result.** A 9x candidate budget of untrained nonlinear features does not beat the SAE,
 so the margin is not the search budget. Job 47395974, 9m50s on one H100 — this control was
 cheap and should have been run long ago.
@@ -4877,7 +4877,7 @@ against the parent cell by construction. r10 is the operating point (§38.4), gr
 arms, `--alpha-mode relative`, both directions. Shape:
 
 ```
-sbatch scripts/launchers/submit_steering.sh B gpsl_price_r10 \
+sbatch launchers/submit_steering.sh B gpsl_price_r10 \
   configs/configs_lucia/esm8m_500m_4096_d24.yaml "" "" \
   --property gravy --alpha-mode relative --n-rounds 10 --n-mutations 4 \
   --mask-selection edit_price
@@ -4952,7 +4952,7 @@ written down as a §44 entry because it was never built.
 Two jobs, both `acc_debug`: 48409571 (generation, 18m57s) and 48410552 (folding, 20m47s,
 480/480 sequences, 0 errors). Cells
 `esm650m_100m_4096_d24_steer/steering_diffmean_hydro_hre_{off_manifold,random}_gravy_r8_t4_n20_650m`,
-launched by `scripts/launchers/submit_gps0_650m.sh` (a wrapper over
+launched by `launchers/submit_gps0_650m.sh` (a wrapper over
 `submit_huang_regime.sh`, so the cell definition stays in one place), read by
 `scripts/adhoc_gps0_transfer.py`. No preregistration was written for this one; the
 criterion applied below is §41's, which predates it.
@@ -7485,7 +7485,7 @@ assumption.
 ### §78.1 The three gates, and the stop condition
 
 `scripts/adhoc_accept_reject_checks.py`, launched by
-`scripts/launchers/submit_adhoc_accept_reject.sh`. Both hosts, 1B prior, gravy, alpha 5 and 1,
+`launchers/submit_adhoc_accept_reject.sh`. Both hosts, 1B prior, gravy, alpha 5 and 1,
 t_start 0.7, the same 20 held-out proteins as §72/§73, 8 interior sites per protein sampled
 **uniformly** (accept/reject is not a site rule; drawing sites from a selector would entangle
 the two axes this check exists to keep apart), 19 candidate substitutions per site, 16 draws.
@@ -7665,7 +7665,7 @@ that turned out well.
 ### §80.2 The check, and the decision rule
 
 `scripts/adhoc_acceptance_spread.py`, launched by
-`scripts/launchers/submit_adhoc_acceptance_spread.sh` (job 50221436). One round, both hosts at
+`launchers/submit_adhoc_acceptance_spread.sh` (job 50221436). One round, both hosts at
 the 1B prior, alpha in {1, 5}, gravy up, t_start 0.7, the same 20 held-out proteins as
 §72/§73/§79, 32 shared-t loss draws per position. No multi-round generation, no folding, no
 arm.

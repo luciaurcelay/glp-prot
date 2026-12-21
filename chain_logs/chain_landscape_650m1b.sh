@@ -120,7 +120,7 @@ for spec in "${JOBS[@]}"; do
   # here, pass only --export=ALL.
   export GLP_RULES="$SEL" GLP_CELLS="$CELL" GLP_ALPHAS="$ALPHAS" GLP_NAME_TAG="$TAG" \
          GLP_STEER_CONFIG="$STEER_CFG" GLP_TRAINED_RUN="$TRAIN_RUN" GLP_OUT_DIR="$STEER_OUT"
-  run_stage "gen/$NAME" --time=01:45:00 --export=ALL scripts/launchers/submit_gps0_650m.sh $FLAGS
+  run_stage "gen/$NAME" --time=01:45:00 --export=ALL launchers/submit_gps0_650m.sh $FLAGS
 done
 
 # -------------------------------------------------------- stage 2: folding, TWO to a job
@@ -129,7 +129,7 @@ flush_fold() {
   [ ${#BATCH[@]} -eq 0 ] && return 0
   log "################ fold: ${BATCH[*]}"
   run_stage "fold/${#BATCH[@]}cells" --time=02:00:00 \
-    scripts/launchers/submit_fold_many.sh "${BATCH[@]}"
+    launchers/submit_fold_many.sh "${BATCH[@]}"
   BATCH=()
 }
 for d in "${DIRS[@]}"; do
@@ -158,7 +158,7 @@ for pass in 1 2 3 4 5 6 7 8 9 10; do
   [ "${#LEFT[@]}" -eq 0 ] && { log "sweep pass $pass: nothing unfolded"; break; }
   log "################ sweep pass $pass: ${#LEFT[@]} cell(s) unfolded"
   run_stage "sweep$pass" --time=02:00:00 \
-    scripts/launchers/submit_fold_many.sh "${LEFT[@]:0:2}"
+    launchers/submit_fold_many.sh "${LEFT[@]:0:2}"
 done
 
 # ------------------------------------------------------------------------- inventory

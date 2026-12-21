@@ -168,7 +168,7 @@ done
 for C in "$CKPT8" "$CKPT650"; do
   [ -s "$C/checkpoints/glp_final.pt" ] || { log "PREFLIGHT FAILED: no checkpoint at $C"; exit 1; }
 done
-[ -x scripts/launchers/submit_huang_regime.sh ] || [ -e scripts/launchers/submit_huang_regime.sh ] \
+[ -x launchers/submit_huang_regime.sh ] || [ -e launchers/submit_huang_regime.sh ] \
   || { log "PREFLIGHT FAILED: no submit_huang_regime.sh"; exit 1; }
 log "preflight ok"
 
@@ -212,7 +212,7 @@ for HOST in 8m 650m; do
                  GLP_CONTRAST="$CON" GLP_PROPERTY="$P" GLP_SELECTION=random \
                  GLP_NAME_TAG="$TAG" GLP_CELLS="$G" GLP_ALPHAS="$ALPHAS" GLP_NSEQ="$NSEQ"
           jid="$(submit --export=ALL --time=02:00:00 \
-                 scripts/launchers/submit_huang_regime.sh "${EXTRA[@]}")" \
+                 launchers/submit_huang_regime.sh "${EXTRA[@]}")" \
             || { log "  FAILED to submit [$G]"; break; }
           log "  gen $HOST/$SCHED/$P [$G] attempt $attempt -> job $jid"
           wait_for "$jid" || true
@@ -232,7 +232,7 @@ for HOST in 8m 650m; do
       while [ "${#pend[@]}" -gt 0 ]; do
         i=$((i+1))
         a="${pend[0]}"; b="${pend[1]:-}"
-        jid="$(submit --time=02:00:00 scripts/launchers/submit_fold_many.sh "$a" ${b:+"$b"})" \
+        jid="$(submit --time=02:00:00 launchers/submit_fold_many.sh "$a" ${b:+"$b"})" \
           || { log "  FAILED to submit fold batch $i"; break; }
         log "  fold $HOST/$SCHED/$P batch $i -> job $jid"
         wait_for "$jid" || true

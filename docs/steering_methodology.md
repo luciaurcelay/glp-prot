@@ -254,10 +254,10 @@ pool-SD units and warns above 0.25. If it warns, rebuild with `--match-length
 ## Running it end to end
 
 ```bash
-sbatch --account=ehpc394 scripts/launchers/submit_steering.sh B <UNIQUE-NAME> <config> "<alphas>" "" \
+sbatch --account=ehpc394 launchers/submit_steering.sh B <UNIQUE-NAME> <config> "<alphas>" "" \
   --property charge --alpha-mode relative \
   --ckpt <...>/glp_final.pt --scaler <...>/rep_statistics.pt
-sbatch --account=ehpc394 scripts/launchers/submit_fold.sh <run-dir>      # ESMFold2 pLDDT/pTM
+sbatch --account=ehpc394 launchers/submit_fold.sh <run-dir>      # ESMFold2 pLDDT/pTM
 $GLP_VENV/bin/python scripts/plots/plot_steering_report.py       --run-dir <run-dir>
 $GLP_VENV/bin/python scripts/analyze_steering_naturalness.py --run-dir <run-dir>
 

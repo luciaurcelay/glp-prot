@@ -28,7 +28,7 @@ def get_device(prefer: str | None = None) -> str:
 def resolve_storage_dir(output_dir: str | Path, subdir: str, root_env: str, *,
                          symlink: bool = True) -> Path:
     """Resolve `<output_dir>/<subdir>`, redirected to cluster storage when `root_env`
-    (e.g. GLP_DATA_ROOT, GLP_RUNS_ROOT) is set — see scripts/launchers/README.md.
+    (e.g. GLP_DATA_ROOT, GLP_RUNS_ROOT) is set — see launchers/README.md.
 
     Off-cluster (Mac PoC, `root_env` unset) this is just `<output_dir>/<subdir>`,
     created locally: identical to the pre-cluster behavior, no code-path divergence.
@@ -95,7 +95,7 @@ def resolve_shared_dir(subdir: str, root_env: str) -> Path:
     browse it *as*, since it isn't any one run's).
 
     Lives at `$<root_env>/<subdir>` when that env var is set (cluster storage
-    split — see scripts/launchers/README.md), else `./data/<subdir>` off-cluster.
+    split — see launchers/README.md), else `./data/<subdir>` off-cluster.
     """
     root = os.environ.get(root_env, "data")
     d = Path(root) / subdir

@@ -66,7 +66,7 @@ def benchmark_root(override: Optional[str] = None) -> Path:
     if not root:
         raise RuntimeError(
             "GLP_DATA_ROOT is not set and --benchmark-root was not given; "
-            "source scripts/launchers/env_mn5.sh or pass the path explicitly")
+            "source launchers/env_mn5.sh or pass the path explicitly")
     return Path(root) / BENCHMARK_SUBDIR
 
 

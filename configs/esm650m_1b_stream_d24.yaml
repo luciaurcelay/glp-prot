@@ -1,5 +1,5 @@
 # ESM-2-650M (layer 18) GLP on 1B activations via the producer-consumer pipeline, 24 blocks.
-# Launch: bash scripts/launchers/drain_train_stream.sh configs/esm650m_1b_stream_d24.yaml
+# Launch: bash launchers/drain_train_stream.sh configs/esm650m_1b_stream_d24.yaml
 #
 # data.store_dir is only the FD reference for eval_generation (training reads the buffer).
 # Probing must pass --train-manifest $GLP_DATA_ROOT/esm650m_1b_stream_d24/act_buffer/train_manifest.json;

@@ -3424,7 +3424,7 @@ def main():
             w = csv.DictWriter(f, fieldnames=list(rows_p[0].keys()))
             w.writeheader(); w.writerows(rows_p)
         print(f"[gen-pilot] wrote {out_csv} ({len(rows_p)} sequences). Fold it with:\n"
-              f"  sbatch scripts/launchers/submit_fold.sh <run-dir> --input {out_csv} "
+              f"  sbatch launchers/submit_fold.sh <run-dir> --input {out_csv} "
               f"--out {out_dir / 'generation_pilot_fold.csv'}")
         return
 

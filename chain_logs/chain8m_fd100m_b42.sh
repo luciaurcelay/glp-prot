@@ -8,7 +8,7 @@
 #      vs b24's 80M, so ~90 min against acc_debug's 2h wall; resubmitted on a timeout,
 #      where train_glp.py auto-resumes from its checkpoint.
 cd /gpfs/home/bsc/bsc070332/projects/glp-prot
-source scripts/launchers/cluster.env
+source launchers/cluster.env
 CK=$GLP_RUNS_ROOT/esm8m_1b_stream_d24/checkpoints
 log() { echo "[8m-chain] $(date '+%F %H:%M') $*"; }
 free() { [[ -z "$(squeue -h -u "$USER" -q acc_debug -o %i)" ]]; }
@@ -27,11 +27,11 @@ run_job() {  # run_job <label> <done-file or ""> <max tries> sbatch-args...
 }
 
 run_job "FD 1B vs 100M store" "runs/esm8m_1b_stream_d24_fd100m/metrics/fd_vs_steps.json" 2 \
-  --time=00:30:00 scripts/launchers/submit_eval_generation.sh \
+  --time=00:30:00 launchers/submit_eval_generation.sh \
   configs/esm8m_1b_stream_d24_fdref100m.yaml 50000 \
   --ckpt $CK/glp_final.pt --scaler $CK/rep_statistics.pt
 
 run_job "b42 train+eval" "runs/uniref50_100m_4096_b42/metrics/fd_vs_steps.json" 4 \
-  scripts/launchers/submit_train_eval_generation.sh configs/esm8m_100m_4096_b42.yaml 50000
+  launchers/submit_train_eval_generation.sh configs/esm8m_100m_4096_b42.yaml 50000
 
 log "chain done"

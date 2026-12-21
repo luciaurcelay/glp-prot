@@ -77,7 +77,7 @@ for attempt in 1 2 3; do
   export GLP_STEER_CONFIG="$CFG" GLP_TRAINED_RUN="$CKPT" GLP_EVAL_DIR_STEER="$EVAL" \
          GLP_CONTRAST="$CONTRAST" GLP_PROPERTY=gravy GLP_SELECTION=random \
          GLP_NAME_TAG="$TAG" GLP_CELLS="$CELLS" GLP_ALPHAS="$ALPHAS" GLP_NSEQ="$NSEQ"
-  jid="$(submit --export=ALL --time=02:00:00 scripts/launchers/submit_mask_windows.sh \
+  jid="$(submit --export=ALL --time=02:00:00 launchers/submit_mask_windows.sh \
          --mask-without-replacement --seed "$SEED")" || break
   log "gen attempt $attempt -> job $jid"
   wait_for "$jid" || true
@@ -92,7 +92,7 @@ done < /tmp/rep_dirs.$$
 i=0
 while [ "${#pend[@]}" -gt 0 ]; do
   i=$((i+1)); a="${pend[0]}"; b="${pend[1]:-}"
-  jid="$(submit --time=02:00:00 scripts/launchers/submit_fold_many.sh "$a" ${b:+"$b"})" || break
+  jid="$(submit --time=02:00:00 launchers/submit_fold_many.sh "$a" ${b:+"$b"})" || break
   log "fold batch $i -> job $jid"
   wait_for "$jid" || true
   left=()
