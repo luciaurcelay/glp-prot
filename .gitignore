@@ -46,3 +46,12 @@ docs/*.aux
 docs/*.log
 docs/*.out
 docs/*.synctex.gz
+
+# Reference PDFs — local only (CLAUDE.md "Ground truth")
+docs/papers/
+# Autointerp data products stay on disk where the scripts read and write them
+# (docs/autointerp/<run>/...), but out of git: bundles reach 136 MB, over GitHub's
+# 100 MB limit. The small results (.csv, explanations.jsonl, .md) stay tracked.
+docs/autointerp/**/*bundle*.json
+docs/autointerp/**/max_examples.json
+docs/autointerp/**/simulations.jsonl
