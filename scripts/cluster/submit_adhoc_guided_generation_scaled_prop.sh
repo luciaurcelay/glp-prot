@@ -6,8 +6,8 @@
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=40
 #SBATCH --time=01:45:00
-#SBATCH --output=%x-%j.out
-#SBATCH --error=%x-%j.err
+#SBATCH --output=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.out
+#SBATCH --error=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.err
 #
 # scripts/adhoc_guided_generation_scaled_prop.py --property {gravy,charge,instability}
 #   sbatch scripts/cluster/submit_adhoc_guided_generation_scaled_prop.sh <property>

@@ -6,8 +6,8 @@
 #SBATCH --gres=gpu:4
 #SBATCH --cpus-per-task=80
 #SBATCH --time=01:00:00
-#SBATCH --output=%x-%j.out
-#SBATCH --error=%x-%j.err
+#SBATCH --output=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.out
+#SBATCH --error=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.err
 #
 # Throughput benchmark before a long streamed run (scripts/bench_stream.py): producer
 # acts/s, trainer s/step on 1 GPU and under DDP on 2 and 4 GPUs (global batch fixed),

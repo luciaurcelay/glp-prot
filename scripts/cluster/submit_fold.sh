@@ -6,8 +6,8 @@
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=20
 #SBATCH --time=02:00:00
-#SBATCH --output=%x-%j.out
-#SBATCH --error=%x-%j.err
+#SBATCH --output=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.out
+#SBATCH --error=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.err
 #
 # ESMFold2 pLDDT/pTM for a finished steering run (scripts/fold_steering_outputs.py).
 # Writes runs/<...>/<steering-out-dir>/fold_confidence.csv, resumable — rerun the same

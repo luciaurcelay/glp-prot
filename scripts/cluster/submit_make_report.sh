@@ -5,8 +5,8 @@
 #SBATCH --partition=gpp
 #SBATCH --cpus-per-task=4
 #SBATCH --time=00:15:00
-#SBATCH --output=%x-%j.out
-#SBATCH --error=%x-%j.err
+#SBATCH --output=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.out
+#SBATCH --error=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.err
 #
 # Re-render figures from a run's metric artifacts (PLAN §11). Quick/CPU-only —
 # fine to just run directly too: `source scripts/cluster/env_mn5.sh && python

@@ -5,8 +5,8 @@
 #SBATCH --partition=acc
 #SBATCH --cpus-per-task=20
 #SBATCH --time=00:30:00
-#SBATCH --output=%x-%j.out
-#SBATCH --error=%x-%j.err
+#SBATCH --output=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.out
+#SBATCH --error=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.err
 #
 # Manifold Region Discovery Step 3b (scripts/project_and_fit_manifold.py): project a
 # validated neuron-cluster subspace's proteins, fit + validate an intrinsic

@@ -5,8 +5,8 @@
 #SBATCH --partition=gpp
 #SBATCH --cpus-per-task=16
 #SBATCH --time=01:00:00
-#SBATCH --output=%x-%j.out
-#SBATCH --error=%x-%j.err
+#SBATCH --output=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.out
+#SBATCH --error=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.err
 #
 # ⚠ FAIRNESS (PLAN §7): freeze the headline concept set BEFORE any probing run.
 # CPU-only (no GLP forward pass here), so this runs on the gpp partition, not acc.

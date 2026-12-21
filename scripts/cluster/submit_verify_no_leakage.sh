@@ -4,8 +4,8 @@
 #SBATCH --qos=acc_debug
 #SBATCH --cpus-per-task=8
 #SBATCH --time=00:30:00
-#SBATCH --output=%x-%j.out
-#SBATCH --error=%x-%j.err
+#SBATCH --output=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.out
+#SBATCH --error=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.err
 #
 # Train/eval leakage assertion (GLProt probing spec Part 2.2) — CPU-only, no GPU
 # needed (reads FASTA/TSV, hashes sequences). Run before run_probing.py, or rely on

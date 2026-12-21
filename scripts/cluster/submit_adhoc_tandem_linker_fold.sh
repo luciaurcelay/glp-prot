@@ -6,8 +6,8 @@
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=20
 #SBATCH --time=00:20:00
-#SBATCH --output=%x-%j.out
-#SBATCH --error=%x-%j.err
+#SBATCH --output=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.out
+#SBATCH --error=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.err
 #
 # Ad hoc: fold 6 coiled-coil-steering sequences as monomer and as seq-GGGGG-seq tandem
 # constructs (scripts/adhoc_tandem_linker_fold.py), to check whether pepcoil-hit sequences

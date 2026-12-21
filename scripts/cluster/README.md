@@ -102,7 +102,7 @@ $GLP_RUNS_ROOT/
     ├── launches.jsonl              # one row per launch attempt (the ledger)
     └── launches/<job_id>/          # per-attempt ephemera, grouped by job id
         ├── launch.txt              #   submit args + `scontrol show job` allocation
-        ├── stdout.log  stderr.log  #   Slurm's job output, relocated here on exit
+        ├── stdout.log  stderr.log  #   copy of Slurm's job output, made on exit
 ```
 
 A run can be launched more than once — a timeout/crash is resubmitted and
@@ -290,16 +290,25 @@ that one field if you need this path exercised.
 
 ## Known gaps (don't be surprised)
 
-- **`record_launch` (`env_mn5.sh`) relocates each job's `.out`/`.err` into
-  `runs/<run>/launches/<job_id>/{stdout.log,stderr.log}` on exit** (EXIT trap). The
-  two `mv`s are independently guarded (`{ …; } 2>/dev/null || true`) so a failure on
-  one can't abort the trap and strand the other in the submit dir — the bug that
-  used to leave `.err` in `$HOME` under `set -e` (2026-07-28, job 43929721). If a
-  job's `glp-*-<id>.out`/`.err` are still sitting in the repo root well after it
-  *finished* (not mid-run), that's a real miss worth investigating. The relocation is
-  a cross-filesystem `mv` (submit dir on `$HOME`/gpfs-home, destination on
-  gpfs-projects), i.e. copy+delete, so a few lines of epilog stdout written *after*
-  the trap are not captured — expected, not a bug.
+- **Every job's Slurm `.out`/`.err` goes to `/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/`**,
+  never the repo root (changed 2026-12-21; the 1000 logs that had piled up in the root
+  were moved there). The path is hard-coded in all launchers' `#SBATCH --output/--error`
+  (they cannot expand variables) and mirrored as `GLP_SLURM_LOG_DIR` in `env_mn5.sh`;
+  change both together. For launchers that call `record_launch`, its EXIT trap also
+  **copies** the two files into `runs/<run>/launches/<job_id>/{stdout.log,stderr.log}`.
+  It used to `mv` them out of the submit dir, so a job without `record_launch` (or a
+  failed trap) left its logs in the repo root; now the canonical copy stays in
+  `slurm_logs/`, epilog lines included. The two `cp`s are independently guarded
+  (`{ …; } 2>/dev/null || true`), the fix for job 43929721's stranded `.err` under
+  `set -e` (2026-07-28).
+- **The group's commit-launch pipeline lives in the same tree.** Each
+  `/gpfs/projects/bsc70/pipelines/glp-prot/<commit>/` is a snapshot of the repo at one
+  commit, made by a commit whose message is `LAUNCH_MN5_ACC <sbatch …> <description>`
+  (see its `job_info.yaml`: job id, commit, launch command). The trigger is not in this
+  repo's git history or remote, so ask whoever runs it (the existing snapshots are
+  `bsc070459`'s) before relying on it. A snapshot job also writes its `.out`/`.err` to
+  `slurm_logs/` (same `#SBATCH` lines); its own `slurm_output/` is the pipeline
+  runner's output, not the job's.
 - **`extract_activations.py` doesn't truly *stream* UniRef50 (as in, unbounded, off a
   live source) yet.** `data.train_fasta: uniref50` (the canonical config's setting)
   does work today — it reservoir-samples `--n-seqs` sequences out of a **local**

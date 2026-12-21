@@ -5,8 +5,8 @@
 #SBATCH --partition=acc
 #SBATCH --cpus-per-task=20
 #SBATCH --time=00:20:00
-#SBATCH --output=%x-%j.out
-#SBATCH --error=%x-%j.err
+#SBATCH --output=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.out
+#SBATCH --error=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.err
 #
 # Manifold Region Discovery Step 4 method 1 (scripts/prep_manifold_autointerp.py):
 # top-k activating examples per STABLE cluster, written as JSON + a ready-to-read

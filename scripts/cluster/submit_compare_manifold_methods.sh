@@ -5,8 +5,8 @@
 #SBATCH --partition=acc
 #SBATCH --cpus-per-task=10
 #SBATCH --time=00:20:00
-#SBATCH --output=%x-%j.out
-#SBATCH --error=%x-%j.err
+#SBATCH --output=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.out
+#SBATCH --error=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.err
 #
 # Manifold Region Discovery Step 2b (scripts/compare_manifold_methods.py): compares
 # two independently-derived neuron-cluster structures (e.g. GLP vs SAE, or either vs

@@ -96,15 +96,21 @@ mkdir -p "$GLP_RUNS_ROOT" "$GLP_DATA_ROOT" runs
 # resolved) does all of this and installs the exit-time log relocation. No-op outside
 # SLURM (local dev). It supersedes the old inline finalize_logs blocks + the separate
 # write_launch_manifest.
+# Where every launcher's #SBATCH --output/--error writes (hard-coded there too, since
+# #SBATCH lines can't expand variables — change both together).
+GLP_SLURM_LOG_DIR="${GLP_SLURM_LOG_DIR:-/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs}"
+
 _glp_relocate_logs() {
-  # EXIT trap: move Slurm's .out/.err (written to the submit dir, since #SBATCH can't
-  # reference the run name) into this attempt's launches/<job_id>/ folder. Each mv is
-  # independently guarded so a failure on one can't strand the other under `set -e`
-  # (the bug that used to leave .err in $HOME — see git history).
+  # EXIT trap: copy Slurm's .out/.err (written to $GLP_SLURM_LOG_DIR by every
+  # launcher's #SBATCH --output/--error, since #SBATCH can't reference the run name)
+  # into this attempt's launches/<job_id>/ folder. Copy, not move: $GLP_SLURM_LOG_DIR
+  # keeps every job's log in one place, including the epilog lines written after this
+  # trap. Each cp is independently guarded so a failure on one can't skip the other
+  # under `set -e` (the bug that used to leave .err in $HOME — see git history).
   [ -n "${_GLP_LAUNCH_DIR:-}" ] || return 0
   mkdir -p "$_GLP_LAUNCH_DIR"
-  { [ -f "${_GLP_JOB_BASE}.out" ] && mv "${_GLP_JOB_BASE}.out" "$_GLP_LAUNCH_DIR/stdout.log"; } 2>/dev/null || true
-  { [ -f "${_GLP_JOB_BASE}.err" ] && mv "${_GLP_JOB_BASE}.err" "$_GLP_LAUNCH_DIR/stderr.log"; } 2>/dev/null || true
+  { [ -f "${_GLP_JOB_BASE}.out" ] && cp "${_GLP_JOB_BASE}.out" "$_GLP_LAUNCH_DIR/stdout.log"; } 2>/dev/null || true
+  { [ -f "${_GLP_JOB_BASE}.err" ] && cp "${_GLP_JOB_BASE}.err" "$_GLP_LAUNCH_DIR/stderr.log"; } 2>/dev/null || true
 }
 
 record_launch() {
@@ -156,7 +162,7 @@ PY
   # Relocate this attempt's Slurm logs into $ldir on exit (globals, so the EXIT trap
   # can read them). Not `local` — they must outlive this function.
   _GLP_LAUNCH_DIR="$ldir"
-  _GLP_JOB_BASE="${SLURM_JOB_NAME:-glp-job}-$jid"
+  _GLP_JOB_BASE="$GLP_SLURM_LOG_DIR/${SLURM_JOB_NAME:-glp-job}-$jid"
   trap _glp_relocate_logs EXIT
   echo "[env_mn5] launch $jid -> $ldir  (ledger: $rundir/launches.jsonl)"
 }

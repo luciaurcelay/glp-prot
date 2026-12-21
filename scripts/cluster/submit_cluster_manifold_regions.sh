@@ -5,8 +5,8 @@
 #SBATCH --partition=acc
 #SBATCH --cpus-per-task=40
 #SBATCH --time=00:30:00
-#SBATCH --output=%x-%j.out
-#SBATCH --error=%x-%j.err
+#SBATCH --output=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.out
+#SBATCH --error=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.err
 #
 # Manifold Region Discovery Step 2 (scripts/cluster_manifold_regions.py): fits the
 # conditional co-activation graph over NEURONS (GraphicalLassoCV — CPU-only, cost

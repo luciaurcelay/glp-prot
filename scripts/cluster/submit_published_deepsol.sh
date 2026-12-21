@@ -6,8 +6,8 @@
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=20
 #SBATCH --time=00:40:00
-#SBATCH --output=%x-%j.out
-#SBATCH --error=%x-%j.err
+#SBATCH --output=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.out
+#SBATCH --error=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.err
 #
 # Re-execute the PUBLISHED DeepSol1 solubility predictor from Khurana et al.'s deposited
 # Keras 2.0.4/Theano weights (ported to PyTorch -- glp_plm/eval/deepsol_published.py) and

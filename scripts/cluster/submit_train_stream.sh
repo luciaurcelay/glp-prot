@@ -6,8 +6,8 @@
 #SBATCH --gres=gpu:4
 #SBATCH --cpus-per-task=80
 #SBATCH --time=02:00:00
-#SBATCH --output=%x-%j.out
-#SBATCH --error=%x-%j.err
+#SBATCH --output=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.out
+#SBATCH --error=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.err
 #
 # Producer-consumer GLP training (`data.store_mode: stream`): producer on one GPU, trainer
 # on the other. Every job resumes where the last stopped, so a long run is a sequence of
