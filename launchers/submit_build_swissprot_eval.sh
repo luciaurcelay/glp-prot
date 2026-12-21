@@ -9,7 +9,7 @@
 #SBATCH --output=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.out
 #SBATCH --error=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.err
 #
-# Build the labeled Swiss-Prot eval store (PLAN §11 / SETUP.md W3).
+# Build the labeled Swiss-Prot eval store (PLAN §11 / README.md).
 # Submit from the repo root:  sbatch launchers/submit_build_swissprot_eval.sh
 #   sbatch launchers/submit_build_swissprot_eval.sh configs/esm8m_h100.yaml 20000 30
 

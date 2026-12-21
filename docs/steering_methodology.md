@@ -7,7 +7,7 @@ history of what changed and why — for those see `docs/steering_history.md`
 **Before anything else:** run `scripts/apply_interplm_patches.sh`. InterPLM's
 pinned `sae/intervention.py` targets an older `nnsight` API and generation dies
 with an `expand()` shape error without the patch. Re-run it after any
-`git submodule update` (SETUP.md step 0).
+`git submodule update` (README.md, Setup step 1).
 
 ## The idea being tested
 

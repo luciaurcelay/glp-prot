@@ -3,7 +3,7 @@
 # submit_*.sh (and safe to `source` interactively on a login node too).
 #
 # Responsibilities:
-#   - load the module stack (Python 3.11 + CUDA; InterPLM needs 3.11 — SETUP.md)
+#   - load the module stack (Python 3.11 + CUDA; InterPLM needs 3.11 — README.md)
 #   - activate the venv (defaults to $REPO_ROOT/.venv, same layout as local dev;
 #     override with GLP_VENV in cluster.env if yours lives elsewhere, e.g. off $HOME)
 #   - point HF_HOME (pretrained ESM-2 + SAE weights — small, but not worth

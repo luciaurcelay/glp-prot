@@ -3,7 +3,7 @@
 Generative Latent Prior (GLP) ported from LLM activations to **protein-LM (ESM-2)**
 activations, reusing InterPLM's released SAEs + Swiss-Prot pipeline. See top-level
 `docs/PLAN.md` for the spec, `docs/INTERPLM_MAP.md` for how each piece maps to the
-InterPLM / GLP reference code, and `SETUP.md` for environment setup.
+InterPLM / GLP reference code, and `README.md` for environment setup.
 
 ## Status
 W1 complete (Gate G1 passed) plus a mid-scale local run and most of W3 probing. First
@@ -64,7 +64,7 @@ runner. Re-render anytime: `python scripts/make_report.py --config configs/esm8m
 - **Hook parity**: extractor wraps InterPLM's embedder (already cls/eos-dropped); no re-strip.
 
 ## Run
-Environment + full pipeline commands are in `SETUP.md`. Quick test:
+Environment + full pipeline commands are in `README.md`. Quick test:
 ```bash
 .venv/bin/python -m pytest tests/ -q     # 6 pass (hook-parity is live once weights are cached)
 ```

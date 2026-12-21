@@ -9,7 +9,7 @@
 #SBATCH --output=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.out
 #SBATCH --error=/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/%x-%j.err
 #
-# Build the unlabeled GLP training activation store (PLAN §11 / SETUP.md).
+# Build the unlabeled GLP training activation store (PLAN §11 / README.md).
 # Submit from the repo root:  sbatch launchers/submit_extract_activations.sh
 # Override config/qos/time at submit time, e.g.:
 #   sbatch --qos=acc_debug --time=00:30:00 launchers/submit_extract_activations.sh configs/poc_mac.yaml

@@ -3,7 +3,7 @@
 Read this first. It tells a new agent what this repo is, how it's laid out, how to run
 things, and the non-negotiable rules. For the full spec read `docs/PLAN.md`; for what to
 reuse from the InterPLM/GLP clones (with `file:line` pointers) read `docs/INTERPLM_MAP.md`;
-for environment setup read `SETUP.md`.
+for environment setup and the pipeline entrypoints read `README.md`.
 
 ## What this project is
 Porting the **Generative Latent Prior (GLP)** — a diffusion "meta-model" of neural
@@ -52,43 +52,23 @@ tests/              24 test files; test_hook_parity.py is the live parity guard
 runs/               outputs (gitignored) — runs/<run>/{metrics,figures,run_summary.md}
 ```
 
-## Environment (see SETUP.md)
-- InterPLM needs **Python 3.11**. The repo `.venv` no longer exists: the environment is
-  `$GLP_VENV` = `/home/bsc/bsc070332/envs/glpprot_venv` (set in `launchers/cluster.env`),
-  and its `python` only runs after `env_mn5.sh`'s module line (`module load intel impi mkl
-  hdf5 python/3.11.5-gcc`, then `unset PYTHONHOME PYTHONPATH`) — without it, it fails on
-  `libpython3.11.so.1.0`.
-- **Do NOT `pip install -e InterPLM`** — its `setup.py` misses `interplm/train/__init__.py`
-  so a non-editable install drops `interplm.train`, and editable `.pth` handling is flaky
-  here (Homebrew Python ships a shadowing `sitecustomize`). Instead: scripts import
-  `scripts/_bootstrap.py` first, tests use `tests/conftest.py`; both put the repo root and
-  `InterPLM/` on `sys.path` (`_bootstrap` also adds `scripts/` and `scripts/plots/`, so plots
-  and analysis scripts can import each other). Ad-hoc:
-  `PYTHONPATH="$(pwd):$(pwd)/InterPLM" $GLP_VENV/bin/python …`.
+## Environment and running things — see `README.md`
+Setup, the venv, why `interplm` is not pip-installed, and the pipeline entrypoints are in
+`README.md`; MN5 detail is `launchers/README.md`. The three things worth repeating here,
+because getting them wrong is silent:
+- `$GLP_VENV`'s `python` only runs after `env_mn5.sh`'s module line (`module load intel
+  impi mkl hdf5 python/3.11.5-gcc`, then `unset PYTHONHOME PYTHONPATH`). The repo `.venv`
+  is gone.
+- **Never hand-run the pipeline** — `sbatch launchers/submit_pipeline.sh` (one job, all
+  seven stages, built for `acc_debug`'s one-job-at-a-time limit). Steering is
+  `submit_steering.sh`, then `submit_fold.sh`.
+- **Slurm logs go to `/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/`**, never the
+  repo root (`GLP_SLURM_LOG_DIR` in `env_mn5.sh`); `record_launch` also copies them into
+  `runs/<run>/launches/<job_id>/`.
 
-## Running things
 ```bash
-$GLP_VENV/bin/python -m pytest tests/ -q        # after the module line above; 24 files
+$GLP_VENV/bin/python -m pytest tests/ -q        # after the module line; 24 test files
 ```
-pytest scans the repo root, so it dies on `Stale file handle` if the `runs` symlink's target
-(scratch) is unreachable — that is the filesystem, not the tests.
-
-**Slurm logs go to `/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/`**, never the repo
-root: every launcher's `#SBATCH --output/--error` points there (mirrored as
-`GLP_SLURM_LOG_DIR` in `env_mn5.sh`), and `record_launch` also copies them into
-`runs/<run>/launches/<job_id>/`.
-
-The project moved to **cluster-only** (2026-07-29 — the local Mac PoC configs are
-retired, see repo layout above); the venv above is for tests/local dev, not for running
-the pipeline. On MN5 (BSC, account `bsc70`, `acc` partition = H100), use the SLURM
-launchers in `launchers/` — default to `sbatch launchers/submit_pipeline.sh`
-(one job, all seven stages, `python` calls sequentially — designed to work under the
-`acc_debug` QOS's one-job-at-a-time limit; override `--qos`/`--time` for a real run past
-smoke-test scale) rather than invoking `$GLP_VENV/bin/python` directly. See
-`launchers/README.md` for one-time setup (submodules first!), the storage layout, and the
-known gaps (UniRef50 true streaming stub; login-node PYTHONHOME/quota/ulimit gotchas — all
-written up there, don't re-derive). Steering has its own launcher, `submit_steering.sh`,
-then `submit_fold.sh`.
 
 ## Non-negotiable guardrails (expensive to get wrong)
 1. **Hook parity is sacred.** GLP trains on byte-identical activations to what the SAE saw:
@@ -212,7 +192,7 @@ Operational traps, all of which have cost a run:
   `--mask-without-replacement` implements theirs, off by default, and **every Exp B number
   reported so far used the deviating schedule.**
 - **InterPLM needs the local patch to run steering at all** — `scripts/apply_interplm_patches.sh`,
-  re-run after any `git submodule update` (SETUP.md step 0).
+  re-run after any `git submodule update` (README.md, Setup step 1).
 - **One definition per thing.** The degeneracy gate and contrast resolution live in
   `glp_plm/eval/steering_properties.py` and nowhere else; the gate once had seven copies
   and one had drifted.
@@ -229,14 +209,12 @@ beam decoder, the attack on the fixed point) are the rest; `docs/gps.md` section
 ordered list.
 
 ## Local-scale gotchas (learned the hard way — don't regress these)
-From the retired Mac PoC phase (dev Mac had **16 GB RAM**, RAM/disk — not compute — was
-the ceiling); kept because the underlying code-level invariants (streaming, per-batch
-standardization, checkpointing) are still load-bearing on cluster too, not Mac-only
-workarounds — only the MPS-specific cache-clearing line below doesn't apply there.
+From the retired Mac PoC phase (`README.md` has the history). Kept because these are
+code-level invariants that still hold on cluster, not Mac-only workarounds:
 - Never materialize a whole activation store: stores stream into memmaps and are read
   lazily; standardize **per batch**, not per split.
-- Free feature banks between methods and call `torch.mps.empty_cache()` per concept;
-  the MPS allocator cache otherwise grows until the OS kills the process.
+- Free feature banks between methods; the allocator cache otherwise grows until the OS
+  kills the process (`torch.mps.empty_cache()` per concept was the Mac-specific form).
 - Long sweeps must checkpoint — `run_probing.py` resumes from
   `metrics/probing_partial[_f1].jsonl`.
 - Quote FD **with its sampler step count** (`fd_num_steps=1000`); 20-step FD reports

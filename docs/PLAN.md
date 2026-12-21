@@ -155,11 +155,11 @@ GLP's fluency = "free-run generate text, LLM-judge it." **ESM-2 is a bidirection
 
 ## 5. Repository architecture
 
-Repo `glp-prot/` — the `glp_plm/` package plus the two reference repos as **git submodules** (`InterPLM/`, `generative_latent_prior/`). We **reuse InterPLM's code** (SAE loading, embedding extraction, Swiss-Prot annotation, NNsight steering) by putting it on `sys.path` — not forking, and not `pip install -e` (see `SETUP.md` / `docs/INTERPLM_MAP.md`). Legend below: unmarked = implemented; `(Wn)` = planned for that week; `(stub)` = placeholder CLI.
+Repo `glp-prot/` — the `glp_plm/` package plus the two reference repos as **git submodules** (`InterPLM/`, `generative_latent_prior/`). We **reuse InterPLM's code** (SAE loading, embedding extraction, Swiss-Prot annotation, NNsight steering) by putting it on `sys.path` — not forking, and not `pip install -e` (see `README.md` / `docs/INTERPLM_MAP.md`). Legend below: unmarked = implemented; `(Wn)` = planned for that week; `(stub)` = placeholder CLI.
 
 ```
 glp-prot/
-├── CLAUDE.md · README.md · SETUP.md · requirements.txt · pyproject.toml
+├── CLAUDE.md · README.md · requirements.txt · pyproject.toml
 ├── docs/
 │   ├── PLAN.md                       # this spec
 │   ├── INTERPLM_MAP.md               # reuse map for the two clones (file:line) + gotchas
@@ -405,7 +405,7 @@ This structure means: even if a reviewer distrusts the frozen-concept table, (b)
 ## 9. Week-by-week plan with go/no-go gates
 
 > Progress checklist. `[x]` done · `[~]` partial/in-progress · `[ ]` not started.
-> Status as of end of W1 (Mac PoC). See `docs/INTERPLM_MAP.md` and `SETUP.md` for details.
+> Status as of end of W1 (Mac PoC). See `docs/INTERPLM_MAP.md` and `README.md` for details.
 
 > **Minimal-viable-paper priority order** (if the remaining weeks are tight, do these in
 > this order; everything else is upside, not requirement): **(1) Gate G2** — build
@@ -420,7 +420,7 @@ This structure means: even if a reviewer distrusts the frozen-concept table, (b)
 
 **Week 1 — Pipeline + Mac PoC. — ✅ COMPLETE (Gate G1 passed)**
 
-- [x] Python 3.11 env + InterPLM importable (`SETUP.md`; path-bootstrap, not pip-editable).
+- [x] Python 3.11 env + InterPLM importable (`README.md`; path-bootstrap, not pip-editable).
 - [x] Download released SAE weights (esm2-8m layer 4 via `load_sae_from_hf`; `dict_size=10240`, `activation_dim=320`). *(Only layer 4 cached;* `--all-layers` *available for 1–6.)*
 - [x] Materialize the **Swiss-Prot eval set**: per-AA labels + shard-range val/test split (`extract_annotations` → `prepare_eval_set` → aligned embeddings). 2,000 proteins → valid split (252,204 AAs, 78 concepts). *(Deviations: shipped 1k subset absent upstream → REST slice; pandas-compat shim for* `shard_protein_data`*.)*
 - [x] Implement extractor (wraps `interplm.embedders.esm.ESM`), activation store (memmap+scaler), GLP model, flow-matching, sampler, trainer.
@@ -521,7 +521,7 @@ which now holds only reference docs, not run outputs).
 ## 11. Script entrypoints (Claude Code CLI targets)
 
 All scripts take `--config`; the config chooses device/precision/scale. Use `$GLP_VENV`
-behind `env_mn5.sh`'s module line — see `SETUP.md` and `CLAUDE.md` (the repo `.venv` is
+behind `env_mn5.sh`'s module line — see `README.md` and `CLAUDE.md` (the repo `.venv` is
 gone). **This section is the W1–W4 record, not the current how-to**: the local configs
 below are retired, and everything from W2 on runs through `launchers/` (see
 `launchers/README.md`). Invocations as they were run:
