@@ -2,7 +2,7 @@
 
 **The single GPS reference.** It merges what were two files — `gps_method.md` (the method,
 written once, 2026-10-28) and `gps_versions_brief.md` (every version tried, assembled
-2026-12-14) — and adds the definition the paper currently uses (section 15). Every number
+2026-12-14) — and records where GPS stands in the paper (section 15). Every number
 is traceable to a numbered section of `docs/steering_history.md`, the lab notebook, which
 stays the authority if this file and it ever disagree.
 
@@ -86,7 +86,7 @@ verdicts read as if they were about the method:
 
 **From here on, GPS means GPS-0.** The lettered variants (GPS-1, -2, -R, -I, -L, -B, -D, -S, -O, -M, -G, -W, -P, -A) are attempts to change one
 component of it; section 7 lists their status, and *none of those verdicts is about GPS-0
-itself*. **The paper currently defines GPS differently again** — see section 15.
+itself*. The paper's GPS section is still a placeholder — see section 15.
 
 
 ## 3. The algorithm (GPS-0)
@@ -770,8 +770,8 @@ rule the two ends do not differ from each other either, so the axis **orders not
    5.4 pLDDT disagreement between two runs of the same cell, a 2.9 pLDDT three-seed range on
    the correction contrast — **on pLDDT only**. Single-seed pLDDT margins under ~3 are
    directions.
-7. **Which GPS the paper reports.** See section 15: `main_icml.tex` defines a version that is
-   in neither the registry nor the notebook.
+7. **Writing the paper's GPS section.** It is a placeholder today (section 15); whatever
+   replaces it must state which version and which cell its numbers come from.
 
 ---
 
@@ -846,35 +846,34 @@ leaf silently clobbers the previous run's metrics and figures.
 
 ---
 
-## 15. Where GPS lives in the paper — and the definition mismatch
+## 15. Where GPS lives in the paper
 
-`docs/main_icml.tex` (the current paper) mentions GPS in three places:
+`docs/main_icml.tex` (the current paper) mentions GPS in four places, **all of them
+placeholders** (confirmed by the author, 2026-12-21):
 
-| where | what it says |
+| where | what is there now |
 |---|---|
 | introduction, contribution (iv) | "a selection rule that uses the same prior to choose *which* positions to rewrite", followed by `\todo{TBR}` |
-| Algorithm `alg:gps`, in `\subsection{How far can a property be moved?}` | the procedure below |
+| Algorithm `alg:gps`, in `\subsection{How far can a property be moved?}` | a placeholder procedure (below) |
 | `\subsection{Generative Prior Steering (GPS)}` (`sec:steering-gps`) | **empty** — the heading and label only |
-| appendix Algorithm `alg:steer` (`app:steer-algo`) | GPS "additionally sets \textsc{select}, which changes *which* k positions move and whether the pool persists across rounds"; **GPS settings: k=3, R=9 at B=15%, no replacement across rounds** |
+| appendix Algorithm `alg:steer` (`app:steer-algo`) | GPS "additionally sets \textsc{select}"; GPS settings k=3, R=9 at B=15%, no replacement across rounds |
 
-**The paper's Algorithm `alg:gps` is not GPS-0.** Per round it computes a *relatedness*
-score `s_p` (Huang et al.'s rule, `eq:relatedness`) and a GLP *pull-back* score `d_p`
-(`eq:pullback`), **combines them with a mixing weight λ** into `τ_p` (`eq:tau`), masks the
-top-T, removes them from the candidate pool (no replacement), edits, corrects, and decodes.
-That is a **blended score**, which this file's section 2 and the notebook (§46) define GPS-0
-*not* to be, and the blends measured so far (GPS-1, GPS-2, composite λ; section 8) are all
-discarded. Three things follow, none of them resolved here:
+**The placeholder is not a definition, and must not be read as one.** `alg:gps` sketches a
+blended score — Huang et al.'s *relatedness* `s_p` and a GLP *pull-back* score `d_p`
+combined with a mixing weight λ into `τ_p` — and cites `eq:relatedness`, `eq:pullback` and
+`eq:tau`, none of which is defined in the `.tex`. None of it is measured, it has no
+registry entry, and nothing in sections 5–11 is about it. **GPS means GPS-0 (section 2)**
+until the paper's section is written.
 
-- **It has no registry entry and no notebook section.** As of §85 (2026-12-16) the notebook
-  never names a relatedness + pull-back blend; `adhoc_manifold_pullback.py` (§33, the
-  Wurgaft et al. isometry check) is the only "pull-back" on record and it is not a site rule.
-  Per the append-only rule it needs its own entry (a new letter), not a rename of GPS-0.
-- **The equations it cites are undefined.** `eq:relatedness`, `eq:pullback` and `eq:tau` are
-  referenced but have no `\label` in `main_icml.tex`, so the paper does not compile cleanly
-  and the score is not yet specified anywhere.
-- **None of section 5's numbers support it.** They are GPS-0 cells (density rule, r30 or
-  r10, with replacement); the paper's GPS settings (k=3, R=9, B=15%, no replacement) are a
-  different cell family. Quote no GPS-0 number for the paper's GPS until that cell is run.
+Two things to check when the placeholder is replaced:
+
+- **If the paper keeps a blended score,** it is a new version, not GPS-0: it needs its own
+  registry letter (append-only, §44) and its own cells, and it has to clear the bar every
+  blend so far has failed — GPS-1, GPS-2 and composite λ all land on the chord between
+  their parents (section 8).
+- **Quote GPS-0's numbers only with GPS-0's cell.** Section 5's results are the density
+  rule at r30/r10 with replacement; the appendix's GPS settings (k=3, R=9, B=15%, no
+  replacement) are a different cell family.
 
 ### 15.1 Framing: the paper sells the prior, not the method
 
