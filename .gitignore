@@ -37,3 +37,12 @@ scripts/sync-to-mn5.sh
 
 # OS
 .DS_Store
+
+# Stray files at the repo root (exported session transcripts, fan-out lane logs)
+/*.txt
+/*.log
+# LaTeX build products next to the .tex sources
+docs/*.aux
+docs/*.log
+docs/*.out
+docs/*.synctex.gz
