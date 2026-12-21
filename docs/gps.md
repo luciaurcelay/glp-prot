@@ -189,6 +189,11 @@ natural abundance (§13.2, 8M, r30). The correction carries ONE fixed compositio
 correction sheds K+R and E+D in near-equal measure (§14.5). This is why every number must be
 differenced against the arm's own α=0 run.
 
+It is a **fixed bias, not mean-reversion**, and only a bidirectional design can tell those
+apart: steering *down* from HIGH-GRAVY starts, the naive arm flips sign (−0.28) while the
+corrected arm stays **positive** (+0.54) — it pushes hydrophobic whichever way it is asked
+to go (§13.2). The original up-only design could not have distinguished the two.
+
 **(b) The decoding loop has a start-independent fixed point, and that is why the naturalness
 claim fails.** Across six natural start sets spanning pTM 0.369–0.650, after an α=0 **naive**
 pass — no steering, no GLP — all six land at 0.227–0.315: `post = 0.171 + 0.200·start`

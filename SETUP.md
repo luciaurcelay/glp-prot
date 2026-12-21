@@ -1,15 +1,22 @@
 # Setup
 
-The pipeline itself is **cluster-only now** (see `## Cluster (MN5, BSC)` below) — the
-local Mac PoC configs (`poc_mac.yaml`, `local_clean.yaml`) that W1/W1.5 ran are retired.
-Everything through "Verify" below still applies for local dev/tests (editing code,
-running `pytest`); it's just no longer how you run training/eval.
+The pipeline is **cluster-only**: training, extraction, probing and steering all run
+through the SLURM launchers in `launchers/`. The local Mac PoC configs (`poc_mac.yaml`,
+`local_clean.yaml`) that W1/W1.5 ran are retired, and so is the repo-local `.venv`.
+
+Two things to set up, in this order:
+
+1. **Submodules and patches** (step 0 below) — needed anywhere, cluster or laptop.
+2. **The environment** — on MN5 that is `$GLP_VENV`, built once on a login node:
+   **`launchers/README.md` step 3 is the authoritative recipe** (module load, `venv`,
+   `pip install -r requirements.txt`), because it also covers the quota, `PYTHONHOME` and
+   `ulimit` traps that have each broken an install here. Don't follow a recipe from this
+   file instead; `requirements.txt` is the single dependency list.
 
 ## 0. Get the submodules
 
 `InterPLM/` and `generative_latent_prior/` are git submodules, not vendored code — a
-plain `git clone` leaves both as empty directories. Needed before anything below,
-on Mac or cluster alike:
+plain `git clone` leaves both as empty directories:
 ```bash
 git submodule update --init --recursive
 ```
@@ -29,57 +36,56 @@ Currently: `interplm-nnsight-compat.patch` adapts `interplm/sae/intervention.py`
 installed `nnsight` API; without it, steering (`scripts/run_steering.py`) crashes during
 generation with an `expand()` shape error.
 
-InterPLM requires **Python 3.11** (the repo's system Python 3.9 is too old).
+## Python
 
-```bash
-brew install python@3.11
-/opt/homebrew/bin/python3.11 -m venv .venv
-.venv/bin/pip install --upgrade pip
-
-# Runtime deps for the W1 pipeline (torch, transformers, sklearn, scipy, pandas,
-# h5py, einops, huggingface-hub, biopython, typed-argument-parser, matplotlib, pytest);
-# modlAMP is only needed for continuous-property probing (aliphatic index —
-# glp_plm/eval/continuous_properties.py, GLProt probing spec Part 1)
-.venv/bin/pip install "torch>=2.8" "numpy>=2.2,<2.3" scipy pandas scikit-learn \
-  "transformers>=4.57" biopython modlamp "huggingface-hub>=0.28" h5py einops \
-  pyyaml tqdm typed-argument-parser matplotlib pytest wandb
-```
+InterPLM requires **Python 3.11**. On MN5 that comes from `module load python/3.11.5-gcc`,
+which `launchers/env_mn5.sh` does for every job; `$GLP_VENV`'s interpreter is a symlink
+into that module, so it fails with `libpython3.11.so.1.0: cannot open shared object file`
+if you run it without the module loaded. Dependencies: `requirements.txt` (note the
+cu118 pin and the reason for it, in its header comment). `modlamp` is only needed for
+continuous-property probing (aliphatic index — `glp_plm/eval/continuous_properties.py`).
 
 ## Making `interplm` and `glp_plm` importable
 
 We do **not** `pip install -e InterPLM`: InterPLM's `setup.py` uses `find_packages()`
 but `interplm/train/__init__.py` is missing upstream, so a non-editable install drops
 the whole `interplm.train` subtree (which `interplm.sae.inference` imports). Editable
-installs also proved flaky here because Homebrew's Python ships a `sitecustomize.py`
-that shadows venv site hooks.
+installs also proved flaky (Homebrew's Python ships a `sitecustomize.py` that shadows
+venv site hooks).
 
 Instead, both packages are put on `sys.path` explicitly:
 - **Tests:** `tests/conftest.py` adds the repo root and `InterPLM/`.
-- **Scripts:** each imports `scripts/_bootstrap.py` first, which does the same.
-- **Ad-hoc:** `PYTHONPATH="$(pwd):$(pwd)/InterPLM" .venv/bin/python ...`
+- **Scripts:** each imports `scripts/_bootstrap.py` first, which adds the repo root,
+  `InterPLM/`, `scripts/` and `scripts/plots/` (the last two so plots and analysis
+  scripts can import each other).
+- **Ad-hoc:** `PYTHONPATH="$(pwd):$(pwd)/InterPLM" $GLP_VENV/bin/python ...`
 
 ## Verify
 
 ```bash
-.venv/bin/python -m pytest tests/ -q          # 6 passed (hook-parity is live)
+# with the module line loaded (see launchers/env_mn5.sh), from the repo root:
+$GLP_VENV/bin/python -m pytest tests/ -q
 ```
+`tests/test_hook_parity.py` is the live guard on the one invariant that must never
+break: GLP trains on byte-identical activations to what the SAE saw. pytest scans the
+repo root, so it aborts with `Stale file handle` if the `runs` symlink's target (scratch)
+is unreachable — that is the filesystem, not a test failure.
 
-## Cluster (MN5, BSC)
+## Running the pipeline (MN5, BSC)
 
-Don't hand-run `.venv/bin/python` over SSH for the pipeline — use the SLURM launchers
-in `launchers/` (separate venv, on cluster storage, built against Python
-3.11.5-gcc + CUDA via `module load`). Default entrypoint is one job running all seven
+Never hand-run the pipeline over SSH. Default entrypoint is one job running all seven
 stages sequentially:
 ```bash
 sbatch launchers/submit_pipeline.sh configs/esm8m_h100.yaml 5000000 20000
 ```
-See `launchers/README.md` for one-time setup, the per-stage launchers (for
-rerunning a single stage), and the `acc_debug` QOS caveat (time-capped, one job at a
-time — override `--qos`/`--time` for a real run past smoke-test scale).
+See `launchers/README.md` for the per-stage launchers, the storage layout, and the
+`acc_debug` QOS caveat (time-capped, one job at a time — override `--qos`/`--time` for a
+real run past smoke-test scale). Slurm's `.out`/`.err` go to
+`/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/`, never the repo root.
 
 Figures and metrics land under `runs/<name>/` (`figures/*.png`, `metrics/`, plus a
-per-run `run_summary.md` write-up). `runs/` is gitignored — results are not committed
-to git; each run's own directory is the source of truth.
+per-run `run_summary.md` write-up). `runs/` is gitignored — results are not committed to
+git; each run's own directory is the source of truth.
 
 Probing is **resumable**: every `(concept, method)` is checkpointed to
 `metrics/probing_partial[_f1].jsonl`, so an interruption costs one probe. Pass
