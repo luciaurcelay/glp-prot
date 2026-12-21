@@ -321,9 +321,9 @@ that one field if you need this path exercised.
 - **UniRef50 is not downloaded by anything here.** Per `CLAUDE.md`, that's an
   "ask first" large download (~12 GB compressed) — `prefetch_weights.sh`
   deliberately does not fetch it.
-- **No launcher for `run_steering.py` / `auto_interp_metaneurons.py`.** Both are
-  still CLI stubs (`NotImplementedError`, PLAN §9 W4) — add a launcher once they're
-  implemented, following the pattern in the other `submit_*.sh` files.
+- **Steering runs through `submit_steering.sh`** (`run_steering.py`, Exp B), folding
+  through `submit_fold.sh` / `submit_fold_many.sh`. Meta-neuron autointerp is the
+  `submit_autointerp_*.sh` family; the old `auto_interp_metaneurons.py` stub is gone.
 - **`train_glp.py` checkpoints and auto-resumes.** It writes a periodic
   `checkpoints/glp_ckpt.pt` ({model, optimizer, step, total_steps, history}) every
   2000 steps, atomically (temp + rename, so a SIGKILL at the QOS wall-clock cap can't
