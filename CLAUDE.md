@@ -115,8 +115,12 @@ gotchas — all written up there, don't re-derive).
   and `launchers/`.
 
 ## Current status
-W1 complete (**Gate G1 passed**) plus a mid-scale **local** run (`configs/local_clean.yaml`)
-and most of W3 probing — see the PLAN §9 checklist and `runs/local_clean/run_summary.md`.
+The workshop paper is accepted and the work is an ICML extension (`docs/main_icml.tex`,
+`docs/icml_extension_plan.md`). Probing is done at both hosts; steering is the live front,
+at the **1B priors** (`esm8m_1b_stream_d24`, `esm650m_1b_stream_d24` + their `_steer`
+clones) — every number below W1 comes from those, never the retired 500M grids. PLAN §9 is
+the W1–W4 checklist and stops before the 1B era; `docs/steering_history.md` (latest: §85)
+is the live record, and `docs/gps.md` is the GPS reference.
 
 Headline (probing — paper-authoritative is the **24-block/500M** model, the workshop paper's
 Tab. 2 — `docs/paper_draft.tex`, no longer in the repo; `main_icml.tex`'s `tab:probing`

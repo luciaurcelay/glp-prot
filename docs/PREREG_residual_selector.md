@@ -1,5 +1,16 @@
 # Preregistration: does the pppl-orthogonal component of GLP loss select good generations?
 
+> **RESOLVED — kept as the record that this was registered before it ran.** The
+> junk-removal half replicated out of sample and is GLP-specific (§48: `resid_high` at
+> k=0.20, 0.8% degenerate, p=1.7e-05, clean pLDDT +2.8); the foldability half did not
+> replicate at the tight operating point. The method this unblocked, **GPS-O, is
+> discarded — null on both axes** (§54). Summary: `docs/gps.md` section 9.3.
+>
+> **Nothing below this box has been edited.** Two of the files it names are gone:
+> `scripts/analyze_typicality_selector.py` and `launchers/submit_typicality_baselines.sh`
+> were deleted 2026-12-21 once the question closed — recover them from git history to
+> re-run the procedure as registered.
+
 **Written 2026-10-16, BEFORE looking at any held-out number.** Committed as its own file so
 the timestamp and content are in git history ahead of the result. If the result contradicts
 what is written here, this file does not get edited — the result section says so.

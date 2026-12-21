@@ -191,7 +191,7 @@ glp-prot/
 │   │   └── scaler.py                 # per-dim {mean,var} standardize/destandardize
 │   ├── train/
 │   │   ├── trainer.py                # loop, cosine+warmup, grad clip, metric logging
-│   │   └── scaling_sweep.py          # (stretch) 3-size scaling curve
+│   │                                 # (scaling_sweep.py was planned, never built)
 │   ├── eval/
 │   │   ├── frechet.py                # FD between two activation sets (+ lower bound)
 │   │   ├── pca_overlap.py            # top-2 PCA, real vs generated
@@ -213,8 +213,8 @@ glp-prot/
 ├── scripts/                         # one CLI per phase (§11); _bootstrap.py puts repo+InterPLM on path
 │   ├── download_interplm_saes.py · extract_activations.py · build_swissprot_eval.py
 │   ├── train_glp.py · eval_generation.py · make_report.py
-│   └── freeze_concepts.py · run_probing.py · run_steering.py · auto_interp_metaneurons.py   # (W3/W4) stubs
-├── tests/                           # test_hook_parity.py · test_flow_matching_roundtrip.py · conftest.py
+│   └── freeze_concepts.py · run_probing.py · run_steering.py   # (W3/W4; all implemented)
+├── tests/                           # 24 files; test_hook_parity.py is the live parity guard
 └── runs/                            # per-run outputs: metrics/ + figures/ + checkpoints (gitignored)
 ```
 
@@ -464,7 +464,7 @@ which now holds only reference docs, not run outputs).
 - [~] Continuous-property probing (GLProt probing spec Part 1/4, new axis beyond §6.5 — GRAVY/MW/pI/aromaticity/instability/charge/aliphatic index/helix-turn-sheet fraction via BioPython + modlAMP, `scripts/probe_continuous.py` + `glp_plm/eval/{continuous_properties,probing_continuous}.py`) — protein-level pooled features (mean-pool over residues; a deliberate divergence from §6.5's residue-level discrete probing, forced by continuous labels having no per-residue value), 1-D linear regression + Spearman ρ, same select-on-valid/report-on-test discipline. Smoke-tested on cluster 2026-08-17 (including the same-protein negative-sampling fix to `probing_1d.balanced_indices` — negatives for a concept are now restricted to proteins carrying at least one positive instance of it, closing a protein-identity shortcut); full run in progress.
 - [~] Train/eval leakage now asserted in code (not just prevented by `--exclude-from`) — `swissprot_labels.assert_no_leakage` (exact-sequence-hash check against every eval protein), wired into `extract_activations.py` (writes `train_manifest.json`), `run_probing.py`/`probe_continuous.py` (gate by default), and a standalone `scripts/verify_no_leakage.py`. Verified 2026-08-17 against the real `uniref50_100m` eval store (positive + negative controls both correct); no existing training store has a manifest yet (predates the feature), so the gate currently warns-and-skips on all of them until re-extracted.
 - [~] Part 7 output assembly — `scripts/make_probing_outputs.py` writes `probing_discrete.csv`/`concepts_frozen.json`/`probing_summary.json` (per-representation mean+CI, paired bootstrap with win counts, per-category table, via new shared `glp_plm/eval/stats.py`); `probing_continuous.csv`/`probing_falsification.csv` are written directly by their producing scripts. Figures added: category-colored per-concept scatter, per-category grouped bars, GRAVY activation-vs-property panel. Smoke-tested on cluster 2026-08-17 (schema verified against spec); full run in progress. Cluster launcher: `launchers/submit_probing_pipeline.sh` (bundles all four stages into one `acc_debug` job — `acc`/`acc_bsccs` was congested enough on 2026-08-17 that a `--dependency=afterok` chain wasn't practical).
-- [ ] *(stretch, not MVP)* Auto-interp; assemble novel-candidate subsection with structure-free held-out signal. `scripts/auto_interp_metaneurons.py` exists but is a `NotImplementedError` stub.
+- [~] *(stretch, not MVP)* Auto-interp; assemble novel-candidate subsection with structure-free held-out signal. The `auto_interp_metaneurons.py` stub is deleted; this was taken up instead as the `scripts/autointerp_*.py` port of Luo et al. §5.3 — see `docs/autointerp_plan.md` §9 for where it stands.
 - [~] **Deliverable D2 has a defensible local result**; cluster-scale numbers still pending.
 
 > **Headline finding (see §1 framing).** GLP meta-neurons lead **decisively on ranking
@@ -520,11 +520,14 @@ which now holds only reference docs, not run outputs).
 
 ## 11. Script entrypoints (Claude Code CLI targets)
 
-All scripts take `--config`; the config chooses device/precision/scale. Use the venv
-(`.venv/bin/python`) — see `SETUP.md`. Real invocations, as run:
+All scripts take `--config`; the config chooses device/precision/scale. Use `$GLP_VENV`
+behind `env_mn5.sh`'s module line — see `SETUP.md` and `CLAUDE.md` (the repo `.venv` is
+gone). **This section is the W1–W4 record, not the current how-to**: the local configs
+below are retired, and everything from W2 on runs through `launchers/` (see
+`launchers/README.md`). Invocations as they were run:
 
 ```bash
-# --- W1 / local (configs/poc_mac.yaml or configs/local_clean.yaml) ---
+# --- W1 / local (configs/poc_mac.yaml, configs/local_clean.yaml — BOTH RETIRED) ---
 python scripts/download_interplm_saes.py --config configs/local_clean.yaml [--all-layers]
 python scripts/extract_activations.py    --config configs/local_clean.yaml --store train --n-seqs 110000 \
                                          --exclude-from <eval>/swissprot_annotated_eval.tsv   # MANDATORY
@@ -532,7 +535,7 @@ python scripts/train_glp.py              --config configs/local_clean.yaml      
 python scripts/eval_generation.py        --config configs/local_clean.yaml [--fd-steps 20,50,100,300,1000]
 python scripts/build_swissprot_eval.py   --config configs/local_clean.yaml --n-prot 20000 --min-required-instances 30
 python scripts/make_report.py            --config configs/local_clean.yaml      # re-render all figures
-pytest tests/ -q                                                              # 6 pass
+pytest tests/ -q                                                              # 24 test files today
 
 # --- W3 probing (§7: freeze BEFORE probing) ---
 python scripts/verify_no_leakage.py --config configs/local_clean.yaml      # PLAN §7 ⚠ FAIRNESS; run_probing.py/probe_continuous.py also gate on this automatically
@@ -552,10 +555,12 @@ python scripts/eval_generation.py --config configs/esm8m_h100.yaml   # + SAE-rec
 # --- cluster: probing extras bundled into one job (launchers/README.md "Probing extras") ---
 sbatch launchers/submit_probing_pipeline.sh [config] [eval_dir] [ckpt] [scaler] [n_shards_per_split] [max_proteins]
 
-# --- stubs, not yet implemented ---
-python scripts/run_steering.py            --config ... --testbed glycine|broad   # W4
-python scripts/auto_interp_metaneurons.py --config ...                           # W3 candidates
-# planned: scripts/scaling_sweep.py (stretch)
+# --- W4 steering: implemented, and now the project's largest script ---
+#     (86 flags; docs/steering_methodology.md is the how-to, docs/gps.md the method)
+sbatch launchers/submit_steering.sh B <UNIQUE-NAME> …   # then submit_fold.sh
+# auto_interp_metaneurons.py was a stub and is deleted — meta-neuron autointerp is the
+# scripts/autointerp_*.py family (docs/autointerp_plan.md), via launchers/submit_autointerp_*.sh.
+# scripts/scaling_sweep.py (stretch) was never built; the depth/budget grids replaced it.
 ```
 
 ---
