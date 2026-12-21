@@ -1,14 +1,20 @@
-# GPS: every version tried, its settings, and its verdict
+# GPS — Generative Prior Steering
 
-**A self-contained brief, assembled 2026-12-14 from `docs/steering_history.md` §13–§69.**
-Written to be handed to a fresh session with no other context, for discussion of how to
-*formulate* the method. Every number here is traceable to a numbered section of the
-notebook; section references like `§46` are to `docs/steering_history.md`, which stays the
-authority if this file and it ever disagree.
+**The single GPS reference.** It merges what were two files — `gps_method.md` (the method,
+written once, 2026-10-28) and `gps_versions_brief.md` (every version tried, assembled
+2026-12-14) — and adds the definition the paper currently uses (section 15). Every number
+is traceable to a numbered section of `docs/steering_history.md`, the lab notebook, which
+stays the authority if this file and it ever disagree.
+
+Notation: **`§N` always means a section of `steering_history.md`**; sections of this file are
+written "section N" or "Appendix A". This file introduces no new numbers, and it is **not**
+the variant registry of record — that stays at `steering_history.md` §44, append-only;
+section 7 below is a copy of it.
 
 ---
 
 ## 1. What the project is, in one page
+
 
 We train a **Generative Latent Prior (GLP)** — a flow-matching diffusion model — over the
 **residual-stream activations of a protein language model** (ESM-2). The prior is trained on
@@ -61,12 +67,115 @@ informative only where efficacy comes out null, in which case the pLDDT gap *is*
 | **host** | which ESM-2 is being steered (8M or 650M) |
 | **prior** | which GLP checkpoint (trained on 100M / 500M / 1B activations) |
 | **`off_manifold`** | mask the T residues whose activations the prior scores as *least* typical |
-| **`relatedness`** | our port of Huang et al.'s own site rule — mask the T residues whose activations have the **lowest signed cosine** to `v`, i.e. most opposed to the target. Verified against their released code, §13.1 below |
+| **`relatedness`** | our port of Huang et al.'s own site rule — mask the T residues whose activations have the **lowest signed cosine** to `v`, i.e. most opposed to the target. Verified against their released code, Appendix A below |
 | **`gain`** | mask the T residues where an edit buys the most property (needs an ESM forward over L masked variants) |
 
 ---
 
-## 2. The three facts that shape every design
+## 2. The name, resolved
+
+
+"GPS" has meant three different things on this branch, and conflating them makes discarded
+verdicts read as if they were about the method:
+
+| used for | where | status |
+|---|---|---|
+| the **selection-rule family** (`gain + ν·z(density)`) | §41 | the ν axis is **discarded** (§40) |
+| the **baseline conjunction**, named GPS-0 | §46 | **this is the method** |
+| the whole research programme, in conversation | — | ambiguous; avoid |
+
+**From here on, GPS means GPS-0.** The lettered variants (GPS-1, -2, -R, -I, -L, -B, -D, -S, -O, -M, -G, -W, -P, -A) are attempts to change one
+component of it; section 7 lists their status, and *none of those verdicts is about GPS-0
+itself*. **The paper currently defines GPS differently again** — see section 15.
+
+
+## 3. The algorithm (GPS-0)
+
+
+GPS edits a real protein's activations at one layer of a protein language model, so that a
+chosen whole-sequence property moves while the sequence stays protein-like. It is a
+**conjunction of four steps**, not a blended objective — a point §46 makes at length,
+because two of the discarded variants are exactly the attempt to blend two of these steps
+into one score.
+
+Given a start protein `x` of length `L`, a target property with a contrast direction `v`, a
+strength `α`, a site budget `T`, and `R` rounds:
+
+```
+repeat R times:
+    h        <- ESM-2 layer-4 activations of the current sequence     # clean, unmasked
+    S        <- top-T positions by  density(h_i)                      # 1. SELECT
+    h~_i     <- renorm( h_i + α·v )              for i in S           # 2. PUSH
+    ĥ_i      <- SDEdit( h~_i ; t_start )         for i in S           # 3. CORRECT
+    x_S      <- sample from ESM's marginals with ĥ substituted at S    # 4. DECODE
+```
+
+Each step, precisely:
+
+**1. Select — where to edit.** Rank all `L` positions by the GLP's per-position
+flow-matching loss on the *clean* activations, descending, and take the top `T`. High loss
+means "this residue's activation is atypical for real proteins", so the budget is spent
+rewriting the sequence's own least protein-like positions. This is `--mask-selection
+off_manifold`; `run_steering.py:767-786`. The budget `T` is identical to the `random`
+control's, so this changes **which** positions move, never how many.
+
+**2. Push — move the property.** `h̃ = (h + α·v)` rescaled to `‖h‖`, i.e. the edit is
+renormalised to preserve the activation's norm. This is Huang et al. (arXiv:2509.07983)
+Eq. 1 unchanged; `diffmean_clamp`, `run_steering.py:166`. `v` is a difference-of-means
+contrast between the property's top and bottom UniRef50 quartiles
+(`scripts/build_property_contrast.py`). `α=0` is exactly the identity.
+
+**3. Correct — put it back on the manifold.** SDEdit through the GLP: standardize, noise to
+`t_start`, reverse-integrate the flow-matching velocity field to 0, destandardize.
+
+```
+z      = standardize(h̃)
+z_t    = (1 − t_start)·z + t_start·ε,     ε ~ N(0, I)
+ĥ      = destandardize( ODE_solve(z_t → 0) )
+```
+
+`glp_correct` → `sample_on_manifold`, `run_steering.py:308`,
+`glp_plm/diffusion/sampler.py:52`. **`t_start = 0.7` for the steering experiments**, 20
+Euler steps. (0.5–0.6 is a pathological band — most drift, +11pp composition damage, and
+the *best* pseudo-perplexity, which is the tell; §13.)
+
+**4. Decode — write the residues.** The `T` positions are masked and resampled from ESM's
+marginals computed with `ĥ` substituted at layer 4, then the loop repeats.
+`masked_gibbs_generate`.
+
+**The prior appears twice, doing two different jobs** — once as a *density* that ranks
+positions (step 1) and once as a *generator* that repairs activations (step 3). That is the
+whole content of the method, and section 5 below is the evidence that they are in fact two jobs.
+
+### 3.1 Reference configuration
+
+The cells behind section 5 are `steering_diffmean_hydro_3a_{random,off_manifold}_gravy_n20`
+(and their `_r1_`/`_r10_` siblings), read from their own `summary.json`:
+
+| | value | note |
+|---|---|---|
+| model | `facebook/esm2_t6_8M_UR50D`, layer 4 residual stream | hook parity with InterPLM's SAE |
+| property | `gravy` (Kyte-Doolittle mean hydropathy) | **the only property GPS-0 is measured on** |
+| rounds `R` | **30** (also measured at 1 and 10) | see section 5.3 — the choice is not innocent |
+| sites per round | **`mask_fraction` = 0.1**, i.e. ~10% of `L` (~14 at L=140) | *with* replacement |
+| `t_start` | 0.7 | 20 Euler steps |
+| α grid | raw 0 / 1 / 5 | relative mode is required for cross-property comparison |
+| n | 20 held-out starts per direction, 240 rows/cell | both directions, both arms |
+
+> **Two different quantities are called `T` in this project.** In §13 and the operating-point
+> discussion `T` is the **decoding temperature** (as in "30 rounds / T=1.0"); in the §38 HRE
+> grid (`r8_t4_n20`) `T` is **Huang et al.'s site count per round**. The reference
+> configuration above uses neither spelling — it masks a *fraction*, not a fixed count — and
+> the `r4/r8/r16 × t2/t4/t8` grid is a **different family of cells**, Huang's own regime,
+> not the cells §38.4's 2×2 is computed on. Do not merge the two when quoting.
+
+Baseline it is compared against: **`naive + random`** — no correction, uniform site choice
+— which is the Huang-style default, i.e. the method with the prior removed from both of its
+jobs.
+
+
+## 4. The three facts that shape every design
+
 
 These are not GPS results; they are the terrain GPS is built on, and every formulation idea
 has to engage with them.
@@ -108,44 +217,15 @@ Two more constraints worth knowing before proposing anything:
   arm's* +0.067 (§63.2). A large part of the property gain **is** the compositional bias of
   (a), applied everywhere.
 
----
 
-## 3. The version registry
+## 5. GPS-0 — the result, and what qualifies it
 
-Append-only (§44). Each verdict is tied to a specific cell; renaming an entry moves the
-evidence out from under it.
-
-| version | what it changes | flags | status |
-|---|---|---|---|
-| **GPS-0** | **the baseline conjunction**: density site rule + the correction, no blend | `--mask-selection off_manifold`, corrected arm | **measured, the baseline** (§38.4, §46) |
-| **GPS-1** | `z(gain) + ν·z(density)` — a weighted **sum** over all L | `--mask-selection gain --selection-nu ν` | measured — **discarded** (§40, §42.1) |
-| **GPS-2** | density **prescreen** to top-m, then rank those by gain | `--mask-selection gain --mask-prescreen m` | measured — **discarded as quality, kept as cost** (§43) |
-| **GPS-R** | rank by `repair` = what the correction buys per position | `--mask-selection repair` | measured — **discarded**, on the line (§45) |
-| **GPS-I** | rank by `interaction` = how much *more* the correction buys because the push happened | `--mask-selection interaction` | measured — **discarded**, on the line (§45) |
-| **GPS-L** | rank by the **edit's price** under the prior, `dL = L(steer(h))−L(h)`, cheapest first | `--mask-selection edit_price` | measured — **discarded, significantly worse** (§55.4) |
-| **GPS-B** | beam decoder, edit score `ΔPLL + λ·Δrepair` | not implemented | **condition failed** (§45) — stays unbuilt |
-| **GPS-D** | beam decoder at λ=0: steered-PLL edits, correction inside the marginal | `--decoder beam --n-edits E` | measured — **BLOCKED on its own precondition** (§52) |
-| **GPS-S** | per-**substitution** property gain on the beam's edit score | `--decoder beam --beam-prop-mu μ` | built + preregistered (§53); μ cells ran but their **baseline is invalid** (§53.3) — **uninterpretable** |
-| **GPS-O** | beam + `λ·resid(density \| pppl)`, the orthogonal part of the density | `--decoder beam --beam-density-lambda λ --beam-density-mode resid` | measured — **discarded**, null on both axes (§54) |
-| **GPS-M** | beam + `λ·z(density)`, raw | not implemented | designed (§47.2), argued near-redundant with `ΔPLL` |
-| **GPS-G** | steering fused **into the sampler** (guidance, not push-then-correct) | `docs/PLAN_steps_3_4.md` | designed, never run; η=0 control still undefined |
-| **GPS-W** | steer **all layers, all tokens** (Huang §3.2) instead of one layer / masked positions | partly superseded by §63.2's scope axis | **scope half now measured** (§63.2) |
-| **GPS-P** | correction strength as a continuous knob (naive↔corrected) | not implemented | designed (§47.6); possibly step 4's η under another name |
-| **GPS-A** | anneal α over rounds | not implemented | **discarded by argument** (§47.7) — α saturates (§17.5) |
-
-Not in the registry but on the same axis: **GPS-X**, the exchange-rate rule
-`z(gain) − κ·z(dL)`, which lost its premise when GPS-L showed the price term costs
-foldability on its own (§55.4).
-
----
-
-## 4. GPS-0 — the baseline, in detail
 
 > **GPS-0** = steer the masked positions by `α·v` → apply the GLP correction → choose the T
 > sites by density (`--mask-selection off_manifold`) → decode. **The conjunction, not a
 > blended score.**
 
-### 4.1 Why it earns baseline status (§38.4, §46)
+### 5.1 Why it earns baseline status (§38.4, §46)
 
 Against `naive + random` (the Huang-style default, no prior anywhere), at r30, clean rows,
 paired, 8M:
@@ -160,7 +240,7 @@ paired, 8M:
 **53.4 → 62.9 pLDDT (+9.5) and +1.308 → +3.113 efficacy (+1.8).** It is the only
 configuration on this branch where both coordinates improve against the default.
 
-### 4.2 It is a **conjunction, not a synergy** — this is load-bearing
+### 5.2 It is a **conjunction, not a synergy** — this is load-bearing
 
 The 2×2 splits the two gains cleanly: **selection buys foldability** (+10.5 pLDDT,
 p=1.2e-08) at *identical* efficacy (+1.328 vs +1.308); **correction buys efficacy** (+1.5) at
@@ -174,7 +254,7 @@ The best operating point is not r30 but **r10**: corrected+off_manifold gives **
 +1.743 efficacy** against corrected+random's **52.6 / +1.703** → **+6.7 pLDDT at matched
 efficacy** for 3.8pp of composition.
 
-### 4.3 Four things that qualify it
+### 5.3 Five things that qualify it
 
 1. **The selection half is round-count-specific and reverses at r1** (§29, vs random):
 
@@ -205,7 +285,13 @@ efficacy** for 3.8pp of composition.
    configuration swings **2.9 pLDDT** across three seeds, on pLDDT only. Any pLDDT margin
    under ~3 at a single seed is a direction, not a finding.
 
-### 4.4 Host transfer — the central unresolved question
+5. **The correction's foldability cost depends on the decoding budget** (§19.2). At 30
+   rounds both arms sit on the foldability floor, so there is nothing left for the
+   correction to cost. At 5 rounds / T=0.5 the same paired test gives **−8.4 pLDDT**
+   (p=1.8e-35), present already at α=0. State it as a **trade-off at matched decoding
+   budget**, never as a free lunch.
+
+### 5.4 Host transfer — the central unresolved question
 
 **At 650M it fails, and not by going null** (§56, one cell at matched **α**, r8×T4, gravy,
 same starting proteins, 100M prior):
@@ -283,17 +369,75 @@ properties** (§69, 8M, 9-cell grid × 4 rules, α ∈ {0,1,5}, 500M prior):
 Six of six, gated and ungated, and the two new properties give *larger* margins than gravy.
 `relatedness` in the same frame is −1.28/−0.18 (gravy), −0.65/+1.32\* (charge),
 +2.12/+2.30\* (instability) — so off-manifold beats **our port of** the published rule on two
-of three and ties on the third (the "our port of" is not pedantry — see §13.1). **Caveat: 8M and the 500M prior**, and it is the 9-cell budget grid, *not*
+of three and ties on the third (the "our port of" is not pedantry — see Appendix A). **Caveat: 8M and the 500M prior**, and it is the 9-cell budget grid, *not*
 the r10 conjunction, so it does not close GPS-0's property coverage.
+
+
+## 6. Scope, and what is NOT claimed
+
+Everything in section 5.1–5.3 is measured at: **hydrophobicity only**, ESM-2-8M, **one
+layer**, **masked positions only**, one GLP scale, n=40 held-out starts per cell. The 650M
+evidence is section 5.4; the scope deviation (all layers / all tokens) is section 10.
+
+- **Not that GPS produces natural proteins.** Every clean generation is structurally
+  mediocre (pTM ~0.28 against ~0.74 for a natural protein), and the decoding loop lands at
+  a **start-independent fixed point** reached by round 10 — `post = 0.171 + 0.200·start`,
+  fixed point 0.214 (§13 finding 5, §30). Both arms land there, so **the naturalness claim
+  fails for a reason unrelated to the prior.** Known cause; not fixed by GPS.
+- **Not that the two ingredients are additive** (section 5.2).
+- **Not that steering reaches sequence order.** It acts on composition. The order-specific
+  share of the instability effect is 6%, 95% CI [−2%, 13%] — a bounded null.
+- **Not that any naturalness metric is safe.** pLDDT and pseudo-perplexity are gamed on all
+  three properties; pTM's behaviour depends on whether the junk happens to be foldable.
+  Read the per-metric verdict every run. **Never filter on pLDDT** — a ≥70 cut takes a set
+  from 8% to 38% junk.
+- **Not that absolute diffusion loss measures quality.** Banned as a quality metric, within
+  trajectories too (§19.3, §30); only paired within-α comparisons, as an operator
+  diagnostic.
+- **Not that the prior *acts*.** Across §28–§31, §54 and §63.2, the prior ranks well and intervenes
+  poorly: the same density statistic that selects sites usefully does nothing as a term
+  inside a decoder's edit score. **"The prior ranks, it does not act"** is the most robust
+  generalisation this branch has produced, and GPS is built to use it that way.
 
 ---
 
-## 5. The selection-axis extensions — GPS-1, -2, -R, -I, -L
+## 7. The version registry
+
+
+Append-only (§44). Each verdict is tied to a specific cell; renaming an entry moves the
+evidence out from under it.
+
+| version | what it changes | flags | status |
+|---|---|---|---|
+| **GPS-0** | **the baseline conjunction**: density site rule + the correction, no blend | `--mask-selection off_manifold`, corrected arm | **measured, the baseline** (§38.4, §46) |
+| **GPS-1** | `z(gain) + ν·z(density)` — a weighted **sum** over all L | `--mask-selection gain --selection-nu ν` | measured — **discarded** (§40, §42.1) |
+| **GPS-2** | density **prescreen** to top-m, then rank those by gain | `--mask-selection gain --mask-prescreen m` | measured — **discarded as quality, kept as cost** (§43) |
+| **GPS-R** | rank by `repair` = what the correction buys per position | `--mask-selection repair` | measured — **discarded**, on the line (§45) |
+| **GPS-I** | rank by `interaction` = how much *more* the correction buys because the push happened | `--mask-selection interaction` | measured — **discarded**, on the line (§45) |
+| **GPS-L** | rank by the **edit's price** under the prior, `dL = L(steer(h))−L(h)`, cheapest first | `--mask-selection edit_price` | measured — **discarded, significantly worse** (§55.4) |
+| **GPS-B** | beam decoder, edit score `ΔPLL + λ·Δrepair` | not implemented | **condition failed** (§45) — stays unbuilt |
+| **GPS-D** | beam decoder at λ=0: steered-PLL edits, correction inside the marginal | `--decoder beam --n-edits E` | measured — **BLOCKED on its own precondition** (§52) |
+| **GPS-S** | per-**substitution** property gain on the beam's edit score | `--decoder beam --beam-prop-mu μ` | built + preregistered (§53); μ cells ran but their **baseline is invalid** (§53.3) — **uninterpretable** |
+| **GPS-O** | beam + `λ·resid(density \| pppl)`, the orthogonal part of the density | `--decoder beam --beam-density-lambda λ --beam-density-mode resid` | measured — **discarded**, null on both axes (§54) |
+| **GPS-M** | beam + `λ·z(density)`, raw | not implemented | designed (§47.2), argued near-redundant with `ΔPLL` |
+| **GPS-G** | steering fused **into the sampler** (guidance, not push-then-correct) | `docs/PLAN_steps_3_4.md` | designed, never run; η=0 control still undefined |
+| **GPS-W** | steer **all layers, all tokens** (Huang §3.2) instead of one layer / masked positions | partly superseded by §63.2's scope axis | **scope half now measured** (§63.2) |
+| **GPS-P** | correction strength as a continuous knob (naive↔corrected) | not implemented | designed (§47.6); possibly step 4's η under another name |
+| **GPS-A** | anneal α over rounds | not implemented | **discarded by argument** (§47.7) — α saturates (§17.5) |
+
+Not in the registry but on the same axis: **GPS-X**, the exchange-rate rule
+`z(gain) − κ·z(dL)`, which lost its premise when GPS-L showed the price term costs
+foldability on its own (§55.4).
+
+---
+
+## 8. The selection-axis extensions — GPS-1, -2, -R, -I, -L
+
 
 All four replace GPS-0's density rule with something else. **All four are discarded, and
 none of those verdicts touches GPS-0.**
 
-### 5.1 The landscape they all live on (§42.1, §45.1, §55.4)
+### 8.1 The landscape they all live on (§42.1, §45.1, §55.4)
 
 Fifteen rules on ONE cell — gravy, R8×T4, 20 starts/direction, α ∈ {0,1,5}, corrected arm,
 n=39 paired inits, coherent bootstrap. `docs/figures/selector_landscape.png`.
@@ -309,7 +453,7 @@ n=39 paired inits, coherent bootstrap. `docs/figures/selector_landscape.png`.
 | composite λ=3 | +0.222 | 65.4 | +0.021 [−0.070, +0.114] | −2.02 [−5.81, +1.68] |
 | composite λ=10 | +0.252 | 64.8 | +0.051 [−0.047, +0.148] | −2.56 [−7.41, +2.24] |
 | **random** | +0.200 | 67.4 | — | — |
-| relatedness (our port of Huang's — §13.1) | +0.250 | 61.1 | +0.048 [−0.037, +0.134] | **−6.33 [−9.81, −2.92]** |
+| relatedness (our port of Huang's — Appendix A) | +0.250 | 61.1 | +0.048 [−0.037, +0.134] | **−6.33 [−9.81, −2.92]** |
 | off_manifold (GPS-0) | +0.225 | 68.1 | +0.025 [−0.052, +0.107] | +0.67 [−3.37, +5.05] |
 | GPS-L `edit_price` | +0.232 | 64.2 | +0.033 [−0.024, +0.090] | **−3.19 [−6.57, −0.14]** |
 
@@ -320,14 +464,14 @@ well-resolved foldability cells are `relatedness` and `edit_price`, and both are
 the wrong side.** Height in that figure is partly a trade, so the verdict is always the
 matched-efficacy regression, never a y-coordinate.
 
-### 5.2 GPS-1 — the sum (§40, §42.1)
+### 8.2 GPS-1 — the sum (§40, §42.1)
 
 `z(gain) + ν·z(density)`; ν walks from pure `gain` (ν=0) to `off_manifold` (ν→∞).
 **Verdict: the ν axis buys no foldability at all** — non-monotone, every interval covering
 zero — so raising ν only spends property. Setting ν ∈ [0, 0.25]; the knob very nearly
 collapses to pure gain. It moves **efficacy only**.
 
-### 5.3 GPS-2 — the filter (§42.2, §42.3, §43)
+### 8.3 GPS-2 — the filter (§42.2, §42.3, §43)
 
 The diagnosis of why the sum failed: a weighted sum lets a high property score override a
 terrible density; it cannot express "never edit a site the prior hates". An **intersection**
@@ -361,7 +505,7 @@ positions. It does not. **`gain`'s efficacy is robust to discarding most of its 
 (many near-equivalent sites, T=4 per round). The ~4× is an inference from where the compute
 goes and has **never been timed**.
 
-### 5.4 GPS-R / GPS-I — the push × repair square (§45)
+### 8.4 GPS-R / GPS-I — the push × repair square (§45)
 
 Writing `s_<push><repair>` for the expected property at a position: `gain` = `s_ps − s_0s`,
 `gain_norepair` = `s_p0 − s_00`, **GPS-R `repair`** = what the correction buys per position,
@@ -379,7 +523,7 @@ gap in those cells is not a selection effect.
 **This killed GPS-B by its own preregistered condition**: `Δrepair` carries no site-selection
 signal, so the beam variant that would have scored edits by it stays unbuilt.
 
-### 5.5 GPS-L — the edit's price (§55.3, §55.4)
+### 8.5 GPS-L — the edit's price (§55.3, §55.4)
 
 Rank by `dL = L(steer(h)) − L(h)`, cheapest first: "make the edit the prior objects to least".
 **Discarded: efficacy null vs random (+0.033 [−0.024,+0.090]) and foldability significantly
@@ -398,7 +542,7 @@ only the first one works.**
 The mirror arm `edit_price_hi` (the expensive end — what the hydrophobic-core intuition
 actually points at) was never run.
 
-### 5.6 `gain` itself is null on the rounds grid (§49)
+### 8.6 `gain` itself is null on the rounds grid (§49)
 
 Worth separating from the blends: `gain` is null against random at r1/r10/r30
 (p=0.81/0.046/0.32 — the middle cell failing §29's own p<0.01 rule), while `off_manifold`
@@ -416,16 +560,17 @@ position, so they **cancel in a gain difference** everywhere but the two termini
 
 ---
 
-## 6. The decoder axis — GPS-D, -S, -M, -O
+## 9. The decoder axis — GPS-D, -S, -M, -O
 
-The motivation is fact (b): masked Gibbs rewrites ~390 residues over 30 rounds and reaches a
+
+The motivation is fact (b) of section 4: masked Gibbs rewrites ~390 residues over 30 rounds and reaches a
 **start-independent fixed point**, so where the protein started buys almost nothing. A beam
 decoder makes E single-residue edits from the real seed and has no such fixed point by
 construction. Pilots: **pTM 0.41–0.49 and 2.5–4.6% degenerate at E=5–50**, against Gibbs's
 0.29 and 8.5%. `--decoder beam` already applies steering *and* the correction inside the
 per-position marginal matrix, so the property enters exactly as in Gibbs.
 
-### 6.1 GPS-D — the plain beam (§52)
+### 9.1 GPS-D — the plain beam (§52)
 
 §47.1 preregistered the kill condition: **that the foldability advantage is just "it edits
 less"**, so the comparison had to be at matched efficacy. Measured: **no matched point
@@ -471,7 +616,7 @@ returned **all 24 cells `EXTRAPOLATED`** by 2.3–19.0 beam spans, with physical
 predictions (pLDDT 88.2 and 113.0, pTM −0.6). **Do not quote a single residual from that
 JSON.**
 
-### 6.2 GPS-S — the per-substitution term (§53, built, uninterpretable)
+### 9.2 GPS-S — the per-substitution term (§53, built, uninterpretable)
 
 §52 *localised* the failure in the acceptance, and every term tried anywhere on this branch —
 all fifteen Gibbs site rules and both beam density modes — is **per-position**. GPS-S is the
@@ -500,7 +645,7 @@ repo**: `sample_id` is a running counter over rows written and the per-generatio
 not on which protein it is**. `--max-heldout 2` renumbers every row, so a subset cell can
 never reproduce a full-n parent however inert the new term is. One full-n μ=0 cell unblocks it.
 
-### 6.3 GPS-M and GPS-O — density on the edit score (§47.2, §47.3, §48, §54)
+### 9.3 GPS-M and GPS-O — density on the edit score (§47.2, §47.3, §48, §54)
 
 **GPS-M** (raw `λ·z(density)`) was registered as a predicted near-redundancy: Spearman(GLP
 loss, pseudo-perplexity) = **−0.589** on clean rows, so raw density largely *is* pppl with
@@ -526,7 +671,7 @@ at the tight operating point.
 Foldability inert — all 36 contrasts' intervals cover zero; the largest (+2.08 pLDDT) does not
 survive ungating. Degenerate fraction **flat: 2.50% at λ=0 against 2.92/2.50/2.50%**.
 
-**This is the sharpest statement of fact (c) in the whole record.** The same statistic, on the
+**This is the sharpest statement of fact (c) (section 4) in the whole record.** The same statistic, on the
 same runs, removes junk reliably as a *post-hoc ranker* of finished sequences and removes
 **none at all** as a *term that chooses edits*. Two things not to misread: 17 of 18 pLDDT
 cells are positive (mean +0.80) but the cells **share inits and share the reference arm**, so
@@ -536,7 +681,8 @@ failed.
 
 ---
 
-## 7. The scope axis — GPS-W, partly measured (§63.2)
+## 10. The scope axis — GPS-W, partly measured (§63.2)
+
 
 We steer **one layer** on **masked positions only**; Huang et al. §3.2 steer **all layers and
 all tokens**. That deviation sat on the open list for months and is the only entry that can
@@ -559,7 +705,7 @@ tested the token half (650M + 1B prior, R8×T4, gravy, α=5, n=39, both arms, ga
    L≈134, the targeted and random sets essentially never coincide): off_manifold − random is
    +0.008 ± 0.046 ΔGRAVY / +1.46 ± 1.39 pLDDT under `all`. **§28's site-selection result does
    not extend to repair selection.**
-3. **Restricting the repair destroys efficacy** (§2 above).
+3. **Restricting the repair destroys efficacy** (section 4 above).
 4. **An unplanned internal noise floor:** `all/off4` and `all/rnd4` must have identical naive
    arms, and they differ by 0.056 ΔGRAVY, because the repair draw consumes the RNG stream.
    **The aim contrast (+0.008) is six times smaller than the gap between two cells that must
@@ -574,7 +720,8 @@ rule the two ends do not differ from each other either, so the axis **orders not
 
 ---
 
-## 8. Designed and never run
+## 11. Designed and never run
+
 
 - **GPS-G — guidance inside the sampler** (step 4). Authoritative task list:
   `docs/PLAN_steps_3_4.md`. Instead of push-then-correct, fuse the steering into the sampler.
@@ -585,11 +732,12 @@ rule the two ends do not differ from each other either, so the axis **orders not
   **Likely redundant with step 4's η — resolve that before building.** Also now constrained
   by §59.4: the correction's efficacy half is **joint, not dose-linear**, so a partial dose
   may simply be no dose.
-- **GPS-M** (§6.3), **GPS-B** (killed by §45), **GPS-A** (discarded by argument: α saturates).
+- **GPS-M** (section 9.3), **GPS-B** (killed by §45), **GPS-A** (discarded by argument: α saturates).
 
 ---
 
-## 9. What is open, in the shape a formulation discussion should care about
+## 12. What is open, in the shape a formulation discussion should care about
+
 
 1. **GPS-0's property coverage.** The conjunction is **gravy only**. §69 gives the *site rule*
    on all three properties at matched efficacy (6/6 positive) but that is the 9-cell budget
@@ -622,10 +770,13 @@ rule the two ends do not differ from each other either, so the axis **orders not
    5.4 pLDDT disagreement between two runs of the same cell, a 2.9 pLDDT three-seed range on
    the correction contrast — **on pLDDT only**. Single-seed pLDDT margins under ~3 are
    directions.
+7. **Which GPS the paper reports.** See section 15: `main_icml.tex` defines a version that is
+   in neither the registry nor the notebook.
 
 ---
 
-## 10. Measurement rules that constrain how any new version can be reported
+## 13. Measurement rules that constrain how any new version can be reported
+
 
 Hard-won; violating them has produced wrong conclusions in this project at least once each.
 
@@ -662,7 +813,7 @@ Hard-won; violating them has produced wrong conclusions in this project at least
 10. **The run log's divergence number is not the statistic.** `stdout.log` reports it pooled
     over directions, ungated, unpaired: on one cell it read +0.468 where the landscape
     statistic on the same rows is +0.232.
-11. **Byte-identity checks must match the parent's row count and row ORDER exactly** (§6.2) —
+11. **Byte-identity checks must match the parent's row count and row ORDER exactly** (section 9.2) —
     the seed is keyed on a row's position in the output file.
 12. **One definition per thing.** The degeneracy gate and contrast resolution live in
     `glp_plm/eval/steering_properties.py` and nowhere else; the gate once had seven copies and
@@ -671,7 +822,8 @@ Hard-won; violating them has produced wrong conclusions in this project at least
 
 ---
 
-## 11. Code and artifact pointers
+## 14. Code and artifact pointers
+
 
 | what | where |
 |---|---|
@@ -694,7 +846,58 @@ leaf silently clobbers the previous run's metrics and figures.
 
 ---
 
-## 12. The one-paragraph summary, if only one thing is carried forward
+## 15. Where GPS lives in the paper — and the definition mismatch
+
+`docs/main_icml.tex` (the current paper) mentions GPS in three places:
+
+| where | what it says |
+|---|---|
+| introduction, contribution (iv) | "a selection rule that uses the same prior to choose *which* positions to rewrite", followed by `\todo{TBR}` |
+| Algorithm `alg:gps`, in `\subsection{How far can a property be moved?}` | the procedure below |
+| `\subsection{Generative Prior Steering (GPS)}` (`sec:steering-gps`) | **empty** — the heading and label only |
+| appendix Algorithm `alg:steer` (`app:steer-algo`) | GPS "additionally sets \textsc{select}, which changes *which* k positions move and whether the pool persists across rounds"; **GPS settings: k=3, R=9 at B=15%, no replacement across rounds** |
+
+**The paper's Algorithm `alg:gps` is not GPS-0.** Per round it computes a *relatedness*
+score `s_p` (Huang et al.'s rule, `eq:relatedness`) and a GLP *pull-back* score `d_p`
+(`eq:pullback`), **combines them with a mixing weight λ** into `τ_p` (`eq:tau`), masks the
+top-T, removes them from the candidate pool (no replacement), edits, corrects, and decodes.
+That is a **blended score**, which this file's section 2 and the notebook (§46) define GPS-0
+*not* to be, and the blends measured so far (GPS-1, GPS-2, composite λ; section 8) are all
+discarded. Three things follow, none of them resolved here:
+
+- **It has no registry entry and no notebook section.** As of §85 (2026-12-16) the notebook
+  never names a relatedness + pull-back blend; `adhoc_manifold_pullback.py` (§33, the
+  Wurgaft et al. isometry check) is the only "pull-back" on record and it is not a site rule.
+  Per the append-only rule it needs its own entry (a new letter), not a rename of GPS-0.
+- **The equations it cites are undefined.** `eq:relatedness`, `eq:pullback` and `eq:tau` are
+  referenced but have no `\label` in `main_icml.tex`, so the paper does not compile cleanly
+  and the score is not yet specified anywhere.
+- **None of section 5's numbers support it.** They are GPS-0 cells (density rule, r30 or
+  r10, with replacement); the paper's GPS settings (k=3, R=9, B=15%, no replacement) are a
+  different cell family. Quote no GPS-0 number for the paper's GPS until that cell is run.
+
+### 15.1 Framing: the paper sells the prior, not the method
+
+Kept from the 2026-10-28 consolidation because it still applies, whichever GPS the paper
+ends up reporting. The paper's thesis is **the GLP as a tool for interpretability and
+steering**; GPS is **evidence for that thesis, not the product**:
+
+- **The prior is the subject of the sentence, GPS is the demonstration.** Say what is held
+  fixed (vector, layer, budget, decoder) so that the uses of the density account for the
+  whole difference.
+- **GPS inherits the paper's asymmetry and should say so.** Its larger, more robust
+  component is the one where the density is *read* (ranking positions); the component where
+  it *acts* is the one whose sign depends on steering strength. That is the asymmetry the
+  conclusions close on — "the prior ranks, it does not act" — which is why GPS strengthens
+  the thesis instead of competing with it.
+- **Report the selection effect's round-count range, not its best cell** (−0.2 / +6.0 / +8.5
+  pLDDT at r1/r10/r30, pTM negative at r1), and state which properties the selection was
+  measured on.
+
+---
+
+## 16. The one-paragraph summary, if only one thing is carried forward
+
 
 The prior has **two possible jobs** in a steering loop, and they have come out
 asymmetrically. **Deciding what to write** — the SDEdit correction — works, robustly: it
@@ -716,12 +919,13 @@ the 1B prior.
 
 ---
 
-## 13. Appendix: the `relatedness` baseline, checked against the released code
+## Appendix A. The `relatedness` baseline, checked against the released code
+
 
 Added 2026-12-14 after the question was raised in session; full record in
 `docs/steering_history.md` §70.
 
-### 13.1 It is not inverted, and four ways our port still differs
+### A.1 It is not inverted, and four ways our port still differs
 
 **The worry.** `relatedness` is the worst foldability cell of the fifteen (−6.33 pLDDT, the
 only interval besides `edit_price` to exclude zero). If our implementation masked the
