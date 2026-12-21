@@ -22,6 +22,9 @@ on-manifold prior makes SAE concept-steering produce more natural proteins.
   - `InterPLM/` (ElanaPearl/InterPLM) — SAEs, embedder, Swiss-Prot annotation, steering.
   - `generative_latent_prior/` (g-luo/generative_latent_prior) — the released GLP code.
 - Reference PDFs are in `docs/papers/` (gitignored, local only).
+- **The current paper is `docs/main_icml.tex`.** Its GPS material (Algorithm `alg:gps`, the
+  empty GPS subsection, the appendix GPS settings) is a placeholder — GPS means GPS-0, and
+  the single GPS reference is `docs/gps.md`.
 
 ## Repo layout
 ```
@@ -42,30 +45,45 @@ configs/            esm8m_h100.yaml — the single canonical config (6-blk/d=320
                     (poc_mac.yaml, local_clean.yaml, mid_mn5.yaml) are retired — see its
                     header comment and scripts/cluster/README.md "Config unification".
 scripts/            _bootstrap.py + one CLI per phase (§11)
+  plots/            every plot_*.py (figures land in docs/figures/)
   cluster/          MN5 (BSC) SLURM launchers — see scripts/cluster/README.md
-tests/              test_hook_parity.py (live), test_flow_matching_roundtrip.py
+tests/              24 test files; test_hook_parity.py is the live parity guard
 runs/               outputs (gitignored) — runs/<run>/{metrics,figures,run_summary.md}
 ```
 
 ## Environment (see SETUP.md)
-- InterPLM needs **Python 3.11**; use the repo `.venv` (`.venv/bin/python`).
+- InterPLM needs **Python 3.11**. The repo `.venv` no longer exists: the environment is
+  `$GLP_VENV` = `/home/bsc/bsc070332/envs/glpprot_venv` (set in `scripts/cluster/cluster.env`),
+  and its `python` only runs after `env_mn5.sh`'s module line (`module load intel impi mkl
+  hdf5 python/3.11.5-gcc`, then `unset PYTHONHOME PYTHONPATH`) — without it, it fails on
+  `libpython3.11.so.1.0`.
 - **Do NOT `pip install -e InterPLM`** — its `setup.py` misses `interplm/train/__init__.py`
   so a non-editable install drops `interplm.train`, and editable `.pth` handling is flaky
   here (Homebrew Python ships a shadowing `sitecustomize`). Instead: scripts import
   `scripts/_bootstrap.py` first, tests use `tests/conftest.py`; both put the repo root and
-  `InterPLM/` on `sys.path`. Ad-hoc: `PYTHONPATH="$(pwd):$(pwd)/InterPLM" .venv/bin/python …`.
+  `InterPLM/` on `sys.path` (`_bootstrap` also adds `scripts/` and `scripts/plots/`, so plots
+  and analysis scripts can import each other). Ad-hoc:
+  `PYTHONPATH="$(pwd):$(pwd)/InterPLM" $GLP_VENV/bin/python …`.
 
 ## Running things
 ```bash
-.venv/bin/python -m pytest tests/ -q                                   # 6 pass (hook-parity live)
+$GLP_VENV/bin/python -m pytest tests/ -q        # after the module line above; 24 files
 ```
+pytest scans the repo root, so it dies on `Stale file handle` if the `runs` symlink's target
+(scratch) is unreachable — that is the filesystem, not the tests.
+
+**Slurm logs go to `/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/`**, never the repo
+root: every launcher's `#SBATCH --output/--error` points there (mirrored as
+`GLP_SLURM_LOG_DIR` in `env_mn5.sh`), and `record_launch` also copies them into
+`runs/<run>/launches/<job_id>/`.
+
 The project moved to **cluster-only** (2026-07-29 — the local Mac PoC configs are
 retired, see repo layout above); the venv above is for tests/local dev, not for running
 the pipeline. On MN5 (BSC, account `bsc70`, `acc` partition = H100), use the SLURM
 launchers in `scripts/cluster/` — default to `sbatch scripts/cluster/submit_pipeline.sh`
 (one job, all seven stages, `python` calls sequentially — designed to work under the
 `acc_debug` QOS's one-job-at-a-time limit; override `--qos`/`--time` for a real run past
-smoke-test scale) rather than invoking `.venv/bin/python` directly. See
+smoke-test scale) rather than invoking `$GLP_VENV/bin/python` directly. See
 `scripts/cluster/README.md` for one-time setup (submodules first!) and known gaps
 (UniRef50 true streaming stub; no steering launcher yet; login-node PYTHONHOME/quota/ulimit
 gotchas — all written up there, don't re-derive).
@@ -100,8 +118,9 @@ gotchas — all written up there, don't re-derive).
 W1 complete (**Gate G1 passed**) plus a mid-scale **local** run (`configs/local_clean.yaml`)
 and most of W3 probing — see the PLAN §9 checklist and `runs/local_clean/run_summary.md`.
 
-Headline (probing — paper-authoritative is the **24-block/500M** model, `docs/paper_draft.tex`
-Tab. 2): on 104 pre-registered Swiss-Prot concepts a single GLP meta-neuron leads 1-D probing
+Headline (probing — paper-authoritative is the **24-block/500M** model, the workshop paper's
+Tab. 2 — `docs/paper_draft.tex`, no longer in the repo; `main_icml.tex`'s `tab:probing`
+reports its own numbers, so quote from it for the current paper): on 104 pre-registered Swiss-Prot concepts a single GLP meta-neuron leads 1-D probing
 test AUC — **0.897** vs ESM-FFN 0.876, SAE 0.842, raw-layer 0.827 (every margin
 paired-significant) — and on 10 continuous properties GLP leads Spearman ρ (0.663 vs SAE
 0.605). **This reproduces at ESM-2-650M** (24-block/100M, layer 18): GLP **0.938** vs SAE
