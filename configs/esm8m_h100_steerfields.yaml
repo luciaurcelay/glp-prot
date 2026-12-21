@@ -1,0 +1,109 @@
+# UniSteer "steerfields" config — property-conditioned guided flow matching,
+# STREAM mode (pairs with scripts/train_steerfields.py).
+#
+# Data: activations are NOT pre-cached. A producer thread embeds sequences from
+# data.train_fasta on the fly (ActivationExtractor, data.model_name/layer),
+# computes the whole-sequence properties in the top-level `steering:` section
+# (gravy / charge-per-residue / instability, BioPython ProteinAnalysis), and
+# feeds (per-residue activation, property tokens) pairs to the trainer, which
+# consumes and discards them (1B-scale runs never touch disk or full RAM).
+#
+# Conditioning: the FM model is the token-conditioned UniSteerDenoiser
+# (glp_plm/model/unisteer.py); each property is standardized with a running
+# mean/std and quantized into `steering.n_bins` equal-width z-bins
+# (token id = prop_idx * n_bins + bin), one token per property, mask-padded to
+# unisteer.context_len. vocab_size must be >= n_props * n_bins + 1 (mask id =
+# vocab_size - 1 doubles as the CFG unconditional condition; cond_dropout
+# still applies).
+
+device: cuda
+precision: fp32
+seed: 0
+output_dir: /gpfs/projects/bsc70/bsc070459/glp-prot/glp-prot-runs/uniref50_1b_stream_steerfields
+
+model:
+  activation_dim: 1280   # esm2-650M hidden size (320 = esm2-8M only)
+  d_model: null         # -> 640
+  d_mlp: null           # -> 1280
+  n_blocks: 12
+
+data:
+  # Local snapshot dir (contains config.json + tokenizer) — loaded offline by
+  # path, no HF hub/cache resolution. Read-only gpfs is fine.
+  model_name: /gpfs/projects/bsc70/bsc070332/glp-prot-runs/hf_cache/hub/models--facebook--esm2_t33_650M_UR50D/snapshots/08e4846e537177426273712802403f7ba8261b6c
+  layer: 24                                    # hook parity with the SAE (d24 store)
+  n_train_activations: 1000000000              # 1B residue-level activations (~1 epoch)
+  store_mode: stream                           # producer-consumer, extract-on-the-fly
+  activation_dtype: float16
+  # Training source: the shared UniRef50 FASTA (gz, streamed with constant RAM;
+  # the producer stops after n_train_activations residue rows).
+  train_fasta: /gpfs/scratch/bsc70/bsc070332/glp-prot-data/uniref50/uniref50.fasta.gz
+  store_dir: null            # unused in stream mode (nothing is cached)
+  cross_store_dir: null      # unused in stream mode (no paired concept matrix)
+  eval_uniprot_tsv: null
+  n_shards: 8
+  valid_shard_range: [0, 3]
+  test_shard_range: [4, 7]
+  min_aa_per_concept: 1500
+  min_domains_per_concept: 25
+
+diffusion:
+  num_train_timesteps: 1000
+
+sampler:
+  num_steps: 50           # continuous (condOT) reverse-integration steps
+  num_steps_discrete: 20  # unused by UniSteer (no discrete path) — reserved
+  fd_num_steps: 1000
+  t_start: 0.0            # training: path t ~ U(t_start, t_end); sampling: integrate from here
+  t_end: 1.0              # training only
+  time_shift_alpha: 3     # RAE shift on the continuous path (null = off)
+
+train:
+  lr: 1.0e-4
+  batch_size: 4096
+  num_epochs: 1
+  warmup_ratio: 0.01
+  lr_initial_factor: 0.05      # warmup starts at 5e-6 (= 0.05 x lr), linear to 1e-4
+  lr_final_factor: 0.1         # unused with lr_schedule: constant
+  lr_schedule: constant        # warmup -> flat 1e-4 (cosine decays to final_factor instead)
+  grad_clip: 1.0
+  log_every_n_steps: 100
+  ckpt_every: 10000        # resumable checkpoint every k steps (0 = never)
+  ema_decay: 0.9995        # EMA horizon ~1/(1-decay) steps; saved as "model" in ckpts
+
+probing:
+  u_grid: [0.1, 0.5, 0.9]
+  topk: 512
+  seed: 42
+
+# UniSteer conditioning (glp_plm/model/unisteer.py). The backbone sizes live in
+# model.*; these knobs only add the CFG annotation pathway. vocab_size MUST
+# exceed n_props * steering.n_bins (property-bin ids 0..n_props*n_bins-1;
+# id vocab_size-1 = mask = the CFG unconditional condition). cond_dropout is
+# the probability of replacing a batch row's property tokens with all-mask.
+unisteer:
+  activation_dim: null   # null -> model.activation_dim (1280 for esm2-650M)
+  vocab_size: 880        # >= 3 props x 8 bins + 1 = 25; kept large for warm starts
+  context_len: 16        # >= 3 property tokens; rest mask-padded
+  cond_dim: 64
+  cond_dropout: 0.1
+  load_from_ckpt: null   # warm-start from a previous checkpoint path, or null
+
+# Steerfields stream knobs — read directly by scripts/train_steerfields.py (NOT
+# part of the config.py dataclass schema; that file may not be modified).
+# Properties are computed per SEQUENCE and broadcast to every residue (token)
+# activation row of that sequence; sequences with non-canonical residues
+# (X/B/Z/U) are skipped, since the scales are undefined for them.
+steering:
+  properties: [gravy, charge, instability]  # whole-sequence targets (order fixed)
+  n_bins: 8                  # equal-width z-bins per property in [-z_clip, z_clip]
+  z_clip: 3.0                # z-score clip = binning range half-width
+  queue_size: 64             # bounded producer-consumer buffer (producer batches)
+  producer_batch_size: 16    # sequences embedded per ActivationExtractor call
+  max_steps: null            # null -> n_train_activations // train.batch_size
+  # Over-context proteins (>= the ESM embedder's max_length, 1024 tokens):
+  # true  -> drop them entirely (every trained protein is complete)
+  # false -> keep them as sliding-window crops of max_length-1 residues at
+  #          crop_stride, each crop carrying the whole-sequence property
+  drop_above_max_len: true
+  crop_stride: 512           # only used when drop_above_max_len: false

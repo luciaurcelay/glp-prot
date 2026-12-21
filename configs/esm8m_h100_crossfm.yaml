@@ -1,0 +1,106 @@
+# CrossFM config — cloned from esm8m_h100.yaml (same store, same sizes for now).
+#
+# Pairs with glp_plm/model/cross_flow.py (CrossFlowDenoiser, currently a copy of
+# GLPDenoiser) and glp_plm/train/crossfm_trainer.py. The YAML carries only size
+# knobs — the train script picks the model class — so this file is identical to
+# esm8m_h100.yaml except output_dir, whose leaf MUST stay unique per run
+# (RunLogger/record_launch key on basename(output_dir); a shared leaf silently
+# clobbers the previous run's metrics/figures).
+#
+# data.store_dir pins this run to the same already-extracted 100M store as
+# esm8m_h100.yaml ($GLP_DATA_ROOT/uniref50_100m_4096/train_store), so no
+# re-extraction is needed and results stay comparable to the GLP depth grid.
+
+device: cuda
+precision: fp32
+seed: 0
+output_dir: /gpfs/projects/bsc70/bsc070459/glp-prot/glp-prot-runs/uniref50_100m_4096_b12_crossfm
+
+model:
+  activation_dim: 320
+  d_model: null         # -> 640
+  d_mlp: null           # -> 1280
+  n_blocks: 12
+
+data:
+  model_name: facebook/esm2_t6_8M_UR50D
+  layer: 4
+  n_train_activations: 100000000
+  store_mode: precache
+  activation_dtype: float16
+  train_fasta: uniref50
+  store_dir: uniref50_100m_4096/train_store   # reuse extracted store (no re-extract)
+  # eval_dir: uniref50_100m_4096/swissprot/processed   # uncomment to also probe
+  # CrossFM paired data: Swiss-Prot POOL activations + sparse concept matrix
+  # (row-aligned with each other). train_crossflow uses cross_store_dir when set
+  # and appends layer_<data.layer> to it, so this points at the model dir, not a
+  # specific layer. The vocab (name <-> integer concept index) comes from
+  # metadata_tsv; annotations_tsv may be text tsv/gz or a binary labels.npz.
+  cross_store_dir: /gpfs/scratch/bsc70/bsc070332/glp-prot-data/swissprot/pool/esm2_t6_8M
+  annotations_tsv: /gpfs/scratch/bsc70/bsc070332/glp-prot-data/swissprot/pool/concepts/selected_min100/labels.npz
+  metadata_tsv: /gpfs/scratch/bsc70/bsc070332/glp-prot-data/swissprot/pool/concepts/selected_min100/concepts.tsv
+  # Drop pool rows with zero selected concepts from training (see DataConfig).
+  skip_empty_annotations: false
+  # eval_dir: uniref50_100m_4096/swissprot/processed   # uncomment to also probe
+  eval_uniprot_tsv: null
+  n_shards: 8
+  valid_shard_range: [0, 3]
+  test_shard_range: [4, 7]
+  min_aa_per_concept: 1500
+  min_domains_per_concept: 25
+
+diffusion:
+  num_train_timesteps: 1000
+
+sampler:
+  num_steps: 50           # continuous (condOT) reverse-integration steps
+  num_steps_discrete: 20  # discrete (Dirichlet annotations) steps — reserved
+  fd_num_steps: 1000
+  t_start: 0.0            # training: path t ~ U(t_start, t_end); sampling: integrate from here
+  t_end: 1.0              # training only
+  time_shift_alpha: 3     # RAE shift on the continuous path (null = off)
+
+train:
+  lr: 1.0e-4
+  batch_size: 4096
+  num_epochs: 1
+  warmup_ratio: 0.01
+  lr_initial_factor: 0.05      # warmup starts at 5e-6 (= 0.05 x lr), linear to 1e-4
+  lr_final_factor: 0.1         # unused with lr_schedule: constant
+  lr_schedule: constant        # warmup -> flat 1e-4 (cosine decays to final_factor instead)
+  grad_clip: 1.0
+  log_every_n_steps: 100
+  ckpt_every: 25000        # resumable checkpoint every k steps (0 = never)
+  ema_decay: 0.9995        # EMA horizon ~1/(1-decay) steps; saved as "model" in ckpts
+
+probing:
+  u_grid: [0.1, 0.5, 0.9]
+  topk: 512
+  seed: 42
+
+# Cross-modal exploration model (glp_plm/model/mmdit.py, MMDiTModel). Minimal
+# smoke-test size: joint-embedding-only MMDiT (text_depth/image_depth = 0 freezes
+# the matching tail of the last joint block). The image modality is the flattened
+# activation vector of size activation_dim (320, == model.activation_dim).
+# dim_conds[i] MUST equal dim_modalities[i] (per-modality TimestepEmbedder output).
+# activation_dim..project_hidden map to MMDiTModel.__init__; the rest
+# (depth, dim_head, heads, ff_kwargs, ...) are forwarded as MMDiT block kwargs.
+cross_expl:
+  activation_dim: 320    # flattened PLM activation vector (== model.activation_dim)
+  vocab_size: 880        # ESM-2 alphabet
+  context_len: 16
+  load_from_ckpt: null   # warm-start from a previous checkpoint path, or null
+  text_depth: 1
+  image_depth: 1
+  project_hidden: false
+  dim_modalities: [64, 320]  # Text, img
+  dim_conds: [64, 320]  # Must mirror dim_modalities
+  dim_joint_attn: 320
+  depth: 3
+  dim_head: 64
+  heads: 8
+  qk_rmsnorm: true
+  flash_attn: true
+  softclamp: false
+  ff_kwargs:
+    mult: 2

@@ -59,13 +59,20 @@ module load intel impi mkl hdf5 python/3.11.5-gcc cuda/12.4
 # import fails anyway. Clear both before activating so the venv is actually isolated.
 unset PYTHONHOME PYTHONPATH
 
-VENV="${GLP_VENV:-$REPO_ROOT/.venv}"
-if [ ! -x "$VENV/bin/python" ]; then
-  echo "No venv at $VENV — build one first (see launchers/README.md; needs internet, run on a login node, not inside a job)." >&2
-  exit 1
+# GLP_VENV=none means "no venv" — e.g. jobs that run inside a .sif container with
+# their own Python (singularity exec): activation would be wrong, so skip it and use
+# whatever python is on PATH (the image's).
+if [ "${GLP_VENV:-}" = "none" ]; then
+  command -v python >/dev/null || { echo "GLP_VENV=none but no python on PATH" >&2; exit 1; }
+else
+  VENV="${GLP_VENV:-$REPO_ROOT/.venv}"
+  if [ ! -x "$VENV/bin/python" ]; then
+    echo "No venv at $VENV — build one first (see launchers/README.md; needs internet, run on a login node, not inside a job)." >&2
+    exit 1
+  fi
+  # shellcheck disable=SC1091
+  source "$VENV/bin/activate"
 fi
-# shellcheck disable=SC1091
-source "$VENV/bin/activate"
 
 export PYTHONPATH="$REPO_ROOT:$REPO_ROOT/InterPLM"
 

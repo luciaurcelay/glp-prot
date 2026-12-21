@@ -178,10 +178,30 @@ def _from_dict(cls, data: Any):
     return cls(**kwargs)
 
 
+def _merge_dicts(base: dict, override: dict) -> dict:
+    """Deep-merge override onto base (override wins; dicts merge recursively)."""
+    out = dict(base)
+    for k, v in override.items():
+        if k in out and isinstance(out[k], dict) and isinstance(v, dict):
+            out[k] = _merge_dicts(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
 def load_config(path: str | Path) -> Config:
-    """Load a YAML file into a resolved Config."""
+    """Load a YAML file into a resolved Config.
+
+    A `_base_: <file>` key loads that YAML first (relative to the config's
+    directory) and deep-merges the current file on top — single-source-of-truth
+    inheritance so eval configs reuse the training config's model/paths.
+    """
     import yaml  # lazy: dataclasses usable without pyyaml installed
 
+    path = Path(path)
     with open(path) as f:
         raw = yaml.safe_load(f) or {}
+    base = raw.pop("_base_", None)
+    if base:
+        raw = _merge_dicts(_to_raw(path.parent / base), raw)
     return _from_dict(Config, raw).resolve()

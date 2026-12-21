@@ -23,9 +23,11 @@ automatically.
    ```bash
    export GLP_DATA_ROOT=/gpfs/scratch/bsc70/$USER/glp-prot-data    # ~28TB, periodically purged
    export GLP_RUNS_ROOT=/gpfs/projects/bsc70/$USER/glp-prot-runs   # ~860GB group-wide, durable
-   export GLP_VENV=/home/bsc/bsc070332/envs/glpprot_venv           # now in $HOME, ideally out of here
+   export GLP_VENV=/home/bsc/bsc070332/envs/glpprot_venv           # YOUR venv; this path is bsc070332's
    mkdir -p "$GLP_DATA_ROOT" "$GLP_RUNS_ROOT"
    ```
+   `GLP_VENV=none` is also valid: it means "no venv, the job brings its own Python",
+   which is what the container-based conditional-flow launchers set for themselves.
    *Why not `$HOME`:* only ~80 GB quota total — `torch` + pip's cache alone can
    blow through it, and the failure mode is a confusing half-installed `pip` error
    rather than a clear "disk full". (This account's `GLP_VENV` is actually still
@@ -153,6 +155,46 @@ from there (CLI `--eval-dir` overrides); `build_swissprot_eval` always writes th
 store. When either field is set, `submit_pipeline.sh` **skips the corresponding stage**:
 `store_dir` skips extract (2/7), `eval_dir` skips build (1/7) and freeze (5/7). (Both live
 on scratch, which is periodically purged — a purge means one rebuild, not per-run.)
+
+## Conditional-flow training (crossflow / unisteer / steerfields)
+
+`submit_train_crossflow.sh` and `submit_train_steerflows.sh` run **inside a Singularity
+image**, not `$GLP_VENV`: they set `GLP_VENV=none`, which tells `env_mn5.sh` to skip venv
+activation and use the image's own Python. That image carries dependencies the project
+venv does not have (`x-transformers`, needed by `glp_plm/model/mmdit.py`); its full freeze
+is `singularity/requirements-freeze.txt` and `singularity/mn5_cu1232_glp.def` rebuilds it.
+
+### The two ways to launch, and where the logs go
+
+Both put the logs under `<commit hash>/slurm_output/`; only the root differs, so a log is
+always next to the code that produced it.
+
+**1. HPAI autolauncher** (`.gitlab-ci.yml`, stages build → transfer → launch → monitor).
+The launch *is* a commit whose message carries the command, pushed to the GitLab remote:
+```bash
+git commit --allow-empty -m "LAUNCH_MN5_ACC <sbatch launchers/submit_train_steerflows.sh> <why>"
+git push <gitlab-remote> main
+```
+The CI transfers the whole tree to `/gpfs/projects/bsc70/pipelines/glp-prot/<hash>/` and
+submits from inside it, which is why every launcher's `#SBATCH --output` may be a
+*relative* `slurm_output/out.txt` and still land in the right place. The target account
+and SSH key are CI variables of the **GitLab project**, not of this repo: check
+`LAUNCH_TARGET_USERNAME` in `.gitlab-ci.yml` to see whose account a push will submit under.
+
+**2. By hand, from the working copy** — `launchers/glp_sbatch.sh` in place of `sbatch`:
+```bash
+launchers/glp_sbatch.sh launchers/submit_train_steerflows.sh configs/esm8m_h100_steerfields.yaml
+```
+It resolves `<hash>` from `HEAD` (suffixed `-dirty` if the tree is modified, so logs are
+never filed under a commit that cannot reproduce them), creates
+`$GLP_RUNS_ROOT/<hash>/slurm_output/`, and exports `SBATCH_OUTPUT`/`SBATCH_ERROR`, which
+`man sbatch` documents as overriding a batch script's own options. One wrapper therefore
+redirects all 60 launchers without editing any of them. Plain `sbatch` still works and
+falls back to each launcher's own directive.
+
+Configs: `configs/esm8m_h100_{crossfm,unisteer,steerfields}.yaml` and
+`configs/esm8m_crossfm_eval.yaml`, the last one inheriting from the first via `_base_:`
+(resolved by `glp_plm/config.py`, relative to the config's own directory).
 
 ## Running the pipeline
 

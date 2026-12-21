@@ -1,0 +1,24 @@
+# CrossFM generation-eval config — inherits everything (model sizes, paired-data
+# store/annotation paths, sampler knobs) from esm8m_h100_crossfm.yaml via `_base_`
+# and only overrides what the evaluation needs. scripts/eval_crossflow.py reads this.
+#
+# `_base_` is resolved relative to this file's directory (glp_plm/config.py
+# load_config); child keys deep-merge over the base, so anything repeated here
+# wins and everything else (cross_expl.*, data.cross_store_dir, sampler.*, ...)
+# stays in lockstep with the training run being evaluated.
+
+_base_: esm8m_h100_crossfm.yaml
+
+# Same run as training: the checkpoint is looked up under
+# <output_dir>/checkpoints (redirected by GLP_RUNS_ROOT on the cluster),
+# preferring crossfm_final_num_epochs_<train.num_epochs>.pt.
+output_dir: /gpfs/projects/bsc70/bsc070459/glp-prot/glp-prot-runs/uniref50_100m_4096_b12_crossfm
+
+eval:
+  n_samples: 50000          # generated AND real samples compared
+  batch_size: 2048          # generation + metric batch size (per forward pass)
+  ckpt_path: null           # null -> <output_dir>/checkpoints crossfm_final*.pt
+  # Annotations are discrete concept SETS: their "Fréchet" runs on a multi-hot
+  # set embedding PCA-reduced to this many dims (no feature network needed).
+  ann_fd_pca_dim: 256
+  real_seed: 1234           # fixed subsample of real paired rows

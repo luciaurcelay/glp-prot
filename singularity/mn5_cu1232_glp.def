@@ -1,0 +1,92 @@
+Bootstrap: docker
+From: nvcr.io/nvidia/cuda:12.3.2-devel-ubuntu22.04
+
+# GLP-PLM training image, rebuilt from scratch to match mn5_cu1232_20260116.sif:
+#   Ubuntu 22.04.3 (jammy) + CUDA 12.3.2 devel toolkit + apt python 3.10.12
+#   + get-pip + singularity/requirements-freeze.txt (regenerate with
+#   `python3 -m pip freeze > singularity/requirements-freeze.txt` inside the
+#   OLD image, drop apt-only packages: distro-info, python-apt,
+#   unattended-upgrades, dbus-python, PyGObject, and unused clip + momentfm;
+#   align pins conflicting with torch 2.5.1 / numpy 1.25.2: huggingface-hub
+#   0.36.2, opencv 4.11.0.86, torchaudio 2.5.1, xformers 0.0.28.post3)
+#   + biopython (scripts/train_steerfields.py properties())
+#   + modlamp --no-deps (eval/continuous_properties.py aliphatic index).
+# Build on a login node (internet needed for apt/pip), FROM THIS DIRECTORY —
+# %files sources are relative to the CWD where `singularity build` runs:
+#   cd singularity && singularity build mn5_cu1232_glp.sif mn5_cu1232_glp.def
+
+%files
+    requirements-freeze.txt /opt/glp-requirements-freeze.txt
+
+%environment
+    export CUDA_HOME=/usr/local/cuda
+    export LANG=C.UTF-8
+    export PATH=/usr/local/cuda/bin:$PATH
+
+%post
+    set -eux
+    export DEBIAN_FRONTEND=noninteractive
+
+    apt-get update
+    apt-get install -y --no-install-recommends \
+        build-essential git curl ca-certificates \
+        python3.10 python3.10-dev python3.10-distutils \
+        libpython3.10-dev python-is-python3
+    rm -rf /var/lib/apt/lists/*
+
+    # pip 25.x into /usr/local (matches the old image's layout)
+    curl -sSL https://bootstrap.pypa.io/get-pip.py -o /tmp/get-pip.py
+    python3.10 /tmp/get-pip.py
+    rm /tmp/get-pip.py
+    python3.10 -m pip config set global.break-system-packages true 2>/dev/null || true
+
+    # python3 -> python3.10 (jammy's /usr/bin/python3 IS 3.10; be explicit anyway)
+    update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.10 1
+
+    # Diagnostics: prove which python/pip we use and what the freeze contains
+    which python3; python3 --version; python3 -m pip --version
+    wc -l /opt/glp-requirements-freeze.txt; head -5 /opt/glp-requirements-freeze.txt
+
+    # torch FIRST, explicitly (big wheel; also needed on sys.path before any
+    # source builds like basicsr that import torch in their setup.py)
+    python3 -m pip install --no-cache-dir torch==2.5.1 torchvision==0.20.1
+    python3 -c "import torch; print('torch landed:', torch.__version__, torch.version.cuda)"
+
+    # causal_conv1d/mamba_ssm: sdist-only on PyPI. Their setup.py imports the
+    # INSTALLED torch (cuda version, abi flag) to pick a prebuilt wheel or
+    # compile — with pip's default build isolation it instead sees a freshly
+    # downloaded latest torch (2.14+cu13 -> 404 wheel URL + nvcc/torch CUDA
+    # mismatch). --no-build-isolation builds against the torch above.
+    # nvcc is present (cuda devel base) and no GPU is needed for the wheel
+    # download path; the source-build path compiles for the local toolkit.
+    # --no-deps: mamba_ssm's deps (torch/packaging/ninja/einops/triton/
+    # transformers) are all pinned in the freeze installed right after; letting
+    # pip resolve them here would fetch latest versions and downgrade later.
+    python3 -m pip install --no-cache-dir --no-build-isolation --no-deps \
+        causal_conv1d==1.5.3.post1 mamba_ssm==2.2.6.post3
+
+    python3 -m pip install --no-cache-dir -r /opt/glp-requirements-freeze.txt
+    # modlamp's setup.py pins mysql-connector-python==8.0.17 (gone from PyPI)
+    # and nose, though modlamp.descriptors only needs numpy/scipy/pandas/sklearn.
+    python3 -m pip install --no-cache-dir --no-deps modlamp==4.3.0
+
+    # Verify in %post (not just %test): fail HERE with context if deps are missing
+    python3 -c "import torch, transformers, numpy, pandas, scipy, yaml; print('post verify OK', torch.__version__)"
+
+%test
+    # job scripts invoke bare `python` — the alias must exist in-image
+    env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root \
+        python -c "import sys; print('python alias OK', sys.version.split()[0])"
+    # %test inherits the BUILD HOST's environment (unlike %post) — leaked
+    # PYTHONPATH/PYTHONHOME from the login node breaks the container python.
+    # Sanitize: bare PATH + HOME only.
+     env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root \
+        python3 -c "import torch, transformers, numpy, pandas, scipy, yaml; print('core OK', torch.__version__, torch.version.cuda)"
+    env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root \
+        python3 -c "from Bio.SeqUtils.ProtParam import ProteinAnalysis; print('biopython OK')"
+    env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root \
+        python3 -c "from modlamp.descriptors import GlobalDescriptor; gd = GlobalDescriptor(['ACDEFGHIKLMNPQRSTVWY']); gd.aliphatic_index(); print('modlamp OK', gd.descriptor[0, 0])"
+
+%labels
+    Base nvcr.io/nvidia/cuda:12.3.2-devel-ubuntu22.04
+    Purpose glp-prot train/eval (steerfields stream training)

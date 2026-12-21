@@ -1,0 +1,90 @@
+# UniSteer config — cloned from esm8m_h100_crossfm.yaml (same paired store, same
+# sizes, so results stay comparable to the CrossFM MMDiT run).
+#
+# Pairs with scripts/train_unisteer.py: a CLASSICAL classifier-free-guided flow
+# matching model (glp_plm/model/unisteer.py, UniSteerDenoiser) instead of the
+# MMDiT cross-model. The backbone is the continuous/image part of the cross
+# model (GLP denoiser: in_proj -> n_blocks x SwiGLUBlock -> LN -> out_proj,
+# multiplicative timestep conditioning; sizes come from model.*). The guiding
+# signal is the annotation token sequence (mean-pooled embedding added to the
+# timestep embedding); CFG is trained in via cond_dropout on all-mask rows.
+# Loss: MSE on the condOT velocity (= reconstructed-activation) target.
+
+device: cuda
+precision: fp32
+seed: 0
+output_dir: /gpfs/projects/bsc70/bsc070459/glp-prot/glp-prot-runs/uniref50_100m_4096_b12_unisteer
+
+model:
+  activation_dim: 320
+  d_model: null         # -> 640
+  d_mlp: null           # -> 1280
+  n_blocks: 12
+
+data:
+  model_name: facebook/esm2_t6_8M_UR50D
+  layer: 4
+  n_train_activations: 100000000
+  store_mode: precache
+  activation_dtype: float16
+  train_fasta: uniref50
+  store_dir: uniref50_100m_4096/train_store   # reuse extracted store (no re-extract)
+  # Paired data: Swiss-Prot POOL activations + sparse concept matrix
+  # (row-aligned with each other). train_unisteer uses cross_store_dir when set
+  # and appends layer_<data.layer> to it, so this points at the model dir, not a
+  # specific layer. The vocab (name <-> integer concept index) comes from
+  # metadata_tsv; annotations_tsv may be text tsv/gz or a binary labels.npz.
+  cross_store_dir: /gpfs/scratch/bsc70/bsc070332/glp-prot-data/swissprot/pool/esm2_t6_8M
+  annotations_tsv: /gpfs/scratch/bsc70/bsc070332/glp-prot-data/swissprot/pool/concepts/selected_min100/labels.npz
+  metadata_tsv: /gpfs/scratch/bsc70/bsc070332/glp-prot-data/swissprot/pool/concepts/selected_min100/concepts.tsv
+  # Drop pool rows with zero selected concepts from training (see DataConfig).
+  skip_empty_annotations: false
+  eval_uniprot_tsv: null
+  n_shards: 8
+  valid_shard_range: [0, 3]
+  test_shard_range: [4, 7]
+  min_aa_per_concept: 1500
+  min_domains_per_concept: 25
+
+diffusion:
+  num_train_timesteps: 1000
+
+sampler:
+  num_steps: 50           # continuous (condOT) reverse-integration steps
+  num_steps_discrete: 20  # unused by UniSteer (no discrete path) — reserved
+  fd_num_steps: 1000
+  t_start: 0.0            # training: path t ~ U(t_start, t_end); sampling: integrate from here
+  t_end: 1.0              # training only
+  time_shift_alpha: 3     # RAE shift on the continuous path (null = off)
+
+train:
+  lr: 1.0e-4
+  batch_size: 4096
+  num_epochs: 1
+  warmup_ratio: 0.01
+  lr_initial_factor: 0.05      # warmup starts at 5e-6 (= 0.05 x lr), linear to 1e-4
+  lr_final_factor: 0.1         # unused with lr_schedule: constant
+  lr_schedule: constant        # warmup -> flat 1e-4 (cosine decays to final_factor instead)
+  grad_clip: 1.0
+  log_every_n_steps: 100
+  ckpt_every: 25000        # resumable checkpoint every k steps (0 = never)
+  ema_decay: 0.9995        # EMA horizon ~1/(1-decay) steps; saved as "model" in ckpts
+
+probing:
+  u_grid: [0.1, 0.5, 0.9]
+  topk: 512
+  seed: 42
+
+# UniSteer conditioning (glp_plm/model/unisteer.py). The backbone sizes live in
+# model.* (same denoiser as the continuous part of the CrossFM image branch);
+# these knobs only add the CFG annotation pathway. vocab_size MUST exceed the
+# number of concepts (concept ids 0..vocab_size-2; id vocab_size-1 = mask, which
+# doubles as the CFG unconditional condition). cond_dropout is the probability
+# of replacing a batch row's tokens with all-mask during training.
+unisteer:
+  activation_dim: null   # null -> model.activation_dim (320)
+  vocab_size: 880
+  context_len: 16
+  cond_dim: 64
+  cond_dropout: 0.1
+  load_from_ckpt: null   # warm-start from a previous checkpoint path, or null

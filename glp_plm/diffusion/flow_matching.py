@@ -20,9 +20,26 @@ import torch
 import torch.nn.functional as F
 
 
-def sample_t(batch: int, device=None, generator: Optional[torch.Generator] = None) -> torch.Tensor:
-    """t ~ U(0, 1), shape (batch,)."""
-    return torch.rand(batch, device=device, generator=generator)
+def sample_t(batch: int, device=None, generator: Optional[torch.Generator] = None,
+             t_start: float = 0.0, t_end: float = 1.0) -> torch.Tensor:
+    """t ~ U(t_start, t_end), shape (batch,). Defaults recover U(0, 1)."""
+    u = torch.rand(batch, device=device, generator=generator)
+    return t_start + (t_end - t_start) * u
+
+
+def shift_t(t: torch.Tensor, alpha: float) -> torch.Tensor:
+    """SD3 / Representation-Autoencoder-style timestep shift:
+        t -> alpha * t / (1 + (alpha - 1) * t)
+    Monotonic bijection [0,1] -> [0,1] (endpoints fixed for any alpha);
+    alpha=1 is the identity; alpha>1 moves sampling mass toward t=1 (more
+    high-noise training samples).
+    NOTE the PLUS sign in the denominator: the "1 - (alpha-1)t" form is singular
+    at alpha=2 (denominator 0 at t=1) and fixes neither endpoint — the RAE/SD3
+    shift uses "+", which is what makes it a valid reparameterization.
+    """
+    if alpha == 1.0:
+        return t
+    return alpha * t / (1.0 + (alpha - 1.0) * t)
 
 
 def interpolate(z0: torch.Tensor, eps: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
