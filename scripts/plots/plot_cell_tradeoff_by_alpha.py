@@ -35,7 +35,7 @@ import pandas as pd
 import _bootstrap  # noqa: F401
 
 from glp_plm.experiments import style
-from adhoc_property_axis_hre import load_prop
+from glp_plm.eval.steering_properties import load_prop
 from plot_nu_tradeoff import bootstrap, ci
 
 HOSTS = [("ESM-2-8M", "runs/uniref50_500m_4096_d24_steering", "",

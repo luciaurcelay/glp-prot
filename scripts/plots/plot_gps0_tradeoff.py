@@ -60,7 +60,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import _bootstrap  # noqa: F401,E402
 
-from adhoc_property_axis_hre import load_prop  # noqa: E402  (shared gate + fold join)
+from glp_plm.eval.steering_properties import load_prop  # noqa: E402  (shared gate + fold join)
 from plot_nu_tradeoff import ci  # noqa: E402
 
 from glp_plm.experiments import style  # noqa: E402

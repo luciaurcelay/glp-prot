@@ -2435,7 +2435,7 @@ def main():
                          "criterion compares two consecutive loss ESTIMATES and the default "
                          "4 repeats leaves ~27%% of the variance it reads as sampling noise "
                          "(measured: estimator SD 0.0103 against a mean round-to-round "
-                         "change of 0.0225, scripts/adhoc_3b_estimator_noise.py). Noise in "
+                         "change of 0.0225, steering_history.md §30). Noise in "
                          "a running-minimum rule is not symmetric -- it turns real "
                          "improvements into 'failed to improve' and so biases the criterion "
                          "toward stopping EARLY. 16 repeats puts it at ~6%%. Separate from "

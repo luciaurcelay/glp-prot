@@ -46,7 +46,7 @@ import pandas as pd  # noqa: E402
 import _bootstrap  # noqa: F401,E402
 
 from glp_plm.experiments import style  # noqa: E402
-from adhoc_property_axis_hre import load_prop  # noqa: E402
+from glp_plm.eval.steering_properties import load_prop  # noqa: E402
 from plot_nu_tradeoff import bootstrap, ci  # noqa: E402
 from plot_cell_tradeoff_by_alpha import per_init_at  # noqa: E402
 from plot_alpha7_families import ARMS, BASE, GPS_0, GPS_BASE, _frame  # noqa: E402

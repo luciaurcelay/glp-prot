@@ -49,7 +49,7 @@ import pandas as pd
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _bootstrap  # noqa: F401,E402
 
-from adhoc_property_axis_hre import load_prop  # noqa: E402
+from glp_plm.eval.steering_properties import load_prop  # noqa: E402
 from plot_cell_tradeoff_by_alpha import per_init_at  # noqa: E402
 
 ROOT = "runs/esm650m_1b_stream_d24_steer"

@@ -10,7 +10,7 @@ import numpy as np
 from scipy import stats
 sys.path.insert(0, os.path.join(os.getcwd(), "scripts"))
 import _bootstrap  # noqa
-from adhoc_property_axis_hre import load_prop
+from glp_plm.eval.steering_properties import load_prop
 from plot_cell_tradeoff_by_alpha import per_init_at
 
 def pi_for(root, leaf, alpha=5.0, corrected=True):

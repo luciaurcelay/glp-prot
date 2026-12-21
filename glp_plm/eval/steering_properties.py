@@ -625,3 +625,61 @@ def row_delta(row: dict) -> float:
     if v is None or v == "":
         v = row["delta_gravy"]
     return float(v)
+
+
+# ---------------------------------------------------------------------------------------
+# Per-arm readers for Exp B run directories. Moved here from
+# scripts/adhoc_property_axis_hre.py (2026-12-21) because eleven plots and three analyses
+# import them; one definition per thing.
+# ---------------------------------------------------------------------------------------
+
+#: (property key, out-dir infix, CSV suffix). The leaf infix is NOT the property key for
+#: gravy -- its runs are named `hydro` -- which is why this mapping is explicit.
+PROPS = [("gravy", "hydro", "gravy"),
+         ("charge", "charge", "charge"),
+         ("instability", "instability", "instability")]
+
+
+def load_prop(run_dir: str, csv_suffix: str, corrected: bool,
+              gate: bool = True):
+    """One run's rows for one arm, folding joined on sample_id; None if the CSV is absent.
+
+    `gate=False` keeps the degenerate rows. It exists because §13 finding 6 requires
+    effects to be quoted gated AND ungated; it is not a way to analyse ungated output
+    silently. The gate itself still comes from `is_degenerate_row` and nowhere else.
+    """
+    import os
+    import pandas as pd
+    csv = f"{run_dir}/expB_diffmean_{csv_suffix}.csv"
+    if not os.path.exists(csv):
+        return None
+    d = pd.read_csv(csv)
+    fold = f"{run_dir}/fold_confidence.csv"
+    if os.path.exists(fold):
+        f = pd.read_csv(fold)[["sample_id", "plddt", "ptm"]]
+        d = (d.drop(columns=[c for c in ("plddt", "ptm") if c in d.columns])
+              .merge(f, on="sample_id", how="left"))
+    if gate:
+        d = d[~d.apply(is_degenerate_row, axis=1)]
+    return d[d["corrected"] == corrected]
+
+
+def per_init_prop(d):
+    """Per (direction, init): signed attributable property gain + absolute pLDDT/pTM.
+
+    `delta_prop` rather than `delta_gravy`, so the same code reads all three properties.
+    Efficacy is alpha=5 minus that init's own alpha=0 row, signed by direction.
+    """
+    import pandas as pd
+    out = []
+    for direction, sign in (("up", 1.0), ("down", -1.0)):
+        s = d[d["direction"] == direction]
+        a5 = s[s["alpha"] == 5.0].set_index("init_sequence_id")
+        a0 = s[s["alpha"] == 0.0].set_index("init_sequence_id")
+        for init in a5.index.intersection(a0.index):
+            out.append({"init": f"{direction}:{init}",
+                        "eff": sign * (a5.loc[init, "delta_prop"]
+                                       - a0.loc[init, "delta_prop"]),
+                        "plddt": a5.loc[init, "plddt"],
+                        "ptm": a5.loc[init, "ptm"]})
+    return pd.DataFrame(out).set_index("init")
