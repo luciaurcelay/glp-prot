@@ -1,0 +1,3 @@
+[10:48:07] === draining the 11-10 8M-1B backlog, serially, acc_debug-then-bsccs
+[10:48:07] gravy/off_manifold        (was 48872311) try 1 on acc_debug: sbatch: error: QOSMaxSubmitJobPerUserLimit
+[10:48:07] gravy/off_manifold        (was 48872311) -> job 49099050 (acc_bsccs, 02:00:00, try 1)

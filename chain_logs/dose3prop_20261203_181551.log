@@ -1,0 +1,9 @@
+[2026-12-03 18:15:51] preflight ok: configs, both 1B checkpoints, four contrasts, launchers
+[2026-12-03 18:15:51] ################ stage: 8M/1B, property charge, cells 10:1% 10:2.5% 10:5% 10:10%, rule random, both arms
+[2026-12-03 18:15:52] gen/8m1b/charge (attempt 1) -> job 49685791
+[2026-12-03 18:25:53] job 49685791 finished: COMPLETED
+[2026-12-03 18:25:53] ################ stage: 8M/1B, property instability, cells 10:1% 10:2.5% 10:5% 10:10%, rule random, both arms
+[2026-12-03 18:25:53] gen/8m1b/instability (attempt 1) -> job 49686188
+[2026-12-03 18:46:00] job 49686188 finished: COMPLETED
+[2026-12-03 18:46:00] GATE FAILED: runs/esm8m_1b_stream_d24_steer/steering_diffmean_charge_hre_random_charge_r10_f5_n20_8m1b_prior1b is not a charge cell -- GLP_PROPERTY did not reach run_steering.py
+[2026-12-03 18:46:00] ABORTING before the 650M stages: the 8M cells are not what they claim to be

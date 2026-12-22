@@ -1,0 +1,28 @@
+[2026-12-08 01:52:07] already folded: steering_diffmean_charge_hre_random_charge_r10_f1_n20_650m1b (560/560)
+[2026-12-08 01:52:07] already folded: steering_diffmean_charge_hre_random_charge_r10_f2.5_n20_650m1b (560/560)
+[2026-12-08 01:52:07] to fold: steering_diffmean_charge_hre_random_charge_r10_f5_n20_650m1b (rows=560 folded=0)
+[2026-12-08 01:52:07] to fold: steering_diffmean_charge_hre_random_charge_r10_f10_n20_650m1b (rows=560 folded=0)
+[2026-12-08 01:52:07] to fold: steering_diffmean_instability_hre_random_instability_r10_f1_n20_650m1b (rows=560 folded=0)
+[2026-12-08 01:52:07] to fold: steering_diffmean_instability_hre_random_instability_r10_f2.5_n20_650m1b (rows=560 folded=0)
+[2026-12-08 01:52:07] to fold: steering_diffmean_instability_hre_random_instability_r10_f5_n20_650m1b (rows=560 folded=0)
+[2026-12-08 01:52:07] to fold: steering_diffmean_instability_hre_random_instability_r10_f10_n20_650m1b (rows=560 folded=0)
+[2026-12-08 01:52:07] ################ folding 650m resume batch 1: runs/esm650m_1b_stream_d24_steer/steering_diffmean_charge_hre_random_charge_r10_f5_n20_650m1b runs/esm650m_1b_stream_d24_steer/steering_diffmean_charge_hre_random_charge_r10_f10_n20_650m1b
+[2026-12-08 01:52:07] fold/650m-resume/1 (attempt 1) -> job 49857275
+[2026-12-08 02:39:14] job 49857275 finished: COMPLETED
+[2026-12-08 02:39:14] ################ folding 650m resume batch 2: runs/esm650m_1b_stream_d24_steer/steering_diffmean_instability_hre_random_instability_r10_f1_n20_650m1b runs/esm650m_1b_stream_d24_steer/steering_diffmean_instability_hre_random_instability_r10_f2.5_n20_650m1b
+[2026-12-08 02:39:14] fold/650m-resume/2 (attempt 1) -> job 49858491
+[2026-12-08 03:29:23] job 49858491 finished: COMPLETED
+[2026-12-08 03:29:23] ################ folding 650m resume batch 3: runs/esm650m_1b_stream_d24_steer/steering_diffmean_instability_hre_random_instability_r10_f5_n20_650m1b runs/esm650m_1b_stream_d24_steer/steering_diffmean_instability_hre_random_instability_r10_f10_n20_650m1b
+[2026-12-08 03:29:23] fold/650m-resume/3 (attempt 1) -> job 49860336
+[2026-12-08 04:19:32] job 49860336 finished: COMPLETED
+[2026-12-08 04:19:32] ################ inventory, dose-3prop 650M (want rows=560, folded=560 per cell)
+[2026-12-08 04:19:32]   steering_diffmean_charge_hre_random_charge_r10_f1_n20_650m1b: rows=560 folded=560
+[2026-12-08 04:19:32]   steering_diffmean_charge_hre_random_charge_r10_f2.5_n20_650m1b: rows=560 folded=560
+[2026-12-08 04:19:32]   steering_diffmean_charge_hre_random_charge_r10_f5_n20_650m1b: rows=560 folded=560
+[2026-12-08 04:19:33]   steering_diffmean_charge_hre_random_charge_r10_f10_n20_650m1b: rows=560 folded=560
+[2026-12-08 04:19:33]   steering_diffmean_instability_hre_random_instability_r10_f1_n20_650m1b: rows=560 folded=560
+[2026-12-08 04:19:33]   steering_diffmean_instability_hre_random_instability_r10_f2.5_n20_650m1b: rows=560 folded=560
+[2026-12-08 04:19:33]   steering_diffmean_instability_hre_random_instability_r10_f5_n20_650m1b: rows=560 folded=560
+[2026-12-08 04:19:33]   steering_diffmean_instability_hre_random_instability_r10_f10_n20_650m1b: rows=560 folded=560
+[2026-12-08 04:19:33] dose-3prop is complete at both hosts; marking its log ALL DONE
+[2026-12-08 04:19:33] ################ stage B: handing off to chain_norep_gravy_1b.sh (log chain_logs/norep1b_resume_20261208_015207.log)

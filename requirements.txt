@@ -24,6 +24,8 @@ pytest
 wandb
 nnsight>=0.5.7   # InterPLM's SAE-steering entrypoint (sae/intervention.py) needs this;
                  # InterPLM's own requirements.txt pins it but we don't pip-install that file.
+ripser           # Manifold Region Discovery Step 0's persistent homology (precomputed
+                 # loss-barrier distance matrix -> H0/H1 persistence diagrams).
 
 # Do NOT `pip install -e InterPLM` — its setup.py drops interplm/train/__init__.py
 # (missing upstream), which interplm.sae.inference needs. InterPLM and glp_plm are

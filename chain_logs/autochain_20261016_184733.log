@@ -1,0 +1,7 @@
+[2026-10-16T18:47:33+02:00] chain start; waiting on 47396864 (Step 2 Mahalanobis)
+[2026-10-16T19:19:39+02:00] === STEP 2 FINISHED ===
+=== rescoring steering_crg/steering_diffmean_hydro_bidir_n40
+[2026-10-16T19:19:39+02:00] submitting multi-seed 1A control
+tail: option used in invalid context -- 1
+[2026-10-16T19:35:12+02:00] === SEEDS FINISHED ===
+[2026-10-16T19:35:12+02:00] chain done. Trained 0.8967 / SAE 0.8416 / seed1234 0.7853

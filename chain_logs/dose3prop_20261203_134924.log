@@ -1,0 +1,3 @@
+[2026-12-03 13:49:24] preflight ok: configs, both 1B checkpoints, four contrasts, launchers
+[2026-12-03 13:49:24] ################ stage: 8M/1B, property charge, cells 10:1% 10:2.5% 10:5% 10:10%, rule random, both arms
+[2026-12-03 13:49:24] gen/8m1b/charge (attempt 1) -> job 49673593

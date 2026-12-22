@@ -1,0 +1,19 @@
+[10:45:52] === resubmitting the 11-10 backlog into acc_debug, serially
+[10:45:52] SUBMIT FAILED gravy/off_manifold       (was 48872311): sbatch: error: QOSMaxSubmitJobPerUserLimit
+sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits)
+[10:45:52] SUBMIT FAILED gravy/random            (was 48872312): sbatch: error: QOSMaxSubmitJobPerUserLimit
+sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits)
+[10:45:52] SUBMIT FAILED charge/off_manifold     (was 48872313): sbatch: error: QOSMaxSubmitJobPerUserLimit
+sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits)
+[10:45:52] SUBMIT FAILED charge/random           (was 48872314): sbatch: error: QOSMaxSubmitJobPerUserLimit
+sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits)
+[10:45:52] SUBMIT FAILED instability/off_manifold (was 48872315): sbatch: error: QOSMaxSubmitJobPerUserLimit
+sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits)
+[10:45:52] SUBMIT FAILED instability/random      (was 48872316): sbatch: error: QOSMaxSubmitJobPerUserLimit
+sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits)
+[10:45:52] === huangreg grid drained; moving to probing
+[10:45:52] SUBMIT FAILED probing_auc (was 48871413) pass 1: sbatch: error: QOSMaxSubmitJobPerUserLimit
+sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits)
+[10:45:52] SUBMIT FAILED probing_continuous (was 48871414) pass 1: sbatch: error: QOSMaxSubmitJobPerUserLimit
+sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits)
+[10:45:52] === all done

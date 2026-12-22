@@ -1,0 +1,3 @@
+[dl] HF_HOME=/gpfs/scratch/bsc70/bsc070332/glp-prot-data/hf_cache_llm
+[1m[31mError: Local entry not found. Cannot reach https://huggingface.co/api/models/Qwen/Qwen3-14B/revision/main: offline mode is enabled. To disable it, please unset the `HF_HUB_OFFLINE` environment variable.[0m
+[90mHint: set HF_DEBUG=1 as environment variable for full traceback.[0m

@@ -1,0 +1,4 @@
+[2026-10-17T01:51:19+02:00] stage D armed; waiting for stage C (pid 3859675)
+[2026-10-17T02:41:36+02:00] step 3A smoke submitted as 47416574
+[2026-10-17T02:48:21+02:00] smoke [47416574] -> FAILED
+[2026-10-17T02:48:21+02:00] smoke did not complete; NOT launching the full run

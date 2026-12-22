@@ -3,13 +3,14 @@
 Read this first. It tells a new agent what this repo is, how it's laid out, how to run
 things, and the non-negotiable rules. For the full spec read `docs/PLAN.md`; for what to
 reuse from the InterPLM/GLP clones (with `file:line` pointers) read `docs/INTERPLM_MAP.md`;
-for environment setup read `SETUP.md`.
+for environment setup and the pipeline entrypoints read `README.md`.
 
 ## What this project is
 Porting the **Generative Latent Prior (GLP)** — a diffusion "meta-model" of neural
 activations — from LLM activations to **protein-LM (ESM-2) activations**, reusing
-**InterPLM**'s released SAEs + Swiss-Prot pipeline as the substrate. Target: a NeurIPS
-2026 workshop paper. Two claims: (1) GLP "meta-neurons" isolate biological concepts at
+**InterPLM**'s released SAEs + Swiss-Prot pipeline as the substrate. The workshop paper
+is **accepted** (Interpretability for Discovery, NeurIPS 2026); the work is now an ICML
+main-track extension. Two claims: (1) GLP "meta-neurons" isolate biological concepts at
 least as cleanly as InterPLM's SAE features (1-D probing on Swiss-Prot); (2) GLP as an
 on-manifold prior makes SAE concept-steering produce more natural proteins.
 
@@ -22,6 +23,9 @@ on-manifold prior makes SAE concept-steering produce more natural proteins.
   - `InterPLM/` (ElanaPearl/InterPLM) — SAEs, embedder, Swiss-Prot annotation, steering.
   - `generative_latent_prior/` (g-luo/generative_latent_prior) — the released GLP code.
 - Reference PDFs are in `docs/papers/` (gitignored, local only).
+- **The current paper is `docs/main_icml.tex`.** Its GPS material (Algorithm `alg:gps`, the
+  empty GPS subsection, the appendix GPS settings) is a placeholder — GPS means GPS-0, and
+  the single GPS reference is `docs/gps.md`.
 
 ## Repo layout
 ```
@@ -40,35 +44,31 @@ glp_plm/            our package
 configs/            esm8m_h100.yaml — the single canonical config (6-blk/d=320, MN5/H100,
                     fp32/precache, real UniRef50 @ 100M acts). Historical Mac PoC configs
                     (poc_mac.yaml, local_clean.yaml, mid_mn5.yaml) are retired — see its
-                    header comment and scripts/cluster/README.md "Config unification".
+                    header comment and launchers/README.md "Config unification".
 scripts/            _bootstrap.py + one CLI per phase (§11)
-  cluster/          MN5 (BSC) SLURM launchers — see scripts/cluster/README.md
-tests/              test_hook_parity.py (live), test_flow_matching_roundtrip.py
+  plots/            every plot_*.py (figures land in docs/figures/)
+launchers/          MN5 (BSC) SLURM launchers + env_mn5.sh/cluster.env — see launchers/README.md
+tests/              24 test files; test_hook_parity.py is the live parity guard
 runs/               outputs (gitignored) — runs/<run>/{metrics,figures,run_summary.md}
 ```
 
-## Environment (see SETUP.md)
-- InterPLM needs **Python 3.11**; use the repo `.venv` (`.venv/bin/python`).
-- **Do NOT `pip install -e InterPLM`** — its `setup.py` misses `interplm/train/__init__.py`
-  so a non-editable install drops `interplm.train`, and editable `.pth` handling is flaky
-  here (Homebrew Python ships a shadowing `sitecustomize`). Instead: scripts import
-  `scripts/_bootstrap.py` first, tests use `tests/conftest.py`; both put the repo root and
-  `InterPLM/` on `sys.path`. Ad-hoc: `PYTHONPATH="$(pwd):$(pwd)/InterPLM" .venv/bin/python …`.
+## Environment and running things — see `README.md`
+Setup, the venv, why `interplm` is not pip-installed, and the pipeline entrypoints are in
+`README.md`; MN5 detail is `launchers/README.md`. The three things worth repeating here,
+because getting them wrong is silent:
+- `$GLP_VENV`'s `python` only runs after `env_mn5.sh`'s module line (`module load intel
+  impi mkl hdf5 python/3.11.5-gcc`, then `unset PYTHONHOME PYTHONPATH`). The repo `.venv`
+  is gone.
+- **Never hand-run the pipeline** — `sbatch launchers/submit_pipeline.sh` (one job, all
+  seven stages, built for `acc_debug`'s one-job-at-a-time limit). Steering is
+  `submit_steering.sh`, then `submit_fold.sh`.
+- **Slurm logs go to `/gpfs/projects/bsc70/pipelines/glp-prot/slurm_logs/`**, never the
+  repo root (`GLP_SLURM_LOG_DIR` in `env_mn5.sh`); `record_launch` also copies them into
+  `runs/<run>/launches/<job_id>/`.
 
-## Running things
 ```bash
-.venv/bin/python -m pytest tests/ -q                                   # 6 pass (hook-parity live)
+$GLP_VENV/bin/python -m pytest tests/ -q        # after the module line; 24 test files
 ```
-The project moved to **cluster-only** (2026-07-29 — the local Mac PoC configs are
-retired, see repo layout above); the venv above is for tests/local dev, not for running
-the pipeline. On MN5 (BSC, account `bsc70`, `acc` partition = H100), use the SLURM
-launchers in `scripts/cluster/` — default to `sbatch scripts/cluster/submit_pipeline.sh`
-(one job, all seven stages, `python` calls sequentially — designed to work under the
-`acc_debug` QOS's one-job-at-a-time limit; override `--qos`/`--time` for a real run past
-smoke-test scale) rather than invoking `.venv/bin/python` directly. See
-`scripts/cluster/README.md` for one-time setup (submodules first!) and known gaps
-(UniRef50 true streaming stub; no steering launcher yet; login-node PYTHONHOME/quota/ulimit
-gotchas — all written up there, don't re-derive).
 
 ## Non-negotiable guardrails (expensive to get wrong)
 1. **Hook parity is sacred.** GLP trains on byte-identical activations to what the SAE saw:
@@ -94,21 +94,28 @@ gotchas — all written up there, don't re-derive).
 - **Cluster-only now:** W1/W1.5 developed/ran the PoC locally on Apple Silicon (MPS/CPU,
   fp32); that path is retired (2026-07-29) now that RAM/disk headroom is no longer the
   binding constraint — everything from W2 on runs on MN5 via `configs/esm8m_h100.yaml`
-  and `scripts/cluster/`.
+  and `launchers/`.
 
 ## Current status
-W1 complete (**Gate G1 passed**) plus a mid-scale **local** run (`configs/local_clean.yaml`)
-and most of W3 probing — see the PLAN §9 checklist and `runs/local_clean/run_summary.md`.
+The workshop paper is accepted and the work is an ICML extension (`docs/main_icml.tex`,
+`docs/icml_extension_plan.md`). Probing is done at both hosts; steering is the live front,
+at the **1B priors** (`esm8m_1b_stream_d24`, `esm650m_1b_stream_d24` + their `_steer`
+clones) — every number below W1 comes from those, never the retired 500M grids. PLAN §9 is
+the W1–W4 checklist and stops before the 1B era; `docs/steering_history.md` (latest: §85)
+is the live record, and `docs/gps.md` is the GPS reference.
 
-Headline (probing — paper-authoritative is the **24-block/500M** model, `docs/paper_draft.tex`
-Tab. 2): on 104 pre-registered Swiss-Prot concepts a single GLP meta-neuron leads 1-D probing
-test AUC — **0.897** vs ESM-FFN 0.876, SAE 0.842, raw-layer 0.827 (every margin
-paired-significant) — and on 10 continuous properties GLP leads Spearman ρ (0.663 vs SAE
-0.605). **This reproduces at ESM-2-650M** (24-block/100M, layer 18): GLP **0.938** vs SAE
-0.890 over 166 concepts, GLP winning 152/166 (Wilcoxon p=4e-26; margin +0.048 ≈ the 8M
-+0.055) — see `docs/plan_650m_scaling.md`. Do **not** quote the older `local_clean` numbers
-(0.945/0.900, a retired mid-scale local run) or the local F1 side-analysis (n=14); the paper
-reports AUC + Spearman.
+**Quote probing numbers from `main_icml.tex`'s `tab:probing`, not from this file.** It is
+the current paper and reports both hosts on the frozen set of 110 discrete concepts + 10
+continuous properties: mean test AUC GLP **0.903** (8M) / **0.932** (650M) against the
+SAE's 0.845 / 0.872, ESM-FFN 0.877 / 0.850, raw residual stream 0.833 / 0.872, significant
+against every baseline. On the continuous properties GLP leads at 8M (ρ 0.669 vs 0.602)
+but **loses at 650M** (0.555 vs the SAE's 0.569) — say so; it is the one cell where the
+probing claim does not hold. The 650M reproduction is written up in
+`docs/plan_650m_scaling.md`.
+
+Do **not** quote: the `local_clean` numbers (0.945/0.900 — a retired mid-scale local run),
+the local F1 side-analysis (n=14), or the workshop paper's 500M/104-concept figures as if
+they were current. The paper reports AUC + Spearman.
 
 **Never train on eval proteins.** `extract_activations.py --exclude-from <eval tsv>` is
 mandatory: the default REST queries overlap ~98%, which silently hands GLP activations
@@ -118,150 +125,96 @@ advantage so the comparison is asymmetric).
 **Still open (probing):** Gate G2 (SAE-reconstruction FD + %Loss-Recovered — both
 local-feasible, not run), F1 on all 104 concepts.
 
-### W4 steering — all three properties measured, efficacy and naturalness
-Exp B steers whichever of Banerjee et al.'s three properties `--property` names:
-`gravy` (hydrophobicity), `charge` (net charge at pH 7 **per residue** — net charge is a
-sum, so quartiles of it are partly quartiles of length) or `instability` (Guruprasad
-index). `glp_plm/eval/steering_properties.py` is the registry; contrasts come from
-`scripts/build_property_contrast.py` (was `build_gravy_contrast.py`).
+### W4 steering — the rules; `docs/gps.md` is the method and the evidence
 
-**All three ran and folded on 2026-08-18** (`steering_diffmean_{hydro,charge,instability}_rel_*_n40`,
-`--alpha-mode relative`). Headline: the efficacy claim generalizes — corrected divergence
-at the matched perturbation is 3.46 / 3.61 / 1.59 pool SD for hydrophobicity / charge /
-instability, with the naive arm flat in all three. The hydrophobicity run replicates the
-canonical one exactly. Naturalness fails for all three, for the decoding-loop reason
-(finding 5 below), not because of GLP.
+The steering work is large enough that it has its own documents. **Read `docs/gps.md`
+before touching steering** — it states the algorithm, every variant and its verdict, the
+scope, what is explicitly not claimed, and the measurement rules, each tied to a numbered
+section of `docs/steering_history.md` (the live notebook, latest §85). The pipeline how-to
+is in the same file (section 14). What follows is only what an agent must know *before*
+it runs anything; none of it is the result.
 
-The `--alpha=0` drift settled the mechanism question: the SDEdit correction carries ONE
-fixed compositional bias (Leu +5.9pp, Val +5.4pp), and its per-property signature is what
-that predicts — +1.77 SD on GRAVY, −0.70 SD on instability, and **none on charge**, which
-is the null control (the correction sheds K+R and E+D in near-equal measure). Full numbers:
-`docs/steering_history.md` §14.5.
+**Where it stands.** GPS-0 — select sites by the prior's density (`--mask-selection
+off_manifold`), push by `α·v`, repair through the prior, decode — is the baseline, and the
+only configuration that moves **both** axes against the Huang-style `naive + random`
+default. It is measured on **gravy only**, at 8M, one layer, masked positions. The
+site-selection half **does not transfer to 650M**. Three properties (`gravy`, `charge`,
+`instability`) are measured for the correction. "GPS" means GPS-0; the paper's GPS section
+is a placeholder (`docs/gps.md` section 15).
 
-Four things to know before running the new ones (full rationale: `docs/steering_history.md`
-§14):
-- **Every generation is scored on all three properties**, whichever was steered, so
-  `scripts/analyze_property_specificity.py` can build the steered × measured matrix. Read
-  its off-diagonal against the *natural* correlation panel — the three properties are
-  coupled in real proteins, and reproducing that coupling is correct behaviour, not leakage.
-- **`--alpha-mode relative` for any cross-property comparison.** Raw alpha is in units of
-  1/‖v‖ and the three vectors have different norms, so a shared grid is three different
-  perturbation sizes. Raw stays the default because every existing run used it.
+**The prior ranks, it does not act.** The most robust generalisation on this branch: the
+density is a good *ranking* statistic (over residues, over finished sequences) and every
+attempt to put it inside an *action* — choose the substitution, choose when to stop,
+choose where to repair — comes back null. Design accordingly.
+
+**The naturalness claim fails for a reason unrelated to the prior.** The decoding loop has
+a start-independent fixed point, reached by round 10; both arms land there. Do not read a
+foldability number as a verdict on the prior without the α=0 control.
+
+Rules that have each produced a wrong conclusion here at least once:
+
+1. **Always difference against the arm's own α=0 run** (`steering_attributable`). The
+   correction moves the property at α=0, so a raw corrected-vs-naive gap is not a steering
+   effect. It is a fixed compositional bias, not mean-reversion — see `gps.md` section 4.
+2. **Never pool over α.** The correction's foldability effect changes sign with α, so a
+   pooled estimate is cancellation. Every foldability claim carries its α.
+3. **Never filter on pLDDT**, and check metrics on the **rejected** rows, not only the kept
+   ones — the rows the gate rejects score *better* on pLDDT and pseudo-perplexity than
+   clean output. "Fraction passing" is an outcome, never a selection step.
+4. **No naturalness metric is safe, and which one fails depends on the property.** Read the
+   per-metric verdict every run; never assume.
+5. **Do not tighten the degeneracy gate on complexity.** It is calibrated against real
+   proteins. Complexity is affected by the treatment, so gating on it removes the
+   successfully-steered sequences. Quote effects gated **and** ungated.
+6. **Absolute diffusion loss is banned as a quality metric**, within trajectories too.
+   Only paired within-α comparisons, as an operator diagnostic.
+7. **`--alpha-mode relative` for any cross-property comparison** — raw α is in units of
+   1/‖v‖ and the three vectors have different norms. Raw stays the default because the
+   existing runs used it.
+8. **Baseline discipline:** compare foldability against the held-out set the run actually
+   generates from, never a pooled average.
+9. **Single-seed pLDDT margins under ~3 are a direction, not a finding** (2.31 pLDDT
+   between-run SD, on pLDDT only).
+
+Operational traps, all of which have cost a run:
+
+- **Steering runs need a unique `--exp-name`.** `RunLogger` keys on the leaf directory
+  alone, so a shared leaf silently clobbers the previous run's metrics and figures.
+- **`GLP_STEER_CONFIG` without `GLP_TRAINED_RUN` silently keeps the 500M prior.** It has
+  already faked an "8M prior 1B" family. Every reportable number comes from the **1B**
+  priors.
 - **Check the contrast build's length-gap warning** (in pool-SD units); rebuild with
   `--match-length --restart` if it fires, or the vector encodes length.
-- **Steering acts on composition — all three properties, measured.** Instability is a sum
-  over *dipeptides*, so it can carry an order-level effect that GRAVY and charge cannot.
-  `analyze_instability_mechanism.py` splits its effect exactly (closed-form expected index
-  over permutations) and finds the order-specific share is **6%, 95% CI [−2%, 13%]** — a
-  bounded null. Steering up simply enriches R/S/P and depletes V/L/I/F, which also explains
-  the instability→GRAVY off-diagonal. Don't describe the steering as reaching sequence
-  order; it doesn't, at one layer on masked positions.
+- **`t_start` is 0.7 for Exp B** (0.5 for A). 0.5–0.6 is a pathological band whose tell is
+  the *best* pseudo-perplexity.
+- **Our masking schedule deviates from the paper Exp B cites**: Huang et al. mask without
+  replacement, `masked_gibbs_generate` draws from all L every round.
+  `--mask-without-replacement` implements theirs, off by default, and **every Exp B number
+  reported so far used the deviating schedule.**
+- **InterPLM needs the local patch to run steering at all** — `scripts/apply_interplm_patches.sh`,
+  re-run after any `git submodule update` (README.md, Setup step 1).
+- **One definition per thing.** The degeneracy gate and contrast resolution live in
+  `glp_plm/eval/steering_properties.py` and nowhere else; the gate once had seven copies
+  and one had drifted.
+- **Figures state what is plotted, not what it means** — interpretation goes in the paper
+  caption. A claim baked into a PNG went stale against its own panel once already.
+- **ESMFold2 folding is a separate stage in its own Python 3.12 venv** (`submit_fold.sh`);
+  the project venv has no `esm`.
 
-### Exp B on hydrophobicity (diff-of-means × GRAVY) is measured
-Canonical run: `runs/steering_crg/steering_diffmean_hydro_bidir_n40` (bidirectional, 40
-held-out starts per direction, t_start 0.7, 1120 generations, all folded). Launch with
-`scripts/cluster/submit_steering.sh B <UNIQUE-NAME> …` — the name is **required** (see
-below), then `submit_fold.sh`, then `plot_steering_report.py` +
-`analyze_steering_naturalness.py`.
-
-Four findings that change how results must be reported:
-
-1. **The correction moves the concept on its own.** At alpha=0 — no steering, the arms
-   differ only by whether `glp_correct` ran — GLP-corrected gains **+1.15 ΔGRAVY** vs
-   naive's +0.35, via Leu/Val enrichment to ~2× natural abundance. Never quote the raw
-   corrected-vs-naive gap; quote `steering_attributable` (differenced per init against
-   that arm's own alpha=0 run).
-2. **That drift is a fixed hydrophobic bias, not mean-reversion.** Steering down from
-   HIGH-GRAVY starts, naive flips sign (−0.28) while corrected stays positive (+0.54).
-   The up-only design could not distinguish these.
-3. **No naturalness metric is safe, and WHICH one fails depends on the property.**
-   pLDDT and pseudo-perplexity are gamed on all three. pTM is indistinguishable on
-   hydrophobicity, *discriminates* on charge (junk is poly-acidic, hence disordered), and is
-   *gamed* on instability (junk is 43% Val, which reads as a confident β-sheet). Whether a
-   metric catches the junk depends on whether that junk happens to be foldable — a property
-   of the treatment, not the metric. Read the per-metric verdict every run; never assume.
-   Superseded detail (hydrophobicity only): The sequences
-   `is_degenerate_sequence` rejects (64% Leu+Val) score pLDDT 67 vs clean 54
-   (p=3e-06) and pseudo-perplexity 7.3 vs 14.8 (p=7e-18) — i.e. *better* than our own
-   output. pTM is merely indistinguishable (p=0.86). **The hand-tuned degenerate filter,
-   not any metric, is what keeps junk out of the results** — its thresholds are the
-   biggest unjustified assumption in the experiment. Check metrics on the REJECTED rows,
-   never only the kept ones (a pppl-vs-pLDDT correlation computed on kept rows alone
-   looks like mutual validation and is shared bias).
-4. **Do not filter on pLDDT.** A pLDDT≥70 cut keeps 87% of the degenerate sequences and
-   12% of the clean ones, taking a set from 8% to 38% junk. Use "fraction passing" as an
-   *outcome* (`pass_rate_*` in summary.json), never as a selection step — the arms also
-   survive at different rates, so filtering then comparing is survivor-biased.
-
-Caveat for both arms: every clean generation is structurally mediocre (pTM ~0.28 vs 0.74
-for a natural protein), and at alpha=0 the correction cuts confidently-folded yield ~3×.
-
-**Steering runs need a unique `--exp-name`.** `RunLogger` redirects metrics/figures to
-`$GLP_RUNS_ROOT/<basename(out_dir)>/`, keyed on the leaf alone, so the old fixed leaf made
-every Exp B run silently clobber the previous one's metrics and figures.
-
-**One definition per thing.** The degeneracy gate and contrast resolution live in
-`glp_plm/eval/steering_properties.py` and nowhere else — the gate had seven copies and one
-had drifted, so a script silently analysed a different row set from the numbers beside it.
-Cross-property numbers, LaTeX tables and the decoding/drift figures come from
-`scripts/analyze_cross_property.py`; paper copies are in `docs/figures/steer3_*.png` and
-`docs/tables/`.
-
-**Figures state what is plotted, not what it means** — interpretation goes in the paper
-caption. A claim baked into a PNG went stale against its own panel once already.
-
-**`t_start` is 0.7 for Exp B** (0.5 for A, which is unmeasured here). 0.5-0.6 is a
-pathological band: most drift, +11pp composition damage, and — the tell — the *best*
-pseudo-perplexity. Switching to 0.7 cut degenerate output 26% → 7.7% and removed the
-apparent "breakdown at alpha=5", which was a t_start artefact, not a property of steering.
-
-**InterPLM needs a local patch to run steering at all** — `patches/`, applied by
-`scripts/apply_interplm_patches.sh`; re-run it after any `git submodule update` (SETUP.md
-step 0). Without it generation dies in `nnsight` with an `expand()` shape error.
-
-5. **The generation loop, not GLP, costs foldability — and it is a FIXED POINT, not a
-   penalty.** Measured across six natural start sets (three properties x two directions)
-   spanning pTM 0.369–0.650: after the alpha=0 **naive** pass — no steering, no GLP — all six
-   land at 0.227–0.315. `post = 0.171 + 0.200 x start` (r=+0.80), so only ~20% of a start
-   set's foldability advantage survives, fixed point 0.214; the correlation between how well
-   a set folds and how much it loses is **r=−0.98**. "Roughly halves" was an artifact of the
-   two hydrophobicity sets happening to sit near 0.4–0.6 — quote the fixed point instead.
-   Both arms land in the same place, so the naturalness claim fails for a reason unrelated
-   to GLP. Two defensible operating points: 30 rounds/T=1.0
-   (divergence +3.38 at alpha=5, pTM 0.275/0.319) and 5 rounds/T=0.5 (+1.56, pTM
-   0.332/0.435, 6x cheaper). **Do not raise rounds at T=0.5** — it mode-collapses, and the
-   collapsed sequences score HIGH pTM, so it looks like an improvement to any analysis that
-   drops degenerate rows instead of counting them.
-6. **The degeneracy gate is calibrated, and must not be tightened on complexity.** It
-   rejects 3/80 (3.8%) of real proteins vs 2.9% of our output — not tuned against us.
-   Complexity is affected by the treatment, so gating on it removes the successfully-steered
-   sequences; SEG's standard 2.2-bit trigger would reject 75% of the natural starts. Quote
-   effects **gated and ungated** — they agree to ~1%.
-
-**Baseline discipline:** compare foldability against the held-out set the run actually
-generates from (0.373 or 0.629), never the pooled 0.501 average.
-
-**Still open (steering):** Exp A has never been re-run with any of the above;
-**the correction's own foldability cost is CLOSED** — pooled over 235 paired comparisons on
-three properties it is −0.012 pTM [95% CI −0.029, +0.005], p=0.43, so drop the old "three
-marginal signals" claim;
-we steer one layer / masked positions only where Huang et al. steer all layers and tokens
-(the untested deviation); neither operating point reaches natural foldability. ESMFold2
-folding is a separate stage in its own Python 3.12 venv (`submit_fold.sh`) because the
-project venv has no `esm`.
-
-Full record: `docs/steering_history.md` §13; current pipeline:
-`docs/steering_methodology.md`.
+**Still open (steering):** Step 4, in-sampler guidance, is the next experiment and nothing
+in it has run — `docs/PLAN_steps_3_4.md` is its task list, and its η=0 control must be
+redefined before launching (SDEdit still runs, so η=0 is not the identity). GPS-0's
+coverage on charge and instability, the all-layers/all-tokens deviation, and GPS-D (the
+beam decoder, the attack on the fixed point) are the rest; `docs/gps.md` section 12 is the
+ordered list.
 
 ## Local-scale gotchas (learned the hard way — don't regress these)
-From the retired Mac PoC phase (dev Mac had **16 GB RAM**, RAM/disk — not compute — was
-the ceiling); kept because the underlying code-level invariants (streaming, per-batch
-standardization, checkpointing) are still load-bearing on cluster too, not Mac-only
-workarounds — only the MPS-specific cache-clearing line below doesn't apply there.
+From the retired Mac PoC phase (`README.md` has the history). Kept because these are
+code-level invariants that still hold on cluster, not Mac-only workarounds:
 - Never materialize a whole activation store: stores stream into memmaps and are read
   lazily; standardize **per batch**, not per split.
-- Free feature banks between methods and call `torch.mps.empty_cache()` per concept;
-  the MPS allocator cache otherwise grows until the OS kills the process.
+- Free feature banks between methods; the allocator cache otherwise grows until the OS
+  kills the process (`torch.mps.empty_cache()` per concept was the Mac-specific form).
 - Long sweeps must checkpoint — `run_probing.py` resumes from
   `metrics/probing_partial[_f1].jsonl`.
 - Quote FD **with its sampler step count** (`fd_num_steps=1000`); 20-step FD reports

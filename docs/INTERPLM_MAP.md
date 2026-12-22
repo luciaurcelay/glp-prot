@@ -53,7 +53,7 @@ Paths are relative to the repo root. Verified against the clones during W1.
 - **F1 is prevalence-sensitive** — evaluate at natural prevalence on the full split, never
   on the balanced subsample the AUC path uses.
 
-## Environment / integration gotchas (see `SETUP.md`)
+## Environment / integration gotchas (see `README.md`)
 - **Do not `pip install -e InterPLM`.** Its `setup.py` misses `interplm/train/__init__.py`
   (non-editable drops `interplm.train`), and Homebrew Python's `sitecustomize` shadows venv
   site hooks. Put both on `sys.path` via `scripts/_bootstrap.py` / `tests/conftest.py`.

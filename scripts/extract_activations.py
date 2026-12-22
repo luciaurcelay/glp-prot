@@ -32,6 +32,9 @@ def main():
 
     cfg = load_config(args.config)
     cfg.check_supported()
+    if cfg.data.store_mode == "stream":
+        raise SystemExit("store_mode: stream configs use scripts/produce_activations.py; "
+                         "this script would pre-cache the whole run to disk.")
     out = Path(cfg.output_dir)
     # Data-sized (a fp16 memmap store) — not symlinked back under runs/, reached
     # directly at $GLP_DATA_ROOT/<run>/<store>_store (see resolve_storage_dir docstring).

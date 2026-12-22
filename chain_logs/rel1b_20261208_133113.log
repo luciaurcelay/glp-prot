@@ -1,0 +1,21 @@
+[2026-12-08 13:31:13] waiting for chain_norep_3prop_1b.sh to finish (log chain_logs/norep3prop_20261208_121409.log)
+[2026-12-08 14:31:14] still waiting (60 min)
+[2026-12-08 15:31:14] still waiting (120 min)
+[2026-12-08 16:31:15] still waiting (180 min)
+[2026-12-08 17:31:16] still waiting (240 min)
+[2026-12-08 18:31:16] still waiting (300 min)
+[2026-12-08 19:31:17] still waiting (360 min)
+[2026-12-08 20:31:18] still waiting (420 min)
+[2026-12-08 21:31:18] still waiting (480 min)
+[2026-12-08 22:31:19] still waiting (540 min)
+[2026-12-08 23:06:19] norep chain reported ALL DONE
+[2026-12-08 23:06:19] preflight ok: configs, both 1B checkpoints + scalers, six contrasts, both eval stores
+[2026-12-08 23:06:19] ################ 8m/1B, gravy, relative alpha, n40 x 2 directions, r30
+[2026-12-08 23:06:19] gen/8m/gravy (attempt 1, rows 0/1120) -> job 49897136
+[2026-12-08 23:07:19] job 49897136 finished: FAILED
+[2026-12-08 23:07:19] gen/8m/gravy at 0/1120 rows; resubmitting to resume
+[2026-12-08 23:07:19] gen/8m/gravy (attempt 2, rows 0/1120) -> job 49897197
+[2026-12-08 23:08:20] job 49897197 finished: FAILED
+[2026-12-08 23:08:20] WARNING: gen/8m/gravy made no progress (0 -> 0) on attempt 2; stopping it
+[2026-12-08 23:08:20] GATE FAILED: runs/esm8m_1b_stream_d24_steer/steering_diffmean_hydro_rel_gravy_n40_8m1b_prior1b records alpha_mode=None, not relative
+[2026-12-08 23:08:20] ABORTING the 8m row: its first run is not what it claims to be

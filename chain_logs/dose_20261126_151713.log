@@ -1,0 +1,22 @@
+[2026-11-26 15:17:13] preflight ok: configs, contrast, helpers, existing 650M f10 cell
+[2026-11-26 15:17:13] ################ stage 1: 8M, cells 10:2.5% 10:5% 10:10%, rule random, both arms
+[2026-11-26 15:17:13] stage 1 SKIPPED (DOSE_SKIP_8M=1); the gate below still runs on its output
+[2026-11-26 15:17:13] gate ok: steering_diffmean_hydro_hre_random_gravy_r10_f5_n20_dose is a true fractional cell (mask_fraction 0.05, n_mutations null)
+[2026-11-26 15:17:13] ################ stage: 650M+1B, cell 10:2.5%
+[2026-11-26 15:17:13] gen/650m 10:2.5% -> job 49433166
+[2026-11-26 15:31:19] job 49433166 finished: COMPLETED
+[2026-11-26 15:31:19] ################ stage: 650M+1B, cell 10:5%
+[2026-11-26 15:31:19] gen/650m 10:5% -> job 49433631
+[2026-11-26 15:53:22] job 49433631 finished: COMPLETED
+[2026-11-26 15:53:22] ################ folding 5 cells: runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_gravy_r10_f2.5_n20_dose runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_gravy_r10_f5_n20_dose runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_gravy_r10_f10_n20_dose runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_hre_random_gravy_r10_f2.5_n20_650m1b runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_hre_random_gravy_r10_f5_n20_650m1b
+[2026-11-26 15:53:22] fold -> job 49434580
+[2026-11-26 16:51:41] job 49434580 finished: COMPLETED
+[2026-11-26 16:51:41] ################ inventory (want rows=240, folded=240 per cell)
+[2026-11-26 16:51:41]   steering_diffmean_hydro_hre_random_gravy_r10_f2.5_n20_dose: rows=240 folded=240 alphas=[ 0.0 1.0 5.0 ]
+[2026-11-26 16:51:41]   steering_diffmean_hydro_hre_random_gravy_r10_f5_n20_dose: rows=240 folded=240 alphas=[ 0.0 1.0 5.0 ]
+[2026-11-26 16:51:41]   steering_diffmean_hydro_hre_random_gravy_r10_f10_n20_dose: rows=240 folded=240 alphas=[ 0.0 1.0 5.0 ]
+[2026-11-26 16:51:41]   steering_diffmean_hydro_hre_random_gravy_r10_f2.5_n20_650m1b: rows=240 folded=240 alphas=[ 0.0 1.0 5.0 ]
+[2026-11-26 16:51:41]   steering_diffmean_hydro_hre_random_gravy_r10_f5_n20_650m1b: rows=240 folded=240 alphas=[ 0.0 1.0 5.0 ]
+[2026-11-26 16:51:41]   steering_diffmean_hydro_hre_random_gravy_r10_f10_n20_650m1b: rows=240 folded=240 alphas=[ 0.0 1.0 5.0 ]
+[2026-11-26 16:51:41] ALL DONE -- the gap-vs-budget read and the horizontal (matched-property) read are
+[2026-11-26 16:51:41] both still to be written; no analysis script exists for this axis yet.

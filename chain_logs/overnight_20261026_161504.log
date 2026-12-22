@@ -1,0 +1,48 @@
+[16:15:10] === stage 0: waiting for the GPS-2 fold already running
+[16:31:15] folded OK: m025 (241 rows)
+[16:31:16] folded OK: m05 (241 rows)
+[16:31:16] === stage 1: the landscape figure, now with the two GPS-2 points
+rule                                   efficacy                  plddt         d(eff) vs random         d(plddt) vs random
+gain ($\nu$=0)           +0.323 [+0.235,+0.416]  65.659 [60.200,70.731] +0.122 [+0.002,+0.244]  -1.749 [-5.105,+1.575]
+gain $\nu$=0.25          +0.319 [+0.246,+0.392]  66.688 [61.018,72.191] +0.118 [+0.005,+0.230]  -0.728 [-4.643,+2.935]
+gain $\nu$=0.5           +0.268 [+0.201,+0.335]  65.793 [60.687,70.462] +0.068 [-0.029,+0.170]  -1.605 [-5.288,+1.919]
+gain $\nu$=1             +0.227 [+0.157,+0.299]  68.834 [63.939,73.563] +0.027 [-0.067,+0.124]  +1.462 [-2.441,+5.600]   <- both axes
+gain $\nu$=2             +0.209 [+0.139,+0.279]  66.787 [61.546,71.904] +0.008 [-0.077,+0.090]  -0.580 [-4.021,+2.957]
+GPS-2 m=0.5              +0.279 [+0.195,+0.367]  66.609 [61.467,71.658] +0.079 [-0.017,+0.172]  -0.757 [-4.612,+2.970]
+GPS-2 m=0.25             +0.305 [+0.237,+0.369]  66.547 [61.506,71.363] +0.104 [+0.012,+0.195]  -0.823 [-4.163,+2.595]
+composite $\lambda$=1    +0.282 [+0.216,+0.349]  64.139 [59.018,69.400] +0.081 [-0.015,+0.178]  -3.211 [-7.495,+1.013]
+composite $\lambda$=3    +0.222 [+0.161,+0.286]  65.359 [59.847,70.737] +0.021 [-0.070,+0.114]  -2.022 [-5.806,+1.676]
+composite $\lambda$=10   +0.252 [+0.181,+0.320]  64.811 [59.013,70.212] +0.051 [-0.047,+0.148]  -2.559 [-7.407,+2.242]
+random                   +0.200 [+0.117,+0.282]  67.413 [62.228,72.274] +0.000 [+0.000,+0.000]  +0.000 [+0.000,+0.000]
+relatedness              +0.250 [+0.183,+0.317]  61.061 [55.843,66.312] +0.048 [-0.037,+0.134]  -6.330 [-9.809,-2.920]
+off-manifold             +0.225 [+0.168,+0.285]  68.054 [63.189,72.772] +0.025 [-0.052,+0.107]  +0.666 [-3.370,+5.050]   <- both axes
+
+--- 'both axes' marks a POSITIVE POINT ESTIMATE on each against random, which
+--- is necessary and nowhere near sufficient: read the intervals, and §39.1's
+--- matched-efficacy regression for the verdict. Height here is partly a trade.
+
+[landscape] wrote docs/figures/selector_landscape.png
+[16:31:20] === stage: generating repair at R8xT4
+[16:31:21] repair -> job 48086367
+[16:57:29] repair generated 241 rows; folding
+[drain] submitted job 48088920 for 1 cell(s)
+[drain] job 48088920 finished the list
+[drain] done: every cell folded.
+[17:09:31] repair folded OK
+[17:09:31] === stage: generating interaction at R8xT4
+[17:09:31] interaction -> job 48089566
+[17:22:36] interaction generated 241 rows; folding
+[drain] submitted job 48091006 for 1 cell(s)
+[drain] job 48091006 finished the list
+[drain] done: every cell folded.
+[17:35:39] interaction folded OK
+[17:35:39] === done. Cells on disk:
+runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_gain_gravy_r8_t4_n20
+runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_gain_gravy_r8_t4_n20_m025
+runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_gain_gravy_r8_t4_n20_m05
+runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_gain_gravy_r8_t4_n20_nu025
+runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_gain_gravy_r8_t4_n20_nu05
+runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_gain_gravy_r8_t4_n20_nu1
+runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_gain_gravy_r8_t4_n20_nu2
+runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_interaction_gravy_r8_t4_n20
+runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_repair_gravy_r8_t4_n20

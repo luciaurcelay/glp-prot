@@ -9,7 +9,7 @@
 #
 # Extraction (run ONCE, any cell — they share store_dir):
 #   sbatch --account=ehpc394 --qos=acc_ehpc --time=08:00:00 \
-#     scripts/cluster/submit_extract_activations.sh configs/esm650m_100m_4096_d6.yaml 600000
+#     launchers/submit_extract_activations.sh configs/esm650m_100m_4096_d6.yaml 600000
 #   (auto-excludes the eval set via swissprot_annotated_eval_20000.tsv; writes train_manifest.json)
 
 device: cuda

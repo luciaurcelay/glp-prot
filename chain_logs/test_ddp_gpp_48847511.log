@@ -1,0 +1,39 @@
+unload bsc/1.0 (PATH, MANPATH)
+Set INTEL compilers as MPI wrappers backend
+load impi/2021.16 (PATH, MANPATH, LD_LIBRARY_PATH)
+load mkl/2025.2 (LD_LIBRARY_PATH)
+load HDF5/1.14.1-2 (PATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
+CPLUS_INCLUDE_PATH, HDF5_DIR, HDF5_ROOT) 
+load PYTHON/3.11.5 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH,
+PKG_CONFIG_PATH, C_INCLUDE_PATH, CPLUS_INCLUDE_PATH, PYTHONHOME, PYTHONPATH) 
+load CUDA/12.4 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
+CPLUS_INCLUDE_PATH, CUDA_HOME, CUDA_VERSION, CUDA_INC, CUDA_INSTALL_PATH) 
+[env_mn5] repo=/gpfs/home/bsc/bsc070332/projects/glp-prot  data_root=/gpfs/scratch/bsc70/bsc070332/glp-prot-data  runs_root=/gpfs/projects/bsc70/bsc070332/glp-prot-runs  python=/gpfs/home/bsc/bsc070332/envs/glpprot_venv/bin/python  device_check=False
+1 allreduce [2.0, 2.0, 2.0]
+0 allreduce [2.0, 2.0, 2.0]
+1 ddp ok
+0 ddp ok
+============================= test session starts ==============================
+platform linux -- Python 3.11.5, pytest-9.1.1, pluggy-1.6.0 -- /gpfs/home/bsc/bsc070332/envs/glpprot_venv/bin/python
+rootdir: /gpfs/home/bsc/bsc070332/projects/glp-prot
+configfile: pyproject.toml
+plugins: anyio-4.14.2, jaxtyping-0.3.11, typeguard-4.6.0
+collecting ... collected 15 items
+
+tests/test_stream_ddp.py::test_ranks_partition_each_global_batch_with_identical_cursors PASSED [  6%]
+tests/test_stream_ddp.py::test_indivisible_batch_is_rejected PASSED      [ 13%]
+tests/test_stream_ddp.py::test_ddp_trains_checkpoints_and_resumes_single_process PASSED [ 20%]
+tests/test_producer_consumer.py::test_every_row_is_seen_exactly_once_across_shards PASSED [ 26%]
+tests/test_producer_consumer.py::test_resume_from_cursor_continues_exactly PASSED [ 33%]
+tests/test_producer_consumer.py::test_uncommitted_shard_is_replayed_after_producer_restart PASSED [ 40%]
+tests/test_producer_consumer.py::test_producer_recovers_when_state_write_was_lost PASSED [ 46%]
+tests/test_producer_consumer.py::test_full_buffer_blocks_until_a_shard_is_released PASSED [ 53%]
+tests/test_producer_consumer.py::test_missing_shard_is_an_error_not_a_silent_skip PASSED [ 60%]
+tests/test_producer_consumer.py::test_fit_stream_stops_saves_and_resumes_to_completion PASSED [ 66%]
+tests/test_producer_consumer.py::test_eval_sequences_are_dropped_by_content_not_accession PASSED [ 73%]
+tests/test_trainer_resume.py::test_resume_continues_from_checkpoint_step PASSED [ 80%]
+tests/test_trainer_resume.py::test_resume_refuses_on_total_steps_mismatch PASSED [ 86%]
+tests/test_trainer_resume.py::test_corrupt_checkpoint_falls_back_to_fresh_start PASSED [ 93%]
+tests/test_trainer_resume.py::test_atomic_save_leaves_no_tmp_and_is_loadable PASSED [100%]
+
+============================== 15 passed in 8.93s ==============================

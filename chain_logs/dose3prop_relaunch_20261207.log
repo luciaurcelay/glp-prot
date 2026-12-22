@@ -1,0 +1,51 @@
+[2026-12-07 12:04:47] preflight ok: configs, both 1B checkpoints, four contrasts, launchers, both eval stores
+[2026-12-07 12:04:47] ################ stage: 8M/1B, property charge, cells 10:1% 10:2.5% 10:5% 10:10%, rule random, both arms
+[2026-12-07 12:04:47] gen/8m1b/charge (attempt 1) -> job 49829148
+[2026-12-07 12:07:48] job 49829148 finished: COMPLETED
+[2026-12-07 12:07:48] ################ stage: 8M/1B, property instability, cells 10:1% 10:2.5% 10:5% 10:10%, rule random, both arms
+[2026-12-07 12:07:48] gen/8m1b/instability (attempt 1) -> job 49829236
+[2026-12-07 12:23:52] job 49829236 finished: COMPLETED
+[2026-12-07 12:23:52] gate ok: steering_diffmean_charge_hre_random_charge_r10_f5_n20_8m1b_prior1b is a fractional random charge cell (mask_fraction 0.05)
+[2026-12-07 12:23:52] ################ folding 8m batch 1: runs/esm8m_1b_stream_d24_steer/steering_diffmean_charge_hre_random_charge_r10_f1_n20_8m1b_prior1b runs/esm8m_1b_stream_d24_steer/steering_diffmean_charge_hre_random_charge_r10_f2.5_n20_8m1b_prior1b
+[2026-12-07 12:23:52] fold/8m/1 (attempt 1) -> job 49829937
+[2026-12-07 12:38:53] job 49829937 finished: COMPLETED
+[2026-12-07 12:38:53] ################ folding 8m batch 2: runs/esm8m_1b_stream_d24_steer/steering_diffmean_charge_hre_random_charge_r10_f5_n20_8m1b_prior1b runs/esm8m_1b_stream_d24_steer/steering_diffmean_charge_hre_random_charge_r10_f10_n20_8m1b_prior1b
+[2026-12-07 12:38:53] fold/8m/2 (attempt 1) -> job 49830422
+[2026-12-07 13:43:10] job 49830422 finished: COMPLETED
+[2026-12-07 13:43:10] ################ folding 8m batch 3: runs/esm8m_1b_stream_d24_steer/steering_diffmean_instability_hre_random_instability_r10_f1_n20_8m1b_prior1b runs/esm8m_1b_stream_d24_steer/steering_diffmean_instability_hre_random_instability_r10_f2.5_n20_8m1b_prior1b
+[2026-12-07 13:43:10] fold/8m/3 (attempt 1) -> job 49831855
+[2026-12-07 14:40:19] job 49831855 finished: COMPLETED
+[2026-12-07 14:40:19] ################ folding 8m batch 4: runs/esm8m_1b_stream_d24_steer/steering_diffmean_instability_hre_random_instability_r10_f5_n20_8m1b_prior1b runs/esm8m_1b_stream_d24_steer/steering_diffmean_instability_hre_random_instability_r10_f10_n20_8m1b_prior1b
+[2026-12-07 14:40:19] fold/8m/4 (attempt 1) -> job 49833197
+[2026-12-07 15:31:31] job 49833197 finished: COMPLETED
+[2026-12-07 15:31:31] ################ stage: 650M/1B, property charge, cell 10:1%, rule random
+[2026-12-07 15:31:31] gen/650m/charge/10:1% (attempt 1) -> job 49834236
+[2026-12-07 15:53:37] job 49834236 finished: COMPLETED
+[2026-12-07 15:53:37] gate ok: steering_diffmean_charge_hre_random_charge_r10_f1_n20_650m1b is a fractional random charge cell (mask_fraction 0.01)
+[2026-12-07 15:53:37] ################ stage: 650M/1B, property charge, cell 10:2.5%, rule random
+[2026-12-07 15:53:37] gen/650m/charge/10:2.5% (attempt 1) -> job 49834799
+[2026-12-07 16:26:43] job 49834799 finished: COMPLETED
+[2026-12-07 16:26:43] ################ stage: 650M/1B, property charge, cell 10:5%, rule random
+[2026-12-07 16:26:43] gen/650m/charge/10:5% (attempt 1) -> job 49835831
+[2026-12-07 16:58:50] job 49835831 finished: COMPLETED
+[2026-12-07 16:58:50] ################ stage: 650M/1B, property charge, cell 10:10%, rule random
+[2026-12-07 16:58:50] gen/650m/charge/10:10% (attempt 1) -> job 49837493
+[2026-12-07 17:34:56] job 49837493 finished: COMPLETED
+[2026-12-07 17:34:56] ################ stage: 650M/1B, property instability, cell 10:1%, rule random
+[2026-12-07 17:34:56] gen/650m/instability/10:1% (attempt 1) -> job 49838857
+[2026-12-07 18:04:02] job 49838857 finished: COMPLETED
+[2026-12-07 18:04:02] ################ stage: 650M/1B, property instability, cell 10:2.5%, rule random
+[2026-12-07 18:04:02] gen/650m/instability/10:2.5% (attempt 1) -> job 49839975
+[2026-12-07 18:40:07] job 49839975 finished: COMPLETED
+[2026-12-07 18:40:07] ################ stage: 650M/1B, property instability, cell 10:5%, rule random
+[2026-12-07 18:40:07] gen/650m/instability/10:5% (attempt 1) -> job 49841154
+[2026-12-07 19:16:13] job 49841154 finished: COMPLETED
+[2026-12-07 19:16:13] ################ stage: 650M/1B, property instability, cell 10:10%, rule random
+[2026-12-07 19:16:13] gen/650m/instability/10:10% (attempt 1) -> job 49843202
+[2026-12-07 19:49:19] job 49843202 finished: COMPLETED
+[2026-12-07 19:49:19] ################ folding 650m batch 1: runs/esm650m_1b_stream_d24_steer/steering_diffmean_charge_hre_random_charge_r10_f1_n20_650m1b runs/esm650m_1b_stream_d24_steer/steering_diffmean_charge_hre_random_charge_r10_f2.5_n20_650m1b
+[2026-12-07 19:49:19] fold/650m/1 (attempt 1) -> job 49844730
+[2026-12-08 04:19:33] resumed by chain_resume_20261208.sh: the six missing 650M
+[2026-12-08 04:19:33] fold cells are folded 560/560; all 16 cells complete.
+[2026-12-08 04:19:33] ALL DONE -- then: the 2x3 (rows = host, cols = property) off
+[2026-12-08 04:19:33] plot_so3_matched_budget.py, which needs a --property/--grid axis first.

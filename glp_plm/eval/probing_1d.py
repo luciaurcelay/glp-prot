@@ -21,7 +21,7 @@ within a protein that has it, the "proxy problem" for per-residue probing.
 from __future__ import annotations
 
 from dataclasses import dataclass, asdict
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 import numpy as np
 
@@ -172,6 +172,78 @@ def probe_concept(F_train: np.ndarray, y_train: np.ndarray,
         feature_index=int(cand[best]),
         n_train=int(len(y_train)), n_test=int(len(y_test)),
         n_pos_train=int(y_train.sum()), n_pos_test=int(y_test.sum()), u=u,
+    )
+
+
+# --------------------------------------------------------------------------- #
+#  k-feature (joint) probe — R^2-insufficiency follow-up
+#
+# `falsification.py`'s R^2 asks whether a winning meta-neuron's activation is
+# reconstructible from the FULL SAE dictionary — a UNIT-level question. Low R^2
+# there doesn't settle whether the CONCEPT is in the dictionary: the slice of the
+# meta-neuron that correlates with the concept could still lie in the SAE's span
+# while the R^2 is dragged down by the rest of the unit's variance. This asks the
+# concept-level question directly: can a joint (not per-feature) logistic
+# regression over the SAE's own top-k candidates (k=2,5,10,20) match GLP's probing
+# AUC? Same ranking/fit machinery as `probe_concept`, one multi-feature model
+# instead of scoring each of the top-`topk` candidates 1-D and keeping the best.
+# --------------------------------------------------------------------------- #
+@dataclass
+class ProbeResultTopK:
+    concept: str
+    method: str
+    k: int
+    val_auc: float
+    test_auc: float
+    feature_indices: List[int]
+    n_train: int
+    n_test: int
+    n_pos_train: int
+    n_pos_test: int
+
+    def to_dict(self) -> Dict:
+        return asdict(self)
+
+
+def _fit_topk(X_tr, y_tr, X_te, y_te, seed: int):
+    import warnings
+
+    from sklearn.linear_model import LogisticRegressionCV
+    from sklearn.metrics import roc_auc_score
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+
+    pipe = make_pipeline(
+        StandardScaler(),
+        LogisticRegressionCV(Cs=CS_GRID, cv=5, scoring="roc_auc", max_iter=1000,
+                             random_state=seed, penalty="l2", n_jobs=1),
+    )
+    with warnings.catch_warnings(), np.errstate(divide="ignore", over="ignore",
+                                                under="ignore", invalid="ignore"):
+        warnings.simplefilter("ignore")
+        pipe.fit(X_tr, y_tr)
+        proba = pipe.predict_proba(X_te)[:, 1]
+    clf = pipe["logisticregressioncv"]
+    best_c_idx = int(np.where(np.array(clf.Cs_) == clf.C_[0])[0][0])
+    val_auc = float(clf.scores_[1].mean(axis=0)[best_c_idx])
+    test_auc = float(roc_auc_score(y_te, proba))
+    return val_auc, test_auc
+
+
+def probe_concept_topk(F_train: np.ndarray, y_train: np.ndarray,
+                       F_test: np.ndarray, y_test: np.ndarray,
+                       concept: str, method: str, k: int,
+                       seed: int = 42) -> ProbeResultTopK:
+    """Fit ONE joint logistic regression on the top-`k` candidates (ranked by
+    `topk_filter`'s |mean_pos - mean_neg| on TRAIN, same statistic `probe_concept`
+    uses) instead of the best of `topk` 1-D fits."""
+    cand = topk_filter(F_train, y_train, k)
+    val_auc, test_auc = _fit_topk(F_train[:, cand], y_train, F_test[:, cand], y_test, seed)
+    return ProbeResultTopK(
+        concept=concept, method=method, k=int(k),
+        val_auc=val_auc, test_auc=test_auc, feature_indices=cand.tolist(),
+        n_train=int(len(y_train)), n_test=int(len(y_test)),
+        n_pos_train=int(y_train.sum()), n_pos_test=int(y_test.sum()),
     )
 
 

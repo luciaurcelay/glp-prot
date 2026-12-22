@@ -1,0 +1,3 @@
+[2026-12-01 10:19:37] preflight ok: configs, contrast, helpers, existing 650M f10 cell, folded random counterparts
+[2026-12-01 10:19:37] ################ stage 1: 8M/1B, cells 10:2.5% 10:5% 10:10%, rule off_manifold, both arms
+[2026-12-01 10:19:38] sbatch refused (attempt 1): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 

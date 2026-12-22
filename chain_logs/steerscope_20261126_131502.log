@@ -1,0 +1,21 @@
+[2026-11-26 13:15:02] preflight ok: config, contrast, checkpoint, scaler, cell-tag helper, reference cell, flag
+[2026-11-26 13:15:02] ################ cell off4 -> hre_random_gravy_r8_t4_n20_650m1b_off4
+[2026-11-26 13:15:02] sbatch refused (attempt 1): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-11-26 13:20:02] sbatch refused (attempt 2): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-11-26 13:25:03] gen/off4 -> job 49429526
+[2026-11-26 13:51:10] job 49429526 finished: COMPLETED
+[2026-11-26 13:51:10] ################ cell rnd4 -> hre_random_gravy_r8_t4_n20_650m1b_rnd4
+[2026-11-26 13:51:10] gen/rnd4 -> job 49430234
+[2026-11-26 14:10:15] job 49430234 finished: COMPLETED
+[2026-11-26 14:10:15] ################ cell sall -> hre_random_gravy_r8_t4_n20_650m1b_sall
+[2026-11-26 14:10:15] gen/sall -> job 49430841
+[2026-11-26 14:31:30] job 49430841 finished: COMPLETED
+[2026-11-26 14:31:30] ################ folding 3 cells: runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_650m1b_off4 runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_650m1b_rnd4 runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_650m1b_sall
+[2026-11-26 14:31:30] fold -> job 49431567
+[2026-11-26 14:41:31] job 49431567 finished: FAILED
+[2026-11-26 14:41:31] WARNING: fold not COMPLETED (continuing; both stages resume)
+[2026-11-26 14:41:31] ################ inventory (want rows=240, folded=240 per cell)
+[2026-11-26 14:41:31]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_650m1b_off4: rows=0 folded=0  [scope/sel/m: ]
+[2026-11-26 14:41:31]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_650m1b_rnd4: rows=0 folded=0  [scope/sel/m: ]
+[2026-11-26 14:41:31]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_650m1b_sall: rows=240 folded=0  [scope/sel/m: all all None]
+[2026-11-26 14:41:31] ALL DONE

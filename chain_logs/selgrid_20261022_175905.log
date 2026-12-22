@@ -1,0 +1,97 @@
+[grid] property=charge selection=off_manifold: waiting for a free slot
+[grid] charge/off_manifold -> job 47803363
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_off_manifold_charge_r4_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_off_manifold_charge_r4_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_off_manifold_charge_r4_t8_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_off_manifold_charge_r8_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_off_manifold_charge_r8_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_off_manifold_charge_r8_t8_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_off_manifold_charge_r16_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_off_manifold_charge_r16_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_off_manifold_charge_r16_t8_n20 -- not queued for folding
+[grid] charge/off_manifold generated; 0 cell(s) queued for folding so far
+[grid] property=charge selection=random: waiting for a free slot
+[grid] charge/random -> job 47805504
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_charge_r4_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_charge_r4_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_charge_r4_t8_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_charge_r8_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_charge_r8_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_charge_r8_t8_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_charge_r16_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_charge_r16_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_charge_r16_t8_n20 -- not queued for folding
+[grid] charge/random generated; 0 cell(s) queued for folding so far
+[grid] property=charge selection=relatedness: waiting for a free slot
+[grid] charge/relatedness -> job 47806330
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_relatedness_charge_r4_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_relatedness_charge_r4_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_relatedness_charge_r4_t8_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_relatedness_charge_r8_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_relatedness_charge_r8_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_relatedness_charge_r8_t8_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_relatedness_charge_r16_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_relatedness_charge_r16_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_relatedness_charge_r16_t8_n20 -- not queued for folding
+[grid] charge/relatedness generated; 0 cell(s) queued for folding so far
+[grid] property=charge selection=composite: waiting for a free slot
+[grid] charge/composite -> job 47807276
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_composite_charge_r4_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_composite_charge_r4_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_composite_charge_r4_t8_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_composite_charge_r8_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_composite_charge_r8_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_composite_charge_r8_t8_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_composite_charge_r16_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_composite_charge_r16_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_composite_charge_r16_t8_n20 -- not queued for folding
+[grid] charge/composite generated; 0 cell(s) queued for folding so far
+[grid] property=instability selection=off_manifold: waiting for a free slot
+[grid] instability/off_manifold -> job 47808679
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_off_manifold_instability_r4_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_off_manifold_instability_r4_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_off_manifold_instability_r4_t8_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_off_manifold_instability_r8_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_off_manifold_instability_r8_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_off_manifold_instability_r8_t8_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_off_manifold_instability_r16_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_off_manifold_instability_r16_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_off_manifold_instability_r16_t8_n20 -- not queued for folding
+[grid] instability/off_manifold generated; 0 cell(s) queued for folding so far
+[grid] property=instability selection=random: waiting for a free slot
+[grid] instability/random -> job 47809859
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_instability_r4_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_instability_r4_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_instability_r4_t8_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_instability_r8_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_instability_r8_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_instability_r8_t8_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_instability_r16_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_instability_r16_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_instability_r16_t8_n20 -- not queued for folding
+[grid] instability/random generated; 0 cell(s) queued for folding so far
+[grid] property=instability selection=relatedness: waiting for a free slot
+[grid] instability/relatedness -> job 47810866
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_relatedness_instability_r4_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_relatedness_instability_r4_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_relatedness_instability_r4_t8_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_relatedness_instability_r8_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_relatedness_instability_r8_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_relatedness_instability_r8_t8_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_relatedness_instability_r16_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_relatedness_instability_r16_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_relatedness_instability_r16_t8_n20 -- not queued for folding
+[grid] instability/relatedness generated; 0 cell(s) queued for folding so far
+[grid] property=instability selection=composite: waiting for a free slot
+[grid] instability/composite -> job 47811788
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_composite_instability_r4_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_composite_instability_r4_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_composite_instability_r4_t8_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_composite_instability_r8_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_composite_instability_r8_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_composite_instability_r8_t8_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_composite_instability_r16_t2_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_composite_instability_r16_t4_n20 -- not queued for folding
+[grid] WARNING: no generation CSV at runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_composite_instability_r16_t8_n20 -- not queued for folding
+[grid] instability/composite generated; 0 cell(s) queued for folding so far
+[grid] nothing generated -- not folding.

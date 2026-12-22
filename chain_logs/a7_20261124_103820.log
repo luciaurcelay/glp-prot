@@ -1,0 +1,29 @@
+[2026-11-24 10:38:20] ################ 8M generation, rule=random, alphas 0,0.25,0.5,1,2,3,5
+[2026-11-24 10:38:20] gen/8m/random -> job 49370057
+[2026-11-24 11:30:29] job 49370057 finished: COMPLETED
+[2026-11-24 11:30:29] ################ 8M generation, rule=off_manifold, alphas 0,0.25,0.5,1,2,3,5
+[2026-11-24 11:30:29] gen/8m/off_manifold -> job 49371148
+[2026-11-24 11:48:33] job 49371148 finished: COMPLETED
+[2026-11-24 11:48:33] ################ 8M folding: runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_a7 runs/uniref50_500m_4096_d24_steering/steering_diffmean_hydro_hre_off_manifold_gravy_r8_t4_n20_a7
+[2026-11-24 11:48:33] fold/8m -> job 49371837
+[2026-11-24 12:14:04] job 49371837 finished: COMPLETED
+[2026-11-24 12:14:04] ################ 650M-100M generation, rules random off_manifold, alphas 0,0.25,0.5,1,2,3,5
+[2026-11-24 12:14:04] gen/650m-100m -> job 49372278
+[2026-11-24 12:59:19] job 49372278 finished: COMPLETED
+[2026-11-24 12:59:19] ################ 650M-100M folding: runs/esm650m_100m_4096_d24_steer/steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_650m_a7 runs/esm650m_100m_4096_d24_steer/steering_diffmean_hydro_hre_off_manifold_gravy_r8_t4_n20_650m_a7
+[2026-11-24 12:59:19] fold/650m-100m -> job 49373557
+[2026-11-24 13:19:21] job 49373557 finished: COMPLETED
+[2026-11-24 13:19:21] ################ 650M-1B generation, rules random off_manifold, alphas 0,0.25,0.5,1,2,3,5
+[2026-11-24 13:19:21] gen/650m-1b -> job 49373924
+[2026-11-24 13:37:24] job 49373924 finished: COMPLETED
+[2026-11-24 13:37:24] ################ 650M-1B folding: runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_650m1b_a7 runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_hre_off_manifold_gravy_r8_t4_n20_650m1b_a7
+[2026-11-24 13:37:24] fold/650m-1b -> job 49374740
+[2026-11-24 13:55:27] job 49374740 finished: COMPLETED
+[2026-11-24 13:55:27] ################ inventory
+[2026-11-24 13:55:27]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_a7: rows=80 folded=80 alphas=[ 0.0 ]
+[2026-11-24 13:55:27]   steering_diffmean_hydro_hre_off_manifold_gravy_r8_t4_n20_a7: rows=80 folded=80 alphas=[ 0.0 ]
+[2026-11-24 13:55:27]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_650m_a7: rows=80 folded=80 alphas=[ 0.0 ]
+[2026-11-24 13:55:27]   steering_diffmean_hydro_hre_off_manifold_gravy_r8_t4_n20_650m_a7: rows=80 folded=80 alphas=[ 0.0 ]
+[2026-11-24 13:55:27]   steering_diffmean_hydro_hre_random_gravy_r8_t4_n20_650m1b_a7: rows=80 folded=80 alphas=[ 0.0 ]
+[2026-11-24 13:55:27]   steering_diffmean_hydro_hre_off_manifold_gravy_r8_t4_n20_650m1b_a7: rows=80 folded=80 alphas=[ 0.0 ]
+[2026-11-24 13:55:27] ALL DONE -- read with: python scripts/plots/plot_cell_tradeoff_by_alpha.py (needs the new tags wired in)

@@ -1,0 +1,75 @@
+{
+ "config": "configs/esm650m_100m_4096_d24.yaml",
+ "arm": "glp",
+ "split": "test",
+ "n_shards": 1,
+ "n_proteins": 2416,
+ "n_residues": 630034,
+ "n_concepts": 224,
+ "all_columns": false,
+ "n_probed_concepts": 110,
+ "draws": 1,
+ "seed": 0,
+ "u_random": 0.9,
+ "top_proteins": 20,
+ "n_random_proteins": 50,
+ "n_perm": 10,
+ "null_kind": "circular",
+ "note": "best_* is a MAX over concepts: read it against null_best_global_auc_*, never against 0.5. own_* is confirmatory (concept given) and its null IS 0.5. *_top_proteins_* selects proteins on activation; *_random_proteins_* and *_global_* do not.",
+ "winner_best": {
+  "n": 110,
+  "global_auc": 0.9702265572994918,
+  "global_ap": 0.06865353389701848,
+  "random_proteins_auc": 0.8944582426286877,
+  "top_proteins_auc": 0.8806906402058169,
+  "null_best_global_auc": 0.883592801381839,
+  "z_mean": 1.2738924515592733,
+  "frac_best_is_composition": 0.01818181818181818
+ },
+ "winner_bestbio": {
+  "n": 110,
+  "global_auc": 0.9700379293020334,
+  "global_ap": 0.050499222362574495,
+  "random_proteins_auc": 0.8941563612095226,
+  "top_proteins_auc": 0.8718529098506922,
+  "null_bestbio_global_auc": 0.883592801381839,
+  "z_mean": 1.2704748593184547
+ },
+ "random_best": {
+  "n": 1000,
+  "global_auc": 0.96064212991493,
+  "global_ap": 0.009930999003635609,
+  "random_proteins_auc": 0.8903110426793003,
+  "top_proteins_auc": 0.8152399168059877,
+  "null_best_global_auc": 0.8847563837009945,
+  "z_mean": 1.160337338489463,
+  "frac_best_is_composition": 0.0
+ },
+ "random_bestbio": {
+  "n": 1000,
+  "global_auc": 0.96064212991493,
+  "global_ap": 0.009930999003635609,
+  "random_proteins_auc": 0.8903110426793003,
+  "top_proteins_auc": 0.8152399168059877,
+  "null_bestbio_global_auc": 0.8847563837009945,
+  "z_mean": 1.160337338489463
+ },
+ "winners_own_concept_own_u": {
+  "n": 110,
+  "global_auc": 0.4490530799174498,
+  "global_ap": 0.08421681391049754,
+  "random_proteins_auc": 0.4659671744142197,
+  "top_proteins_auc": 0.7169458097836457,
+  "frac_global_above_chance": 0.44545454545454544,
+  "probe_test_auc_mean": 0.9320338685391739
+ },
+ "winners_own_concept_matched_u": {
+  "n": 110,
+  "global_auc": 0.47150440518492714,
+  "global_ap": 0.0750041445071385,
+  "random_proteins_auc": 0.4870924798757781,
+  "top_proteins_auc": 0.7475634615085481,
+  "frac_global_above_chance": 0.4636363636363636,
+  "probe_test_auc_mean": 0.9320338685391739
+ }
+}

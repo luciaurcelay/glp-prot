@@ -194,7 +194,7 @@ def load(run_dir: Path, csv_name: Optional[str]) -> Tuple[List[dict], List[dict]
             raise SystemExit(f"no generation CSV found in {run_dir}")
     side = run_dir / "fold_confidence.csv"
     if not side.exists():
-        raise SystemExit(f"{side} missing — run scripts/cluster/submit_fold.sh on this run first")
+        raise SystemExit(f"{side} missing — run launchers/submit_fold.sh on this run first")
 
     gen = {r["sample_id"]: r for r in csv.DictReader(open(gen_path))}
     folds = list(csv.DictReader(open(side)))
@@ -340,7 +340,7 @@ def main():
     # optimisation vocabulary over a filtered line plot. And the trade-off they were drawn to
     # show does not exist here: structural confidence is flat across alpha and arm, so the
     # second axis carried noise and the figures were unreadable. The claims are made instead
-    # by scripts/plot_steering_report.py (divergence, baseline drift, stacked dose-response),
+    # by scripts/plots/plot_steering_report.py (divergence, baseline drift, stacked dose-response),
     # where the flat naturalness panel IS the dominance statement.
     style.apply_style()
     import matplotlib.pyplot as plt

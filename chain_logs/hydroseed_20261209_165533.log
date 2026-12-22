@@ -1,0 +1,18 @@
+[2026-12-09 16:55:33] replicate of 8M/1B/norep hydrophobicity, seed 1, alphas 0,1,5
+[2026-12-09 16:55:33] sbatch refused (attempt 1): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-09 16:58:33] sbatch refused (attempt 2): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-09 17:01:33] sbatch refused (attempt 3): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-09 17:04:33] sbatch refused (attempt 4): sbatch: error: QOSMaxSubmitJobPerUserLimit sbatch: error: Batch job submission failed: Job violates accounting/QOS policy (job submit limit, user's size and/or time limits) 
+[2026-12-09 17:07:33] gen attempt 1 -> job 49924815
+[2026-12-09 17:19:34] job 49924815 finished: COMPLETED
+[2026-12-09 17:19:34] all four cells complete
+[2026-12-09 17:19:34] fold batch 1 -> job 49925046
+[2026-12-09 17:49:39] job 49925046 finished: COMPLETED
+[2026-12-09 17:49:40] fold batch 2 -> job 49925696
+[2026-12-09 18:23:45] job 49925696 finished: COMPLETED
+[2026-12-09 18:23:45] ################ inventory
+[2026-12-09 18:23:45]   steering_diffmean_hydro_mwin_random_gravy_r10_m01_n20_norep_8m1b_prior1b_s1: rows=240 folded=240
+[2026-12-09 18:23:45]   steering_diffmean_hydro_mwin_random_gravy_r10_m025_n20_norep_8m1b_prior1b_s1: rows=240 folded=240
+[2026-12-09 18:23:45]   steering_diffmean_hydro_mwin_random_gravy_r10_m05_n20_norep_8m1b_prior1b_s1: rows=240 folded=240
+[2026-12-09 18:23:45]   steering_diffmean_hydro_mwin_random_gravy_r10_m10_n20_norep_8m1b_prior1b_s1: rows=240 folded=240
+[2026-12-09 18:23:45] ALL DONE -- compare against the seed-0 cells with the paired contrast, not the bands

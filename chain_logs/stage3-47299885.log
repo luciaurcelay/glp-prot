@@ -1,0 +1,51 @@
+unload bsc/1.0 (PATH, MANPATH)
+Set INTEL compilers as MPI wrappers backend
+load impi/2021.16 (PATH, MANPATH, LD_LIBRARY_PATH)
+load mkl/2025.2 (LD_LIBRARY_PATH)
+load HDF5/1.14.1-2 (PATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
+CPLUS_INCLUDE_PATH, HDF5_DIR, HDF5_ROOT) 
+load PYTHON/3.11.5 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH,
+PKG_CONFIG_PATH, C_INCLUDE_PATH, CPLUS_INCLUDE_PATH, PYTHONHOME, PYTHONPATH) 
+load CUDA/12.4 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
+CPLUS_INCLUDE_PATH, CUDA_HOME, CUDA_VERSION, CUDA_INC, CUDA_INSTALL_PATH) 
+[env_mn5] repo=/gpfs/home/bsc/bsc070332/projects/glp-prot  data_root=/gpfs/scratch/bsc70/bsc070332/glp-prot-data  runs_root=/gpfs/projects/bsc70/bsc070332/glp-prot-runs  python=/gpfs/home/bsc/bsc070332/envs/glpprot_venv/bin/python  device_check=True
+[chain] stage 3: SMOKE: all new flags, n=2 (expected to produce nothing usable)
+[chain] + launchers/submit_steering.sh B smoke_mf1 configs/configs_lucia/esm8m_500m_4096_d24.yaml 0\,1 2 --property gravy --mahalanobis --mahalanobis-tau p95 --mahalanobis-filter-tau p99 --select-by glp --n-candidates 2 --candidate-select-by glp --no-fold 
+unload CUDA/12.4 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
+CPLUS_INCLUDE_PATH, CUDA_HOME, CUDA_VERSION, CUDA_INC, CUDA_INSTALL_PATH) 
+unload PYTHON/3.11.5 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH,
+PKG_CONFIG_PATH, C_INCLUDE_PATH, CPLUS_INCLUDE_PATH, PYTHONHOME, PYTHONPATH) 
+unload HDF5/1.14.1-2 (PATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
+CPLUS_INCLUDE_PATH, HDF5_DIR, HDF5_ROOT) 
+remove mkl/2025.2 (LD_LIBRARY_PATH)
+remove impi/2021.16 (PATH, MANPATH, LD_LIBRARY_PATH)
+Set INTEL compilers as MPI wrappers backend
+load impi/2021.16 (PATH, MANPATH, LD_LIBRARY_PATH)
+load mkl/2025.2 (LD_LIBRARY_PATH)
+load HDF5/1.14.1-2 (PATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
+CPLUS_INCLUDE_PATH, HDF5_DIR, HDF5_ROOT) 
+load PYTHON/3.11.5 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH,
+PKG_CONFIG_PATH, C_INCLUDE_PATH, CPLUS_INCLUDE_PATH, PYTHONHOME, PYTHONPATH) 
+load CUDA/12.4 (PATH, MANPATH, LD_LIBRARY_PATH, LIBRARY_PATH, C_INCLUDE_PATH,
+CPLUS_INCLUDE_PATH, CUDA_HOME, CUDA_VERSION, CUDA_INC, CUDA_INSTALL_PATH) 
+[env_mn5] repo=/gpfs/home/bsc/bsc070332/projects/glp-prot  data_root=/gpfs/scratch/bsc70/bsc070332/glp-prot-data  runs_root=/gpfs/projects/bsc70/bsc070332/glp-prot-runs  python=/gpfs/home/bsc/bsc070332/envs/glpprot_venv/bin/python  device_check=True
+[env_mn5] launch 47299885 -> /gpfs/projects/bsc70/bsc070332/glp-prot-runs/uniref50_500m_4096_d24_steering/launches/47299885  (ledger: /gpfs/projects/bsc70/bsc070332/glp-prot-runs/uniref50_500m_4096_d24_steering/launches.jsonl)
+Traceback (most recent call last):
+  File "/gpfs/home/bsc/bsc070332/projects/glp-prot/scripts/run_steering.py", line 2890, in <module>
+    main()
+  File "/gpfs/home/bsc/bsc070332/projects/glp-prot/scripts/run_steering.py", line 1906, in main
+    scaler = Scaler.load(args.scaler or ckpt_dir / "rep_statistics.pt").to(device)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/gpfs/home/bsc/bsc070332/projects/glp-prot/glp_plm/diffusion/scaler.py", line 47, in load
+    d = torch.load(str(path), map_location="cpu")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/torch/serialization.py", line 1479, in load
+    with _open_file_like(f, "rb") as opened_file:
+         ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/torch/serialization.py", line 759, in _open_file_like
+    return _open_file(name_or_buffer, mode)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/gpfs/home/bsc/bsc070332/envs/glpprot_venv/lib/python3.11/site-packages/torch/serialization.py", line 740, in __init__
+    super().__init__(open(name, mode))
+                     ^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/gpfs/projects/bsc70/bsc070332/glp-prot-runs/uniref50_500m_4096_d24_steering/checkpoints/rep_statistics.pt'

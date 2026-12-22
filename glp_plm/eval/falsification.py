@@ -58,6 +58,28 @@ def regress_on_sae_dict(sae_feats_train: np.ndarray, target_train: np.ndarray,
     return float(r2_score(target_test, pred))
 
 
+def regress_on_sae_dict_multi(sae_feats_train: np.ndarray, targets_train: np.ndarray,
+                              sae_feats_test: np.ndarray, targets_test: np.ndarray
+                              ) -> np.ndarray:
+    """`regress_on_sae_dict` for many targets that share ONE design matrix — the whole
+    point of batching. RidgeCV with cv=None picks alpha by leave-one-out GCV from a
+    single decomposition of the design matrix, so fitting it once per concept redoes
+    that decomposition (20,000 x 4,096 -> a 4,096 x 4,096 eigendecomposition, ~2 min)
+    for every one of ~104 winners while only the target column changes. One multi-output
+    fit with alpha_per_target=True reuses the decomposition and still selects alpha per
+    target by the same criterion, i.e. the same answer as the per-concept fits.
+
+    targets_* are (n_samples, n_targets). Returns one held-out R^2 per target, in order.
+    """
+    from sklearn.linear_model import RidgeCV
+    from sklearn.metrics import r2_score
+
+    model = RidgeCV(alphas=np.logspace(-2, 4, 13), alpha_per_target=True)
+    model.fit(sae_feats_train, targets_train)
+    pred = model.predict(sae_feats_test)
+    return np.asarray(r2_score(targets_test, pred, multioutput="raw_values"), dtype=float)
+
+
 def r2_distribution(results: List[dict]) -> Dict[str, float]:
     r2 = np.array([r["r2"] for r in results], dtype=float)
     if len(r2) == 0:

@@ -1,0 +1,45 @@
+[2026-12-08 04:19:33] waiting for chain_dose_3prop.sh to finish (log chain_logs/dose3prop_relaunch_20261207.log)
+[2026-12-08 04:19:33] dose chain reported ALL DONE
+[2026-12-08 04:19:33] preflight ok: configs, both 1B checkpoints, both gravy contrasts, both eval stores,
+[2026-12-08 04:19:33]              and all eight with-replacement control cells folded
+[2026-12-08 04:19:33] ################ stage: 8M/1B, gravy, cells 10:0.01 10:0.025 10:0.05 10:0.10, WITHOUT replacement
+[2026-12-08 04:19:33] gen/8m1b/gravy/norep (attempt 1) -> job 49862049
+[2026-12-08 04:28:35] job 49862049 finished: COMPLETED
+[2026-12-08 04:28:35] gate ok: steering_diffmean_hydro_mwin_random_gravy_r10_m10_n20_norep_8m1b_prior1b is a without-replacement random gravy cell (f 0.1)
+[2026-12-08 04:28:35] ################ stage: 650M/1B, gravy, cell 10:0.01, WITHOUT replacement
+[2026-12-08 04:28:35] gen/650m/gravy/10:0.01 (attempt 1) -> job 49862424
+[2026-12-08 04:37:36] job 49862424 finished: COMPLETED
+[2026-12-08 04:37:36] gate ok: steering_diffmean_hydro_mwin_random_gravy_r10_m01_n20_norep_650m1b is a without-replacement random gravy cell (f 0.01)
+[2026-12-08 04:37:36] ################ stage: 650M/1B, gravy, cell 10:0.025, WITHOUT replacement
+[2026-12-08 04:37:36] gen/650m/gravy/10:0.025 (attempt 1) -> job 49862821
+[2026-12-08 04:47:40] job 49862821 finished: COMPLETED
+[2026-12-08 04:47:40] ################ stage: 650M/1B, gravy, cell 10:0.05, WITHOUT replacement
+[2026-12-08 04:47:40] gen/650m/gravy/10:0.05 (attempt 1) -> job 49863275
+[2026-12-08 04:57:41] job 49863275 finished: COMPLETED
+[2026-12-08 04:57:41] ################ stage: 650M/1B, gravy, cell 10:0.10, WITHOUT replacement
+[2026-12-08 04:57:41] gen/650m/gravy/10:0.10 (attempt 1) -> job 49863746
+[2026-12-08 05:08:43] job 49863746 finished: COMPLETED
+[2026-12-08 05:08:43] ################ folding 8m batch 1: runs/esm8m_1b_stream_d24_steer/steering_diffmean_hydro_mwin_random_gravy_r10_m01_n20_norep_8m1b_prior1b runs/esm8m_1b_stream_d24_steer/steering_diffmean_hydro_mwin_random_gravy_r10_m025_n20_norep_8m1b_prior1b runs/esm8m_1b_stream_d24_steer/steering_diffmean_hydro_mwin_random_gravy_r10_m05_n20_norep_8m1b_prior1b
+[2026-12-08 05:08:43] fold/8m/1 (attempt 1) -> job 49864126
+[2026-12-08 05:39:48] job 49864126 finished: COMPLETED
+[2026-12-08 05:39:48] ################ folding 8m batch 2: runs/esm8m_1b_stream_d24_steer/steering_diffmean_hydro_mwin_random_gravy_r10_m10_n20_norep_8m1b_prior1b  
+[2026-12-08 05:39:48] fold/8m/2 (attempt 1) -> job 49865370
+[2026-12-08 05:49:50] job 49865370 finished: COMPLETED
+[2026-12-08 05:49:50] ################ folding 650m batch 1: runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_mwin_random_gravy_r10_m01_n20_norep_650m1b runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_mwin_random_gravy_r10_m025_n20_norep_650m1b runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_mwin_random_gravy_r10_m05_n20_norep_650m1b
+[2026-12-08 05:49:50] fold/650m/1 (attempt 1) -> job 49865712
+[2026-12-08 06:19:56] job 49865712 finished: COMPLETED
+[2026-12-08 06:19:56] ################ folding 650m batch 2: runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_mwin_random_gravy_r10_m10_n20_norep_650m1b  
+[2026-12-08 06:19:56] fold/650m/2 (attempt 1) -> job 49866975
+[2026-12-08 06:30:56] job 49866975 finished: COMPLETED
+[2026-12-08 06:30:56] ################ inventory (want rows=240, folded=240 per cell)
+[2026-12-08 06:30:56]   esm8m_1b_stream_d24_steer/steering_diffmean_hydro_mwin_random_gravy_r10_m01_n20_norep_8m1b_prior1b: rows=240 folded=240
+[2026-12-08 06:30:56]   esm8m_1b_stream_d24_steer/steering_diffmean_hydro_mwin_random_gravy_r10_m025_n20_norep_8m1b_prior1b: rows=240 folded=240
+[2026-12-08 06:30:57]   esm8m_1b_stream_d24_steer/steering_diffmean_hydro_mwin_random_gravy_r10_m05_n20_norep_8m1b_prior1b: rows=240 folded=240
+[2026-12-08 06:30:57]   esm8m_1b_stream_d24_steer/steering_diffmean_hydro_mwin_random_gravy_r10_m10_n20_norep_8m1b_prior1b: rows=240 folded=240
+[2026-12-08 06:30:57]   esm650m_1b_stream_d24_steer/steering_diffmean_hydro_mwin_random_gravy_r10_m01_n20_norep_650m1b: rows=240 folded=240
+[2026-12-08 06:30:57]   esm650m_1b_stream_d24_steer/steering_diffmean_hydro_mwin_random_gravy_r10_m025_n20_norep_650m1b: rows=240 folded=240
+[2026-12-08 06:30:57]   esm650m_1b_stream_d24_steer/steering_diffmean_hydro_mwin_random_gravy_r10_m05_n20_norep_650m1b: rows=240 folded=240
+[2026-12-08 06:30:57]   esm650m_1b_stream_d24_steer/steering_diffmean_hydro_mwin_random_gravy_r10_m10_n20_norep_650m1b: rows=240 folded=240
+[2026-12-08 06:30:57] ALL DONE -- then the A/B, and it is NOT a plot of these cells alone: pair each
+[2026-12-08 06:30:57] norep cell with its r10_f<same>% control and read the panel against MEASURED
+[2026-12-08 06:30:57] coverage (sites_coverage), per §38.1. Nothing in the repo draws that yet.

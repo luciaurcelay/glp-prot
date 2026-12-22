@@ -1,0 +1,27 @@
+[2026-11-25 16:49:10] preflight ok: config, contrast, checkpoint, scaler, cell-tag helper
+[2026-11-25 16:49:10] gate: waiting on fractional smoke job 49408502
+[2026-11-25 17:10:20] gate: smoke 49408502 finished: COMPLETED
+[2026-11-25 17:10:20] gate PASSED: fractional cell writes f10, records 0.1/null, 16 rows
+[2026-11-25 17:10:20] ################ stage 1: 2x2, rules random + off_manifold, both arms, alphas 0,1,5
+[2026-11-25 17:10:20] gen/2x2 -> job 49408973
+[2026-11-25 17:52:32] job 49408973 finished: COMPLETED
+[2026-11-25 17:52:32] ################ stage: correct-selection=off_manifold m=3 (both arms; see note above)
+[2026-11-25 17:52:32] gen/off_manifold -> job 49410688
+[2026-11-25 18:20:38] job 49410688 finished: COMPLETED
+[2026-11-25 18:20:38] ################ stage: correct-selection=on_manifold m=3 (both arms; see note above)
+[2026-11-25 18:20:38] gen/on_manifold -> job 49411190
+[2026-11-25 19:58:09] job 49411190 finished: TIMEOUT
+[2026-11-25 19:58:09] WARNING: gen/on_manifold not COMPLETED (continuing; generation and folding both resume)
+[2026-11-25 19:58:09] ################ stage: correct-selection=random m=3 (both arms; see note above)
+[2026-11-25 19:58:09] gen/random -> job 49413234
+[2026-11-25 20:18:14] job 49413234 finished: COMPLETED
+[2026-11-25 20:18:14] ################ folding 5 cells: runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_hre_random_gravy_r10_f10_n20_650m1b runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_hre_off_manifold_gravy_r10_f10_n20_650m1b runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_hre_random_gravy_r10_f10_n20_coff3_650m1b runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_hre_random_gravy_r10_f10_n20_con3_650m1b runs/esm650m_1b_stream_d24_steer/steering_diffmean_hydro_hre_random_gravy_r10_f10_n20_crnd3_650m1b
+[2026-11-25 20:18:14] fold -> job 49413545
+[2026-11-25 21:16:26] job 49413545 finished: COMPLETED
+[2026-11-25 21:16:26] ################ inventory (want rows=240, folded=240 per cell)
+[2026-11-25 21:16:26]   steering_diffmean_hydro_hre_random_gravy_r10_f10_n20_650m1b: rows=240 folded=240 alphas=[ 0.0 1.0 5.0 ]
+[2026-11-25 21:16:26]   steering_diffmean_hydro_hre_off_manifold_gravy_r10_f10_n20_650m1b: rows=240 folded=240 alphas=[ 0.0 1.0 5.0 ]
+[2026-11-25 21:16:26]   steering_diffmean_hydro_hre_random_gravy_r10_f10_n20_coff3_650m1b: rows=240 folded=240 alphas=[ 0.0 1.0 5.0 ]
+[2026-11-25 21:16:26]   steering_diffmean_hydro_hre_random_gravy_r10_f10_n20_con3_650m1b: rows=206 folded=206 alphas=[ 0.0 1.0 5.0 ]
+[2026-11-25 21:16:26]   steering_diffmean_hydro_hre_random_gravy_r10_f10_n20_crnd3_650m1b: rows=240 folded=240 alphas=[ 0.0 1.0 5.0 ]
+[2026-11-25 21:16:26] ALL DONE

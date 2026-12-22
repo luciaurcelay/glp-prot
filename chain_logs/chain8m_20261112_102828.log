@@ -1,0 +1,4 @@
+[8m-chain] 2026-11-12 10:28 FD 1B vs 100M store try 1: job 48956493
+[8m-chain] 2026-11-12 10:43 FD 1B vs 100M store job 48956493 ended COMPLETED 00:09:42
+[8m-chain] 2026-11-12 10:43 FD 1B vs 100M store already done
+[8m-chain] 2026-11-12 10:43 b42 train+eval try 1: job 48957311

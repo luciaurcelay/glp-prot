@@ -1,0 +1,35 @@
+[2026-12-01 20:34:22] waiting for scopev2_20261201_201158.log to finish (0 min)
+[2026-12-01 21:04:22] waiting for scopev2_20261201_201158.log to finish (30 min)
+[2026-12-01 21:34:22] waiting for scopev2_20261201_201158.log to finish (60 min)
+[2026-12-01 22:04:22] waiting for scopev2_20261201_201158.log to finish (90 min)
+[2026-12-01 22:34:22] waiting for scopev2_20261201_201158.log to finish (120 min)
+[2026-12-01 23:04:22] waiting for scopev2_20261201_201158.log to finish (150 min)
+[2026-12-01 23:34:22] waiting for scopev2_20261201_201158.log to finish (180 min)
+[2026-12-02 00:04:22] scopev2_20261201_201158.log: clear
+[2026-12-02 00:04:22] preflight ok: configs, both 1B checkpoints, contrast, four 2.5% neighbours
+[2026-12-02 00:04:22] ################ 8M/1B, cell 10:1%, rule random, both arms
+[2026-12-02 00:04:22] gen/8m1b/random -> job 49594919
+[2026-12-02 00:12:25] job 49594919 finished: COMPLETED
+[2026-12-02 00:12:25] ################ 8M/1B, cell 10:1%, rule off_manifold, both arms
+[2026-12-02 00:12:25] gen/8m1b/off_manifold -> job 49595187
+[2026-12-02 00:15:26] job 49595187 finished: COMPLETED
+[2026-12-02 00:15:26] gate ok: steering_diffmean_hydro_hre_random_gravy_r10_f1_n20_8m1b_prior1b is a fractional random cell (mask_fraction 0.01)
+[2026-12-02 00:15:26] gate ok: steering_diffmean_hydro_hre_random_gravy_r10_f1_n20_8m1b_prior1b [a886e7626518] differs from its 2.5% neighbour [15ff597d8300]
+[2026-12-02 00:15:26] ################ 650M/1B, cell 10:1%, rule random, both arms
+[2026-12-02 00:15:26] gen/650m/random -> job 49595336
+[2026-12-02 00:25:30] job 49595336 finished: COMPLETED
+[2026-12-02 00:25:30] ################ 650M/1B, cell 10:1%, rule off_manifold, both arms
+[2026-12-02 00:25:30] gen/650m/off_manifold -> job 49596035
+[2026-12-02 00:37:34] job 49596035 finished: COMPLETED
+[2026-12-02 00:37:34] ################ folding 4 cells in two allocations
+[2026-12-02 00:37:34] fold/a -> job 49596605
+[2026-12-02 00:57:41] job 49596605 finished: COMPLETED
+[2026-12-02 00:57:41] fold/b -> job 49597430
+[2026-12-02 01:19:48] job 49597430 finished: COMPLETED
+[2026-12-02 01:19:48] ################ inventory (want rows=240, folded=240 per cell)
+[2026-12-02 01:19:48]   steering_diffmean_hydro_hre_random_gravy_r10_f1_n20_8m1b_prior1b: rows=240 folded=240  [mean sites_edits 13.0]
+[2026-12-02 01:19:48]   steering_diffmean_hydro_hre_off_manifold_gravy_r10_f1_n20_8m1b_prior1b: rows=240 folded=240  [mean sites_edits 13.0]
+[2026-12-02 01:19:48]   steering_diffmean_hydro_hre_random_gravy_r10_f1_n20_650m1b: rows=240 folded=240  [mean sites_edits 13.0]
+[2026-12-02 01:19:49]   steering_diffmean_hydro_hre_off_manifold_gravy_r10_f1_n20_650m1b: rows=240 folded=240  [mean sites_edits 13.0]
+[2026-12-02 01:19:49] ALL DONE -- then add ("1%", "r10_f1_n20", 13) to CELLS in scripts/plots/plot_c1_property.py
+[2026-12-02 01:19:49] (c1 and c2 both import that list) and rerun plot_c1_property.py + plot_matched_property.py.

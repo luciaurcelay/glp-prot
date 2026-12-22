@@ -13,7 +13,7 @@
 #     installed nnsight's API (`.input` singular now returns the unwrapped first arg,
 #     `.save()` returns the resolved object directly). Without it, steering
 #     (scripts/run_steering.py) crashes in generation with an expand() shape error.
-#     See docs/steering_history.md / SETUP.md.
+#     See docs/steering_history.md / README.md.
 #
 # Idempotent: patches already applied are detected and skipped.
 set -euo pipefail

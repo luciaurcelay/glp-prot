@@ -1,0 +1,5 @@
+[2026-10-17T01:46:04+02:00] stage C armed; waiting for chain pid 3798408 to finish
+[2026-10-17T02:31:49+02:00] prior chain gone; waiting for the queue to clear
+[2026-10-17T02:31:49+02:00] submitted full-data baselines as 47416191 (attempt 1/3)
+[2026-10-17T02:41:36+02:00] baselines [47416191] -> COMPLETED
+[2026-10-17T02:41:36+02:00] stage C done

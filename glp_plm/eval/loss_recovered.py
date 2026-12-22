@@ -137,3 +137,98 @@ def compute_pct_loss_recovered(sae, sequences: List[str], model_name: str, layer
                                       ce_zero_ablation=ce_zero)
     return {"pct_loss_recovered": float(pct_lr), "ce_identity": ce_identity,
             "ce_zero_ablation": ce_zero, "ce_sae_recon": ce_sae, "n_sequences": len(sequences)}
+
+
+# ---------------------------------------------------------------------------------------
+# Delta LM Loss for several reconstructors at once (Luo et al. Table 2, ported to ESM)
+# ---------------------------------------------------------------------------------------
+
+def residue_mask(batch_attn_mask: torch.Tensor) -> torch.Tensor:
+    """(B, L) bool: True on residue positions -- not CLS, not EOS, not padding.
+
+    Luo et al. inject "all tokens in the sequence except special tokens"; for ESM that is
+    every residue. It is also exactly the row set the GLP was trained on (cls+eos dropped,
+    CLAUDE.md guardrail 1), so the GLP never sees a special-token activation.
+    """
+    lengths = batch_attn_mask.sum(dim=1)
+    pos = torch.arange(batch_attn_mask.shape[1], device=batch_attn_mask.device)[None, :]
+    return (pos >= 1) & (pos < (lengths[:, None] - 1))
+
+
+def _ce_per_sequence(logits, targets, score_mask) -> List[float]:
+    """Mean CE over the `score_mask` positions of each sequence (NaN if none)."""
+    out = []
+    for j in range(logits.shape[0]):
+        m = score_mask[j]
+        if not m.any():
+            out.append(float("nan"))
+            continue
+        out.append(torch.nn.functional.cross_entropy(logits[j][m], targets[j][m]).item())
+    return out
+
+
+def compute_delta_lm_loss(reconstructors: dict, sequences: List[str], model_name: str,
+                          layer: int, device: str, batch_size: int = 8,
+                          mask_frac: float = 0.0, seed: int = 0,
+                          max_len: int = 1022) -> dict:
+    """Per-sequence ESM cross-entropy with the layer-`layer` activation replaced.
+
+    `reconstructors`: name -> fn((N, d) raw residue activations) -> (N, d) raw. Each is
+    applied to the residue rows only; CLS/EOS/padding keep their original activation.
+    `identity` and `zero` (the %LR anchors) are always added.
+
+    `mask_frac=0` is InterPLM's fidelity convention (unmasked input, CE over every
+    residue -- what the released SAEs' 98-100% %LR is computed on). `mask_frac>0` masks
+    that share of residues (seeded, the same positions for every arm) and scores CE on
+    the masked positions only -- ESM's own training loss, the closer analogue of Luo et
+    al.'s next-token loss. The mask is applied to the INPUT, so every arm reconstructs
+    the activations of the masked sequence.
+
+    Returns {"ce": {name: [per-sequence CE]}, ...}; summaries are the caller's.
+    """
+    from nnsight import NNsight
+    from transformers import AutoTokenizer, EsmForMaskedLM
+
+    tokenizer = AutoTokenizer.from_pretrained(model_name)
+    model = EsmForMaskedLM.from_pretrained(model_name).to(device).eval()
+    nn_model = NNsight(model)
+    rng = torch.Generator().manual_seed(seed)
+
+    seqs = [s[:max_len] for s in sequences]
+    names = ["identity", "zero"] + [n for n in reconstructors if n not in ("identity", "zero")]
+    ce = {n: [] for n in names}
+    # how far each arm moves the activation: sum ||recon - x||^2 and ||x||^2, split by
+    # whether the residue was masked in the input (mask_frac>0 only)
+    err = {n: {"masked": [0.0, 0.0], "unmasked": [0.0, 0.0]} for n in names[2:]}
+    for batch_tokens, batch_attn_mask in tqdm(_tokenize_batches(tokenizer, seqs, batch_size),
+                                              desc="[delta_lm]"):
+        batch_tokens = batch_tokens.to(device)
+        batch_attn_mask = batch_attn_mask.to(device)
+        res = residue_mask(batch_attn_mask)
+        if mask_frac > 0:
+            draw = torch.rand(res.shape, generator=rng).to(device) < mask_frac
+            score = res & draw
+            inputs = batch_tokens.masked_fill(score, tokenizer.mask_token_id)
+        else:
+            score, inputs = res, batch_tokens
+
+        logits, hidden = get_esm_output_with_intervention(
+            model, nn_model, inputs, batch_attn_mask, layer)
+        ce["identity"].extend(_ce_per_sequence(logits, batch_tokens, score))
+        rows = hidden[res].float()
+        for n in names[1:]:
+            new = torch.zeros_like(rows) if n == "zero" else reconstructors[n](rows)
+            if n != "zero":
+                was_masked = (inputs != batch_tokens)[res]
+                for key, sel in (("masked", was_masked), ("unmasked", ~was_masked)):
+                    err[n][key][0] += float(((new[sel] - rows[sel]) ** 2).sum())
+                    err[n][key][1] += float((rows[sel] ** 2).sum())
+            patched = hidden.clone()
+            patched[res] = new.to(hidden.dtype)
+            logits_n, _ = get_esm_output_with_intervention(
+                model, nn_model, inputs, batch_attn_mask, layer, patched)
+            ce[n].extend(_ce_per_sequence(logits_n, batch_tokens, score))
+    rel = {n: {k: (float(np.sqrt(a / b)) if b > 0 else None) for k, (a, b) in d.items()}
+           for n, d in err.items()}
+    return {"ce": ce, "rel_error": rel, "n_sequences": len(seqs), "mask_frac": mask_frac,
+            "max_len": max_len}

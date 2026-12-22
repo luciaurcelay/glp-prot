@@ -457,11 +457,21 @@ def main():
         if not out_path.exists():
             continue
         d = json.loads(out_path.read_text())
+        gaps = (f"(length gap {d.get('length_gap_pool_sd', float('nan')):+.2f} SD, "
+                f"contrast {d.get('prop_gap_pool_sd', float('nan')):+.2f} SD)")
+        if not d.get("mean_act_norm"):
+            # A contrast built before `mean_act_norm` existed. Skipping it is right: this
+            # summary runs over every TARGET, including the ones the build loop skipped
+            # because they already exist, so one old file must not take down a build whose
+            # own work already succeeded and is on disk. (It did: a `--property all` build
+            # wrote both new contrasts and then died here on the 2026-08 gravy file.)
+            print(f"  {k:>12}: ||v||={d['vector_norm']:.4f}  mean||h||=? — predates "
+                  f"`mean_act_norm`, so --alpha-mode relative will refuse this file; "
+                  f"rebuild with `--property {k} --restart` if you need it {gaps}")
+            continue
         scale = d["mean_act_norm"] / d["vector_norm"]
         print(f"  {k:>12}: ||v||={d['vector_norm']:.4f}  mean||h||={d['mean_act_norm']:.4f}  "
-              f"raw alpha = relative alpha x {scale:.3f}  "
-              f"(length gap {d.get('length_gap_pool_sd', float('nan')):+.2f} SD, "
-              f"contrast {d.get('prop_gap_pool_sd', float('nan')):+.2f} SD)")
+              f"raw alpha = relative alpha x {scale:.3f}  {gaps}")
 
 
 if __name__ == "__main__":

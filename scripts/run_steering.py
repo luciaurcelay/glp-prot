@@ -66,9 +66,10 @@ from glp_plm.config import load_config
 from glp_plm.data import swissprot_labels as sl
 from glp_plm.data.activation_extractor import ActivationExtractor
 from glp_plm.diffusion import flow_matching as fm
-from glp_plm.diffusion.sampler import sample_on_manifold
+from glp_plm.diffusion.sampler import sample_on_manifold, sample_on_manifold_guided
 from glp_plm.diffusion.scaler import Scaler
 from glp_plm.eval import baselines as bl
+from glp_plm.eval.mahalanobis import MahalanobisModel
 from glp_plm.eval import probing_1d as pr
 from glp_plm.eval import probing_f1 as pf
 from glp_plm.eval.probing_1d import balanced_indices
@@ -174,6 +175,47 @@ def diffmean_clamp(v: torch.Tensor, x: torch.Tensor, alpha: float) -> torch.Tens
     return x_new * (orig_norm / new_norm)
 
 
+def glp_flow_energy(model, z: torch.Tensor, t_fix: float = 0.1, n_rep: int = 8) -> torch.Tensor:
+    """Monte-Carlo flow-matching loss at a fixed time, used as the energy E(h) whose
+    gradient the geodesic arm descends. Same estimator as
+    `scripts/adhoc_geodesic_steering.py`, so the two measurements are comparable."""
+    t = torch.full((z.shape[0],), t_fix, device=z.device)
+    tot = 0.0
+    for _ in range(n_rep):
+        eps = torch.randn_like(z)
+        tb = t.unsqueeze(-1)
+        tot = tot + ((model((1 - tb) * z + tb * eps, t) - (eps - z)) ** 2).mean(-1)
+    return tot / n_rep
+
+
+def diffmean_geodesic(v: torch.Tensor, x: torch.Tensor, alpha: float, *, model,
+                      scaler: Scaler, n_steps: int = 10, eta: float = 0.05,
+                      t_energy: float = 0.1, n_rep: int = 8) -> torch.Tensor:
+    """Geodesic counterpart of `diffmean_clamp`: reach the same destination along a path
+    that stays in high density, instead of jumping there in a straight line.
+
+    `n_steps` predictor steps of `alpha/n_steps * v`, each followed by one corrector step
+    down grad E in STANDARDIZED space (the space the GLP is trained in), then the same
+    norm restoration `diffmean_clamp` applies, so the two arms are matched on ||h||.
+
+    alpha=0 is an exact identity only if n_steps=0; with alpha=0 the predictor contributes
+    nothing but the corrector still moves h toward higher density, which is deliberate:
+    that is the geodesic arm's own alpha=0 drift, and it must be differenced out the same
+    way the correction's is (Appendix, steering_attributable).
+    """
+    orig_norm = x.norm(dim=-1, keepdim=True)
+    step = alpha / max(n_steps, 1)
+    h = x
+    for _ in range(n_steps):
+        h = h + step * v.to(h.device)
+        z = scaler.standardize(h).detach().requires_grad_(True)
+        with torch.enable_grad():
+            g = torch.autograd.grad(glp_flow_energy(model, z, t_energy, n_rep).sum(), z)[0]
+        h = scaler.destandardize(z - eta * g).detach()
+    new_norm = h.norm(dim=-1, keepdim=True).clamp_min(1e-8)
+    return h * (orig_norm / new_norm)
+
+
 def select_zinc_finger_features(sae, processed: Path, layer: int, concept: str,
                                 top_n: int = 1, n_shards: Optional[int] = None,
                                 max_pos: int = 3000, neg_per_pos: float = 1.0,
@@ -256,22 +298,10 @@ def select_zinc_finger_features(sae, processed: Path, layer: int, concept: str,
 # --------------------------------------------------------------------------- #
 #  GLP: per-sample diffusion loss (Part 0) and SDEdit correction (Part 1)
 # --------------------------------------------------------------------------- #
-@torch.no_grad()
-def diffusion_loss(model, scaler: Scaler, acts_raw: torch.Tensor, n_repeats: int = 4,
-                   device: str = "cpu", generator: Optional[torch.Generator] = None) -> torch.Tensor:
-    """Per-sample flow-matching loss, averaged over `n_repeats` random (t, eps) draws
-    (spec Part 0). Built from the same primitives as glp_plm.diffusion.flow_matching's
-    scalar `flow_matching_loss`, just with reduction='none' + repeat-averaging."""
-    z0 = scaler.standardize(acts_raw.float().to(device))
-    losses = []
-    for _ in range(n_repeats):
-        t = fm.sample_t(z0.shape[0], device=device, generator=generator)
-        eps = torch.randn(z0.shape, device=device, generator=generator, dtype=z0.dtype)
-        z_t = fm.interpolate(z0, eps, t)
-        target = fm.velocity_target(z0, eps)
-        pred = model(z_t, t)
-        losses.append(F.mse_loss(pred, target, reduction="none").mean(-1))
-    return torch.stack(losses).mean(0).cpu()
+# `diffusion_loss` moved to glp_plm.diffusion.flow_matching.per_sample_loss (reused by
+# manifold-region Step 3b's path-plausibility check); kept as a local alias so every
+# existing call site here is unchanged.
+diffusion_loss = fm.per_sample_loss
 
 
 @torch.no_grad()
@@ -283,6 +313,106 @@ def glp_correct(model, scaler: Scaler, acts_raw: torch.Tensor, t_start: float = 
     z0 = scaler.standardize(acts_raw.float().to(device))
     z_clean = sample_on_manifold(model, z0, num_steps=num_steps, t_start=t_start, generator=generator)
     return scaler.destandardize(z_clean).cpu()
+
+
+def glp_guide(model, scaler: Scaler, acts_raw: torch.Tensor, v: torch.Tensor,
+              guidance_scale: float, t_start: float = 0.7, num_steps: int = 20,
+              device: str = "cpu", generator: Optional[torch.Generator] = None
+              ) -> torch.Tensor:
+    """On-manifold steering with NO separate correction: the GLP does both jobs at once.
+
+    `--steer-mode guided`'s operator. Where the default mode clamps the activation off the
+    manifold and then runs `glp_correct` to repair it, this runs ONE guided reverse
+    integration in which the push along `v` is applied at every Euler step. There is no
+    edit for a correction to undo, so the arm has no `glp_correct` call in it at all and
+    the clamp is the identity.
+
+    `guidance_scale` carries the sign: negative steers the property down. It replaces
+    alpha, and is NOT in alpha's units — alpha is a multiple of 1/||v||, this is a
+    fraction of the state's norm per unit time (see `sample_on_manifold_guided`), which is
+    why it is directly comparable across properties where raw alpha is not.
+    """
+    z0 = scaler.standardize(acts_raw.detach().float().to(device))
+    vd = v.to(device).float()
+
+    def target_fn(z, t):
+        # the contrast vector lives in RAW activation units, so de-standardize before
+        # projecting — otherwise the target is the projection onto a rescaled direction,
+        # silently reweighting dimensions by their activation variance
+        return (scaler.destandardize(z) * vd).sum(dim=-1)
+
+    z = sample_on_manifold_guided(model, z0, target_fn, num_steps=num_steps,
+                                  t_start=t_start, guidance_scale=guidance_scale,
+                                  generator=generator)
+    return scaler.destandardize(z).detach().cpu()
+
+
+def make_sequence_scorer(kind: str, *, model=None, scaler=None, maha=None, extractor=None,
+                         device: str = "cpu", n_repeats: int = 1,
+                         generator: Optional[torch.Generator] = None):
+    """`kind -> f(seq) -> float`, HIGHER IS BETTER, so every caller can plainly argmax.
+
+    The scorers that rank a finished sequence by how typical its own activations are:
+
+    - `glp`: negated per-sample diffusion loss of the re-embedded sequence. The expensive
+      reference.
+    - `mahalanobis`: negated mean Mahalanobis distance of the same activations. The cheap
+      one (Zhang et al. App. F price the GLP at ~90x this).
+    - `random`: an actual random draw. This is not a joke option, it is the control that
+      makes best-of-N interpretable: taking the best of N candidates improves the result
+      partly just by having drawn N times, and without this arm a `glp` best-of-N gain
+      cannot be separated from that. Any best-of-N result reported without it is
+      uninterpretable.
+    - `last`: constant, i.e. keep whatever came last — the no-selection baseline.
+
+    Both activation-based scorers RE-EMBED the finished discrete sequence rather than
+    reading the internal steered activation, so what they score is what the decoder
+    actually produced. `diffusion_loss` is used here only for ranking candidates against
+    each other at fixed alpha; its absolute value stays banned as a quality metric
+    (CLAUDE.md, docs/steering_history.md §19.3 — both arms score below the
+    real-activation baseline).
+    """
+    if kind == "last":
+        return lambda seq: 0.0
+    if kind == "random":
+        return lambda seq: float(torch.rand((), generator=generator))
+    if kind == "glp":
+        if model is None or scaler is None or extractor is None:
+            raise ValueError("the glp scorer needs model, scaler and extractor")
+
+        def glp_score(seq: str) -> float:
+            acts = torch.from_numpy(extractor.extract_single(seq)).float()
+            return -float(diffusion_loss(model, scaler, acts, n_repeats=n_repeats,
+                                         device=device, generator=generator).mean())
+        return glp_score
+    if kind == "mahalanobis":
+        if maha is None or extractor is None:
+            raise ValueError("the mahalanobis scorer needs --mahalanobis and an extractor")
+
+        def maha_score(seq: str) -> float:
+            acts = torch.from_numpy(extractor.extract_single(seq)).float()
+            return -float(maha.distance(acts).mean())
+        return maha_score
+    raise ValueError(f"unknown scorer {kind!r}")
+
+
+def select_best_candidate(generate_once: Callable[[], str], n_candidates: int,
+                          scorer: Callable[[str], float]
+                          ) -> Tuple[str, List[Tuple[str, float]]]:
+    """Generate `n_candidates` sequences and return the highest-scoring one, plus all of
+    them with their scores so the spread is recordable rather than thrown away.
+
+    Keeping the losers' scores is what lets a later analysis check whether selection
+    actually had anything to choose between — a best-of-N whose candidates all score the
+    same is a no-op dressed up as a method, and it looks identical to a working one if
+    only the winner is written down.
+    """
+    cands = []
+    for _ in range(max(1, n_candidates)):
+        seq = generate_once()
+        cands.append((seq, scorer(seq)))
+    best = max(cands, key=lambda t: t[1])[0]
+    return best, cands
 
 
 # --------------------------------------------------------------------------- #
@@ -489,10 +619,26 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
                           sample_mode: str, temperature: float,
                           generator: torch.Generator, device: str,
                           selection: str = "random", n_mutations: Optional[int] = None,
+                          no_revisit: bool = False,
                           score_vec: Optional[torch.Tensor] = None,
+                          density_fn: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
+                          price_fn: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
                           diag_fn: Optional[Callable[[int, torch.Tensor, torch.Tensor], None]] = None,
                           select_fn: Optional[Callable[[int, str], float]] = None,
-                          log_fn: Optional[Callable[[int, str], None]] = None
+                          log_fn: Optional[Callable[[int, str], None]] = None,
+                          stop_fn: Optional[Callable[[int, torch.Tensor], bool]] = None,
+                          site_fn: Optional[Callable[[int, torch.Tensor], None]] = None,
+                          sel_lambda: float = 1.0,
+                          rank_fn: Optional[Callable[[int, float, float], None]] = None,
+                          gain_aa: Optional[torch.Tensor] = None,
+                          sel_nu: float = 0.0,
+                          sel_prescreen: Optional[float] = None,
+                          degen_fn: Optional[Callable[[int], None]] = None,
+                          kfin_fn: Optional[Callable[[int, int], None]] = None,
+                          corr_selection: str = "all",
+                          n_correct: Optional[int] = None,
+                          steer_scope: str = "masked",
+                          corr_rank_fn: Optional[Callable[[int, float], None]] = None
                           ) -> str:
     """Shared masked-Gibbs refinement loop (spec Part 2A/2B): starting from
     `init_tokens` (already containing cls/eos, shape (1, L+2)), run `n_rounds` of
@@ -520,7 +666,37 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
 
     `log_fn(round_idx, seq)`, if given, is called every round purely for
     diagnostic/pilot logging (e.g. per-round GRAVY trajectory for Exp B's round-count
-    pilot) — unlike `select_fn` it has no effect on which round is returned."""
+    pilot) — unlike `select_fn` it has no effect on which round is returned.
+
+    `stop_fn(round_idx, clean_acts) -> bool` (step 3B) is called at the end of every
+    round with the CURRENT sequence's clean layer-4 activations, shape (L, d); returning
+    True breaks the loop, so the sequence receives `round_idx + 1` rounds. The whole
+    stopping POLICY lives in the caller's closure — this loop only asks and obeys, which
+    is what keeps the adaptive arm and its preset-round control running byte-identical
+    code everywhere except the one decision. Costs one extra clean forward per round,
+    paid only by arms that actually monitor.
+
+    `site_fn(round_idx, positions)`, if given, is called each round with the 0-based
+    interior positions this round masked, purely for bookkeeping. It exists because the
+    ranking selectors have a failure mode uniform masking cannot have: the score is
+    recomputed every round from the CURRENT sequence, so a position whose score stays
+    lowest is re-picked every round, and 30 rounds of k edits can touch as few as k
+    distinct residues. Whether a selector spends its budget broadly or re-writes one
+    patch is not visible in the efficacy or foldability numbers, so it has to be counted
+    separately (see `sites_*` in the Exp B CSV).
+
+    `no_revisit=True` draws each round's positions from the ones NOT YET resampled
+    instead of from all L, so `1/mask_fraction` rounds cover every position exactly
+    once and none twice — the schedule Huang et al. and Zhang et al. (arXiv:2608.18597
+    App. A) use. This is not a tuning knob, it changes what the loop IS: drawing from
+    all L every round makes re-predicting an already-rewritten position (conditioned on
+    a context that is itself partly synthetic) a Gibbs step, i.e. a Markov chain that
+    mixes away from its initial condition — which is what the measured start-independent
+    fixed point (post = 0.171 + 0.200*start, r=-0.98 between a start set's foldability
+    and what it loses) actually is. Drawing without replacement makes the loop a bounded
+    one-pass edit instead, so the starting protein cannot be mixed away. The loop stops
+    early once every position has been resampled, so n_rounds above 1/mask_fraction is
+    inert under this flag."""
     tok = steerer.tokenizer
     tokens = init_tokens.clone().to(device)
     L = tokens.shape[1] - 2
@@ -535,12 +711,24 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
         best_seq = decode()
         best_score = select_fn(-1, best_seq)
 
-    # relatedness and confidence both rank positions and take a fixed edit budget; honor
-    # --n-mutations if set, else default to the same round(mask_fraction * L) the random loop
-    # uses so the modes are compared at an identical number of edits per round.
-    k = n_mutations if (selection in ("relatedness", "confidence") and n_mutations) else max(1, round(mask_fraction * L))
+    # Every selection rule takes the same edit budget k: --n-mutations when given (Huang et
+    # al.'s fixed T, which is a COUNT and not a fraction, so it cannot be expressed as a
+    # mask fraction across sequences of different length), else round(mask_fraction * L).
+    # `random` honours it too, because the control for "their rule at their T" has to be
+    # "uniform masking at the same T" -- otherwise the comparison confounds WHICH positions
+    # move with HOW MANY. No run predating this passed --n-mutations, so none changes.
+    k = n_mutations if n_mutations else max(1, round(mask_fraction * L))
     k = min(max(1, k), L)
+    # Positions still eligible this round. Under --mask-without-replacement this shrinks
+    # as positions get used up (the pool Huang et al. draw from); otherwise it stays all
+    # L and every `cand` index below is the identity, so the RNG draw is byte-identical to
+    # what this loop did before the flag existed and existing runs still reproduce.
+    pending = torch.arange(L)
     for round_idx in range(n_rounds):
+        if no_revisit and pending.numel() == 0:
+            break
+        cand = pending
+        kk = min(k, cand.numel())
         if selection == "relatedness" and score_vec is not None:
             # Huang et al. Algorithm 1 lines 4-6: score every token by cosine similarity of its
             # representation to the steering vector (their Eq. 4) and mutate the T LOWEST —
@@ -558,7 +746,7 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
             reps = h_clean[0, 1:L + 1, :].float()
             sims = F.cosine_similarity(reps, score_vec.to(reps.device).float().expand_as(reps),
                                        dim=-1)
-            perm = torch.argsort(sims)[:k].cpu()
+            order = torch.argsort(sims[cand.to(sims.device)])[:kk].cpu()
         elif selection == "confidence":
             # Confidence-frozen remasking (MaskGIT / LLaDA / Dream mask-predict rule, applied
             # here to refinement): freeze the residues the MLM already endorses and remask only
@@ -581,21 +769,457 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
             probs = torch.softmax(masked_lg, dim=-1)
             cur = tokens[0, 1:L + 1].to(probs.device)
             conf = probs.gather(1, cur.unsqueeze(1)).squeeze(1)
-            perm = torch.argsort(conf)[:k].cpu()
+            order = torch.argsort(conf[cand.to(conf.device)])[:kk].cpu()
+        elif selection in ("off_manifold", "typical") and density_fn is not None:
+            # Step 3A: let the PRIOR choose where to edit. `density_fn` returns the GLP's
+            # per-position flow-matching loss on the current (unmasked) activations, so a
+            # HIGH value means "this residue's activation is atypical for real proteins".
+            #
+            # The two directions are opposite hypotheses about what an edit budget is for,
+            # and only the experiment can say which (if either) beats a random mask at the
+            # same k:
+            #   off_manifold -- rewrite what the prior finds least protein-like, i.e. spend
+            #                   the budget repairing the sequence's own worst residues;
+            #   typical      -- rewrite what it finds most ordinary, on the view that a
+            #                   well-determined residue is the cheapest one to change.
+            # Both are ranked on the SAME k as random, so this swaps WHICH positions move,
+            # never how many -- the matched-budget requirement the plan fixes in advance.
+            with torch.no_grad():
+                _, h_clean = steerer.forward(tokens, attn, override=None)
+            dens = density_fn(h_clean[0, 1:L + 1, :]).to(cand.device).float()
+            # descending for off_manifold (highest loss first), ascending for typical
+            keys = -dens if selection == "off_manifold" else dens
+            order = torch.argsort(keys[cand])[:kk].cpu()
+        elif (selection == "intersection" and score_vec is not None
+              and density_fn is not None):
+            # §83: the positions BOTH parents call bad — a CONJUNCTION on the selected
+            # set, not a sum on the scores. `composite` (sel_lambda) and `gain`+nu are the
+            # sum shapes and both were discarded against the chord between their parents
+            # (§39.1, §40); GPS-2 was the filter shape (§43). This is the set-intersection
+            # shape, and the reason it is worth a cell at low T rather than at the
+            # fifteen-rule grid's T=10% is §74 check 6: the expansion loop below stops at
+            # k_final = 9.6% of L (8M) / 17.4% (650M) at T=1%, against 33.6% / 24.7% at
+            # T=10%, so at a small budget the kept positions sit in genuinely narrow joint
+            # tails instead of in positions both parents merely call mediocre.
+            #
+            # NOT the same rule as `interaction` despite the near-collision in the name:
+            # that one is a contrast of the push x repair square (GAIN_RULES), scored per
+            # position from the decoder's marginals. This one takes two existing rankings
+            # and intersects their top-k sets.
+            #
+            # BADNESS POLARITY, which is where this rule is easy to get silently wrong:
+            # the two parents are worst at OPPOSITE ends of their own scores —
+            # relatedness is worst at LOW cosine to the steering vector, the prior's loss
+            # is worst at HIGH value. Converting both to "higher = worse" before any
+            # top-k is what makes the intersection the set of jointly-bad positions; take
+            # the top-k of the raw scores and one of the two contributes its BEST
+            # residues, which is a rule nobody designed.
+            with torch.no_grad():
+                _, h_clean = steerer.forward(tokens, attn, override=None)
+            reps = h_clean[0, 1:L + 1, :].float()
+            sims = F.cosine_similarity(reps, score_vec.to(reps.device).float().expand_as(reps),
+                                       dim=-1)
+            dens = density_fn(h_clean[0, 1:L + 1, :]).to(cand.device).float()
+            bad_rel = (-sims).to(cand.device).float()[cand]
+            bad_den = dens[cand]
+            n_c = cand.numel()
+            # Ranks within the candidate pool, 0 = worst residue on that axis.
+            rank_rel = torch.empty(n_c, dtype=torch.long)
+            rank_rel[torch.argsort(-bad_rel, stable=True).cpu()] = torch.arange(n_c)
+            rank_den = torch.empty(n_c, dtype=torch.long)
+            rank_den[torch.argsort(-bad_den, stable=True).cpu()] = torch.arange(n_c)
+            # The expansion loop, in closed form. A position is in
+            # top_k(A) & top_k(B) exactly when max(rank_A, rank_B) < k, so growing k until
+            # the intersection holds T members and taking its members IS taking the T
+            # smallest max-ranks, and k_final is the T-th smallest max-rank plus one. Done
+            # this way rather than as a literal `while` loop for two reasons: it cannot
+            # run off the end (the loop's `k < L` guard can exit with fewer than T members
+            # and the spec does not say what to do then — here there are always at least T
+            # because max-rank is a total preorder on the whole pool), and the ORDER the
+            # members come out in is the order they entered, which is the only tie-break
+            # the loop itself defines. Slicing the intersection in one parent's order, as
+            # "(top_k(A) & top_k(B))[:T]" literally reads, would make the rule asymmetric
+            # in its two parents at exactly the T=2 where that choice decides everything.
+            entry = torch.maximum(rank_rel, rank_den)
+            order = torch.argsort(entry, stable=True)[:kk]
+            # Free diagnostic, and it is what says whether the rule had anything to do:
+            # k_final ~ T means the two parents agree on this protein and the intersection
+            # adds nothing to either; k_final ~ L/2 means they contradict and the selected
+            # pair is near-arbitrary. §74 check 5 measured rho(L, s_p) = +0.317 at 650M,
+            # positive in 17 of 20 proteins, so the parents are NOT independent axes at
+            # this host — an argument against this rule, recorded before it ran.
+            if kfin_fn is not None:
+                kfin_fn(round_idx, int(entry[order].max().item()) + 1)
+        elif selection in PRICE_RULES and price_fn is not None:
+            # GPS-L (§55): rank by what the EDIT COSTS in typicality, which is a different
+            # quantity from where the activation already sits. `price_fn` returns the
+            # per-position paired delta
+            #     dL_i = L(steer(h_i)) - L(h_i)
+            # under the run's OWN steer_fn, so the operator is `diffmean_clamp` including
+            # the renormalisation and this round's own alpha and sign -- not `h + alpha*v`.
+            # That distinction is the reason this rule is worth a cell at all: §38.5
+            # screened the quantity on the raw un-renormalised operator with independent
+            # noise per term, and §55 measures both of those choices to matter.
+            #
+            #   edit_price    -- mask where the edit is CHEAPEST in typicality, the
+            #                    "where the property and the prior agree" hypothesis;
+            #   edit_price_hi -- its mirror, the expensive end, which exists because a
+            #                    one-sided rule cannot distinguish "the cheap end helps"
+            #                    from "this axis orders residues at all" (§28's mirror).
+            with torch.no_grad():
+                _, h_clean = steerer.forward(tokens, attn, override=None)
+            dl = price_fn(h_clean[0, 1:L + 1, :]).to(cand.device).float()
+            keys = dl if selection == "edit_price" else -dl
+            # STRUCTURAL DEGENERACY, same shape as the gain rules' below and hitting the
+            # same arms: at alpha=0 steer_fn IS the identity, so both terms of the paired
+            # delta are the same forward on the same (t, eps) and every key is EXACTLY 0.
+            # Common random numbers are what make it exactly rather than approximately
+            # zero, which would otherwise leave the rule ranking pure MC noise. argsort on
+            # a constant returns 0,1,2,..., so without this the alpha=0 control arm would
+            # mask the N-terminal T residues every round and be a position artefact. Same
+            # numeric test, same uniform fallback, same bookkeeping.
+            if float(keys[cand].std()) < 1e-9:
+                if degen_fn is not None:
+                    degen_fn(round_idx)
+                order = torch.randperm(cand.numel(), generator=generator)[:kk]
+            else:
+                order = torch.argsort(keys[cand])[:kk].cpu()
+        elif selection in ("gain", "repair", "interaction") and gain_aa is not None:
+            # Rank by what the edit BUYS, which is the quantity every other rule is a
+            # proxy for and none of them ranks. `_steered_marginal_matrix` gives the
+            # decoder's conditional distribution at every position under this round's own
+            # steer+correct, so the expected property change at i is closed form:
+            #   gain_i = E_steered[score(aa)] - E_alpha0[score(aa)]
+            # Differenced against the SAME position's alpha=0 distribution, not against
+            # the residue that is there, for the reason finding 1 fixes everywhere else --
+            # the correction shifts composition on its own (+1.15 GRAVY, Leu +5.9pp at
+            # alpha=0), so an undifferenced gain credits the steering with the correction's
+            # fixed bias. Measured on 11,221 held-out residues the two rankings agree only
+            # at rho=+0.275, and it is the DIFFERENCED one that the offline screen found
+            # buys 4.1x the property of every existing rule at matched T.
+            #
+            # `sel_nu` blends in the prior's typicality on within-pool z-scores, so nu
+            # reads as "SD of property given up per SD of typicality bought" -- a common
+            # unit the composite's dimensionless rank weight never had. nu=0 is pure gain.
+            # High `dens` enters with a PLUS because that is the editable end (off_manifold
+            # masks the highest loss) and the only damage proxy with an end-to-end
+            # foldability win behind it (+4.27 pLDDT, §38.3). The pseudo-likelihood cost is
+            # deliberately NOT the second term: it is nearly a monotone function of
+            # p(current) (rho=+0.921), i.e. almost exactly the `confidence` score, and
+            # `confidence` is the one rule measured to collapse into junk (§17.2).
+            #
+            # Costs 4 batched forwards per round against the other rules' 1, and runs the
+            # SDEdit correction over all L positions rather than the k being edited. That
+            # is the price of scoring the edit instead of the residue.
+            #
+            # THE THREE MODES ARE THREE CELLS OF ONE 2x2. Each position has an expected
+            # property under four pipelines -- push on/off crossed with repair on/off --
+            # and the rules differ only in which contrast of that square they rank by:
+            #
+            #              repair ON   repair OFF
+            #   push ON      s_ps         s_p0
+            #   push OFF     s_0s         s_00
+            #
+            #   gain        = s_ps - s_0s   effect of the PUSH, repair held on
+            #   repair      = s_ps - s_p0   effect of the REPAIR, push held on
+            #   interaction = (s_ps - s_p0) - (s_0s - s_00)
+            #
+            # Why all three rather than just `gain`: `gain` runs SDEdit in BOTH of its
+            # terms, so the prior is needed to compute it but differences out of the
+            # ranking -- it orders positions by how well the push works, with the prior
+            # held fixed. That makes it the rule that maximises the property and NOT the
+            # rule that demonstrates the prior is doing the work. `repair` is the same
+            # quantity whose whole-sequence version is this project's central result (the
+            # naive-vs-corrected gap, +0.19 -> +0.53 at alpha=5), measured per position for
+            # the first time: where does the repair make the output head listen.
+            # `interaction` is how much more the repair buys BECAUSE the push happened, and
+            # is the one contrast that cannot exist without a generative model -- a
+            # covariance can score typicality but cannot map an off-manifold activation
+            # back, which is what produces these distributions at all.
+            #
+            # Cost, measured rather than reasoned: the marginal cost per generation at
+            # R8xT4 on an H100 is <0.2s for off_manifold (below this measurement's noise),
+            # 1.73s for `gain` and 3.31s for `interaction`. So `interaction` is 1.9x `gain`,
+            # almost exactly its ratio of forwards (8 vs 4) -- which refutes the guess that
+            # its two extra matrices would be nearly free for carrying no SDEdit. What
+            # dominates is the ESM forward over the batch of L masked variants, not the
+            # diffusion. Absolute numbers stay small at this scale (a 240-row cell is ~8
+            # min, against ~9 min to FOLD the same sequences), but the scaling is the ESM
+            # forward's: batch L of length L, so quadratic in length, and 80x worse at 650M.
+            # If it ever binds, score a random subsample of candidates instead of all L.
+            sc = gain_aa.to(device).float()
+            ident = lambda t: t
+
+            # GPS-2 (§42.2): PRESCREEN by the cheap density score, then rank the survivors
+            # by the expensive gain. A conjunction, not a sum -- `sel_nu` adds the prior's
+            # opinion to gain's so a high gain can override a terrible density, and this
+            # cannot: a site the prior dislikes never enters the pool. §40 measured the sum
+            # and found no interior optimum, which is what motivates trying the other shape.
+            #
+            # `sel_prescreen` is the pool size m: a fraction of the candidates when in
+            # (0, 1], an absolute count above 1. m=1.0 keeps every candidate and reproduces
+            # pure gain byte-for-byte (the argsort below is over the same set in the same
+            # order), m=k collapses to off_manifold because the pool is exactly the budget.
+            # So this is again a one-parameter family whose ENDS are two existing rules --
+            # but the interpolation is in the pool rather than the score, and the cost FALLS
+            # as m shrinks.
+            #
+            # The null to beat was fixed before this ran, and it is not "better than
+            # random": §42.3 measured gain to be orthogonal to density (Spearman -0.057,
+            # top-4 overlap 0.031 against a 0.027 null), so a gain-top site survives the
+            # pool with probability ~m/L. The compute saved and the best gain sites
+            # discarded are therefore the SAME fraction, and "same ranking but cheaper" is
+            # already dead. GPS-2 only counts if the conjunction lands ABOVE the chord
+            # between pure gain and pure off_manifold -- the statistic that killed nu.
+            pool_sel = torch.arange(cand.numel())
+            if sel_prescreen is not None and density_fn is not None:
+                m = (int(round(sel_prescreen * cand.numel())) if sel_prescreen <= 1.0
+                     else int(sel_prescreen))
+                # Never below the edit budget: a pool smaller than k would make the
+                # "rank by gain" step vacuous and silently turn the arm into off_manifold
+                # without saying so in the run name.
+                m = max(kk, min(m, cand.numel()))
+                # A full pool must be a literal NO-OP, not a prescreen that happens to
+                # keep everything. Measured, not assumed: the first version ranked by
+                # density unconditionally, so at m=1.0 `positions` came out in DENSITY
+                # order rather than position order. The set was the same, but the batch
+                # order changed, argsort broke its near-ties differently, and the
+                # trajectories diverged from round 1 -- the identity smoke against pure
+                # gain failed on every sequence. Skipping the branch keeps m=1.0
+                # byte-identical, which is what makes the blended points comparable to
+                # the parent cell they are differenced against.
+                if m < cand.numel():
+                    with torch.no_grad():
+                        _, h_pre = steerer.forward(tokens, attn, override=None)
+                    d_pre = density_fn(h_pre[0, 1:L + 1, :]).to(cand.device).float()
+                    pool_sel = torch.argsort(-d_pre[cand])[:m].cpu()
+            positions = cand[pool_sel]
+
+            def _exp_score(sf, cf):
+                return (_steered_marginal_matrix(steerer, tokens, sf, cf, device,
+                                                 positions=positions).exp()
+                        * sc).sum(-1)
+
+            if selection == "gain":
+                raw = _exp_score(steer_fn, correct_fn) - _exp_score(ident, correct_fn)
+            elif selection == "repair":
+                raw = _exp_score(steer_fn, correct_fn) - _exp_score(steer_fn, ident)
+            else:
+                raw = ((_exp_score(steer_fn, correct_fn) - _exp_score(steer_fn, ident))
+                       - (_exp_score(ident, correct_fn) - _exp_score(ident, ident)))
+            # `raw` is already restricted to `positions` (the pool), in pool order, so
+            # it is NOT re-indexed by cand here as it was before the prescreen existed.
+            keys = raw.float()
+            # STRUCTURAL DEGENERACY, and it hits exactly the control arms. Both of these
+            # contrasts collapse to identically zero in conditions the grid always runs:
+            # `repair` is s(push,repair) - s(push,no-repair), so in the NAIVE arm -- where
+            # correct_fn IS the identity -- both terms are the same forward and every key
+            # is 0; `interaction` adds a second cancellation and is zero whenever the push
+            # is off, i.e. at alpha=0 in BOTH arms. A zero key vector is not a tie the
+            # ranking resolves: argsort returns 0,1,2,...,T, so the rule would silently
+            # mask the FIRST T residues every round and the arm meant to be the control
+            # would be a position-0 artefact instead. Measured on the smoke: naive came
+            # out identical (+0.026) for both rules, which is that artefact.
+            #
+            # Falling back to a uniform draw is the honest reading -- the contrast carries
+            # no information here, and "no information" is what the random control already
+            # means -- and it keeps the differencing against alpha=0 valid. Detected
+            # numerically rather than from (selection, alpha, corrected) so any further
+            # cancellation I have not reasoned through is caught too.
+            if float(keys.std()) < 1e-9:
+                if degen_fn is not None:
+                    degen_fn(round_idx)
+                # Uniform among the candidates, and NOT blended with dens: nu weights the
+                # property term against the prior's, and with no property term left the
+                # blend would quietly turn this arm into `off_manifold` instead of a
+                # control.
+                order = torch.randperm(cand.numel(), generator=generator)[:kk]
+            else:
+                if sel_nu:
+                    with torch.no_grad():
+                        _, h_clean = steerer.forward(tokens, attn, override=None)
+                    dens = density_fn(h_clean[0, 1:L + 1, :]).to(keys.device).float()[
+                        positions.to(keys.device)]
+                    z = lambda x: (x - x.mean()) / (x.std() + 1e-12)
+                    keys = z(keys) + sel_nu * z(dens)
+                # argsort is over the POOL, so map back to cand-space: everything
+                # downstream (perm = cand[order], and no_revisit's keep[order]) indexes
+                # candidates, and handing it pool indices would mask the wrong residues.
+                order = pool_sel[torch.argsort(-keys)[:kk].cpu()]
+        elif (selection == "composite" and score_vec is not None
+              and density_fn is not None):
+            # Edit where the property is wrong AND the prior finds the residue odd: a
+            # weighted sum of the two existing rules' NORMALISED RANKS within the
+            # candidate pool, so `sel_lambda=0` IS relatedness and `sel_lambda -> inf` IS
+            # off_manifold and the sweep has both existing arms as its endpoints rather
+            # than being a third unpaired arm.
+            #
+            # Ranks, not z-scores, for two reasons measured rather than assumed: the two
+            # scores live on incomparable scales (cosine in [-1,1] against a GLP energy
+            # around 0.84-1.03), and the energy has a long right tail, so with z-scores a
+            # single extreme residue eats the whole budget. Ranks are scale-free and make
+            # sel_lambda mean "how much the prior's opinion weighs against the property's".
+            #
+            # What to expect, recorded before any cell runs: on held-out residues the two
+            # rankings are ANTI-correlated (Spearman -0.446) and their top-4 sets overlap
+            # at chance (0.000 vs a 0.027 null), so their extremes barely intersect and a
+            # middling lambda picks residues that are mid-rank on BOTH axes rather than
+            # extreme on either. That may be the best trade or the worst of both; `rank_fn`
+            # records the selected residues' mean normalised rank per axis so a null result
+            # can be read as "it chose the bland middle" instead of being guessed at.
+            with torch.no_grad():
+                _, h_clean = steerer.forward(tokens, attn, override=None)
+            reps = h_clean[0, 1:L + 1, :].float()
+            sims = F.cosine_similarity(reps, score_vec.to(reps.device).float().expand_as(reps),
+                                       dim=-1)
+            dens = density_fn(reps).to(sims.device).float()
+            c = cand.to(sims.device)
+            denom = max(1, c.numel() - 1)
+            # 1.0 = highest priority: most opposed to the target (relatedness masks the
+            # LOWEST cosine) and least typical (off_manifold masks the HIGHEST loss).
+            prio_prop = 1.0 - torch.argsort(torch.argsort(sims[c])).float() / denom
+            prio_dens = 1.0 - torch.argsort(torch.argsort(-dens[c])).float() / denom
+            order = torch.argsort(-(prio_prop + sel_lambda * prio_dens))[:kk].cpu()
+            if rank_fn is not None:
+                sel = order.to(prio_prop.device)
+                rank_fn(round_idx, float(prio_prop[sel].mean()),
+                        float(prio_dens[sel].mean()))
         else:
-            perm = torch.randperm(L, generator=generator)[:k]
+            order = torch.randperm(cand.numel(), generator=generator)[:kk]
+        perm = cand[order]
+        if site_fn is not None:
+            site_fn(round_idx, perm)
+        if no_revisit:
+            keep = torch.ones(pending.numel(), dtype=torch.bool)
+            keep[order] = False
+            pending = pending[keep]
         pos = (perm + 1).to(device)
         prev = tokens[0, pos].clone()
         tokens[0, pos] = tok.mask_token_id
 
         _, hidden = steerer.forward(tokens, attn, override=None)
-        acts = hidden[0, pos, :]
-        clamped = steer_fn(acts.to(device)).to(hidden.dtype).to(device)
-        corrected = correct_fn(clamped).to(hidden.dtype).to(device)
-        if diag_fn is not None:
-            diag_fn(round_idx, clamped, corrected)
-        override = hidden.clone()
-        override[0, pos, :] = corrected
+        if steer_scope in ("all", "probe"):
+            # §63: PUSH EVERYWHERE, REPAIR WHERE IT HURT. Huang et al. §3.2 steer every
+            # token; this repo has always steered only the T masked ones, which CLAUDE.md
+            # carries as the untested deviation. Here the push goes to ALL L residue
+            # positions, so the context the LM head reads is steered too, and the
+            # correction is then aimed at a subset chosen from the whole protein rather
+            # than from the T that happened to be masked this round.
+            #
+            # This is the pool §59 never had. At R8xT4 that experiment chose m of T=4 and
+            # its null could not be told from insufficient power; here the candidate pool
+            # is L (~134), so `off_manifold` and `random` disagree on nearly every pick.
+            #
+            # Note the cost asymmetry against §59.5: there `correct_fn` ran on all T and
+            # the unchosen rows were thrown away, so m<T bought nothing. Here it runs on
+            # the chosen rows ONLY -- with L candidates, correcting all of them would be
+            # ~30x the work -- so a small `n_correct` is genuinely cheaper, and the
+            # density pass is over L rows of a d-dim tensor, not a second LM forward.
+            all_pos = torch.arange(1, L + 1, device=device)
+            acts = hidden[0, all_pos, :]
+            clamped = steer_fn(acts.to(device)).to(hidden.dtype).to(device)
+            n_all = clamped.shape[0]
+            if corr_selection == "all" or n_correct is None or n_correct >= n_all:
+                corrected = correct_fn(clamped).to(hidden.dtype).to(device)
+                # Every row repaired, so `probe` has nothing to revert and reduces to
+                # `all`. Refused at parse time; defined here so the override below has one
+                # expression instead of a special case.
+                keep = torch.arange(n_all, device=clamped.device)
+            else:
+                if corr_selection == "random":
+                    keep = torch.randperm(n_all, generator=generator)[:n_correct]
+                else:
+                    if density_fn is None:
+                        raise ValueError("--steer-scope all with --correct-selection "
+                                         "off_manifold/on_manifold needs a density "
+                                         "source (--density-source)")
+                    dens = density_fn(clamped).to(clamped.device).float()
+                    keys = -dens if corr_selection == "off_manifold" else dens
+                    keep = torch.argsort(keys)[:n_correct]
+                    if corr_rank_fn is not None:
+                        corr_rank_fn(round_idx, float(dens.std()))
+                keep = keep.to(clamped.device)
+                corrected = clamped.clone()
+                corrected[keep] = correct_fn(clamped[keep]).to(hidden.dtype).to(device)
+            if diag_fn is not None:
+                # Deliberately (clamped, corrected) over all L in BOTH scopes, not the
+                # rows that survive into the override: it answers "did SDEdit move the
+                # activations it was given", which has to mean the same thing in `all` and
+                # `probe` for the two cells' diagnostics to be comparable at all.
+                diag_fn(round_idx, clamped, corrected)
+            # The only thing this branch owns is `override`; everything after it --
+            # resample, decode, select, stop, convergence -- is shared with the masked
+            # path below, so the two scopes cannot drift apart in the tail.
+            override_all = hidden.clone()
+            if steer_scope == "all":
+                override_all[0, all_pos, :] = corrected
+            else:
+                # §63.1: PUSH AS A PROBE. The push went everywhere so the prior could rank
+                # everywhere, but only three kinds of row survive into the forward pass:
+                #   - the m repaired rows      -> steered, then corrected
+                #   - the T masked rows        -> steered, uncorrected unless also repaired
+                #   - everything else          -> ORIGINAL activation, untouched
+                # The masked T are exempted from the revert on purpose. They are the only
+                # positions whose tokens get resampled this round, so reverting them too
+                # would leave the push reaching the decoder through context alone, and a
+                # null would then be a statement about the push having no steered site to
+                # read rather than about the repair's aim.
+                #
+                # Order matters: write the push at the masked T first, then the repaired
+                # rows, so a position that is BOTH masked and selected keeps its corrected
+                # value rather than the bare `clamped` one.
+                base = acts.to(hidden.dtype).to(device).clone()
+                base[perm.to(base.device)] = clamped[perm.to(clamped.device)]
+                base[keep.to(base.device)] = corrected[keep.to(corrected.device)]
+                override_all[0, all_pos, :] = base
+        else:
+            override_all = None
+            acts = hidden[0, pos, :]
+            clamped = steer_fn(acts.to(device)).to(hidden.dtype).to(device)
+            corrected = correct_fn(clamped).to(hidden.dtype).to(device)
+        # §59: TARGETED CORRECTION. Correct only `n_correct` of the T steered positions,
+        # chosen by how the prior scores the STEERED state -- `density_fn(clamped)`, not
+        # `density_fn(acts)`. That distinction is the whole rule: `off_manifold` (§28)
+        # ranks the state BEFORE steering to choose where to EDIT; this ranks the state
+        # AFTER steering to choose where to REPAIR. The unchosen positions keep `clamped`,
+        # i.e. they are steered but never corrected.
+        #
+        # `n_correct >= T` leaves `corrected` untouched and so reproduces every pre-§59
+        # run byte for byte -- the identity smoke §43's own identity check justifies.
+        #
+        # `random` is the mandatory dose control: correcting FEWER positions is itself an
+        # intervention, so a targeted-vs-all gap conflates "where" with "how much". Only
+        # targeted-vs-random at matched m isolates the prior's aim. It draws from the same
+        # `generator` as the site draw above, so the two stay on one RNG stream.
+        T_pos = clamped.shape[0]
+        if (override_all is None and corr_selection != "all"
+                and n_correct is not None and n_correct < T_pos):
+            if corr_selection == "random":
+                keep = torch.randperm(T_pos, generator=generator)[:n_correct]
+            else:
+                if density_fn is None:
+                    raise ValueError("--correct-selection off_manifold/on_manifold needs "
+                                     "a density source (--density-source)")
+                dens = density_fn(clamped).to(clamped.device).float()
+                # off_manifold: repair where the STEERED state is least protein-like
+                # (highest loss first). on_manifold: the mirror, per §28's rule that a
+                # one-sided selector cannot tell a null from a flat axis.
+                keys = -dens if corr_selection == "off_manifold" else dens
+                keep = torch.argsort(keys)[:n_correct]
+                if corr_rank_fn is not None:
+                    corr_rank_fn(round_idx, float(dens.std()))
+            merged = clamped.clone()
+            merged[keep.to(clamped.device)] = corrected[keep.to(clamped.device)]
+            corrected = merged
+        if override_all is None:
+            if diag_fn is not None:
+                diag_fn(round_idx, clamped, corrected)
+            override = hidden.clone()
+            override[0, pos, :] = corrected
+        else:
+            # `--steer-scope all` already built it, diagnostics included: the push covers
+            # every residue, so there is no second place to write it.
+            override = override_all
 
         logits, _ = steerer.forward(tokens, attn, override=override)
         new_tok = _sample_positions(logits[0, pos].detach().cpu(), steerer.valid_aa_ids,
@@ -612,6 +1236,16 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
             if score > best_score:
                 best_seq, best_score = cur_seq, score
 
+        # Step 3B: ask the stopping policy whether this sequence is done. Placed before
+        # the convergence break so the policy sees every round it would have seen, and
+        # given the CLEAN activations of the sequence as it now stands -- the same
+        # statistic 3A ranked positions by, read at sequence level.
+        if stop_fn is not None:
+            with torch.no_grad():
+                _, h_now = steerer.forward(tokens, attn, override=None)
+            if stop_fn(round_idx, h_now[0, 1:L + 1, :]):
+                break
+
         changed = (tokens[0, pos] != prev).float().mean().item()
         if changed < stabilize_tol:
             break
@@ -619,10 +1253,43 @@ def masked_gibbs_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
     return best_seq if select_fn is not None else decode()
 
 
+def resolve_beam_prop_weights_by_key(property_key: str) -> Dict[str, float]:
+    """GPS-S's per-residue weights for `property_key`, validated at parse time.
+
+    Derived from `substitution_weights`, which reads them off the registry's own `score`
+    rather than from a second copy of the Kyte-Doolittle table (CLAUDE.md: one definition
+    per thing — a drifted copy here would make the steering term disagree with the very
+    metric it is scored against). Raises for a non-compositional property, which is the
+    honest failure: `instability` is a dipeptide sum and has no per-residue weight.
+
+    Unlike `gain`'s `property_aa_scores`, which is GRAVY-only because `charge_at_pH`'s
+    terminal terms "do not distribute over positions", charge IS available here: the
+    terminal term cancels in a substitution delta, exactly at interior positions (checked
+    at 7e-17) and to within 4.4e-3 at the two termini, which `substitution_delta_check`
+    measures rather than assumes. That residual is ~1% of a measured charge effect and
+    touches 2 of L positions.
+    """
+    from glp_plm.eval.steering_properties import substitution_weights
+
+    return substitution_weights(property_key)
+
+
+def order_beam_prop_weights(steerer: ESMSteerer, w: Dict[str, float]) -> List[float]:
+    """`w` as a list aligned to `steerer.valid_aa_ids`, which is the order the beam's
+    (L, 20) score matrix uses."""
+    letters = steerer.tokenizer.convert_ids_to_tokens(steerer.valid_aa_ids.tolist())
+    missing = [c for c in letters if c not in w]
+    if missing:
+        raise ValueError(f"no substitution weight for {missing}; valid_aa_ids and the "
+                         "registry's canonical alphabet disagree")
+    return [float(w[c]) for c in letters]
+
+
 def _steered_marginal_matrix(steerer: ESMSteerer, tokens: torch.Tensor,
                              steer_fn: Callable[[torch.Tensor], torch.Tensor],
                              correct_fn: Callable[[torch.Tensor], torch.Tensor],
-                             device: str) -> torch.Tensor:
+                             device: str,
+                             positions: Optional[torch.Tensor] = None) -> torch.Tensor:
     """Build the per-position conditional log-prob matrix A (L, 20) for `tokens`, under
     the SAME per-position steering + GLP correction masked_gibbs uses. A[i,:] is the
     model's log-distribution over the 20 canonical AAs at position i when position i is
@@ -633,12 +1300,22 @@ def _steered_marginal_matrix(steerer: ESMSteerer, tokens: torch.Tensor,
     matrix costs two batched forwards (one clean to read each masked position's activation,
     one with the steered+corrected override to read its logits) rather than 2L sequential
     passes. This is what makes the beam search's "all single-substitution neighbour PLLs come
-    free from A" trick (arXiv:2603.10302) cheap here."""
+    free from A" trick (arXiv:2603.10302) cheap here.
+
+    `positions` restricts the batch to a subset of the interior positions, returning
+    (len(positions), 20) in that order instead of (L, 20). This is what makes a prescreen
+    actually cheaper rather than merely selective: the BATCH is the cost (L variants of
+    length L, quadratic in length, 80x worse at 650M), so narrowing the candidate set
+    without narrowing this batch would save nothing at all. Default None keeps all L,
+    which is what the beam search needs and what every run predating the prescreen did."""
     L = tokens.shape[1] - 2
-    rows = torch.arange(L, device=device)
-    cols = rows + 1                                   # interior token positions 1..L
-    batch = tokens.to(device).repeat(L, 1)            # (L, L+2)
-    batch[rows, cols] = steerer.tokenizer.mask_token_id   # variant i masks position i
+    pos = (torch.arange(L, device=device) if positions is None
+           else positions.to(device).long())
+    n = int(pos.numel())
+    rows = torch.arange(n, device=device)             # batch index, NOT the position
+    cols = pos + 1                                    # interior token positions 1..L
+    batch = tokens.to(device).repeat(n, 1)            # (n, L+2)
+    batch[rows, cols] = steerer.tokenizer.mask_token_id   # variant j masks position pos[j]
     attn = torch.ones_like(batch)
 
     _, hidden = steerer.forward(batch, attn, override=None)     # (L, L+2, d)
@@ -659,7 +1336,13 @@ def steered_beam_search_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
                                  beam_width: int, n_edits: int, temperature: float,
                                  generator: torch.Generator, device: str,
                                  select_fn: Optional[Callable[[int, str], float]] = None,
-                                 log_fn: Optional[Callable[[int, str], None]] = None) -> str:
+                                 log_fn: Optional[Callable[[int, str], None]] = None,
+                                 density_fn: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
+                                 density_lambda: float = 0.0,
+                                 density_mode: str = "resid",
+                                 prop_weights: Optional[Sequence[float]] = None,
+                                 prop_mu: float = 0.0,
+                                 prop_sign: float = 1.0) -> str:
     """Temperature-annealed stochastic beam search over pseudo-log-likelihood (Ruffolo-style,
     arXiv:2603.10302), used here as an alternative decoder to masked_gibbs_generate. Instead
     of many rounds of blind masked-Gibbs resampling (which rewrites already-correct residues
@@ -678,7 +1361,65 @@ def steered_beam_search_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
     Gumbel noise to PLL/temperature (higher temperature = more diversity, per the paper's note
     that the softmax temperature scales the likelihood term but not the Gumbel term), and keep
     the global top-`beam_width`. Returns the highest-PLL sequence found (or, if `select_fn` is
-    given, the highest-scoring one under it)."""
+    given, the highest-scoring one under it).
+
+    `density_lambda` > 0 adds the prior's own per-position signal to that score — GPS-M and
+    GPS-O of the §44 registry, selected by `density_mode`:
+
+        score[k,a] = ΔPLL[k,a]/T  +  λ·z(term_k)  +  Gumbel
+
+      "raw"   (GPS-M) term_k = the GLP's flow-matching loss at position k.
+      "resid" (GPS-O) term_k = that loss with the part the decoder's OWN pppl already
+              carries regressed out, fitted within this sequence's L positions.
+
+    Why `resid` is the default. The beam's first term IS a pseudo-likelihood, and §21.5
+    measured Spearman(GLP loss, pppl) = −0.589 — so a raw density term largely re-weights
+    `ΔPLL` against itself rather than adding anything. Out of sample (§48) the residual's
+    junk-removal replicates and a Mahalanobis residual built the same way does NOT, so the
+    residual is the part that is specific to the trained prior. Its foldability half is
+    k-dependent and much smaller than §21.5 claimed; read §48 before quoting an effect.
+
+    The term is per POSITION, broadcast over the 20 substitutions, and that is a real
+    limitation rather than an approximation: a masked position's activation does not depend
+    on which residue you would write there, so this re-ranks WHERE to edit and never WHICH
+    substitution to make. A per-substitution density would cost 20L forwards, against the
+    two this takes. Note that "where to edit" is the axis §45.1 found saturated in Gibbs —
+    but the beam picks edits from the whole (L, 20) landscape rather than masking a fixed
+    budget, so that verdict does not transfer and is what this is for.
+
+    Sign: positive λ prefers HIGH loss / HIGH residual, i.e. the `off_manifold` end, which
+    is the direction measured to help in §28/§29. Negative λ gives the `typical` end.
+
+    λ=0 (the default) skips the extra forward entirely and reproduces every pre-existing
+    beam run byte-for-byte, including its RNG stream: the Gumbel draw is unchanged and the
+    term is added after it.
+
+    `prop_mu` > 0 adds **GPS-S** (§53), the first term on this branch that is
+    per-SUBSTITUTION rather than per-position:
+
+        score[k,a] = ΔPLL[k,a]/T  +  λ·z(term_k)  +  μ·z(σ·(w[a] − w[x_k]))  +  Gumbel
+
+    where `w` is `substitution_weights(property)` and σ=`prop_sign` is +1 steering up, −1
+    down. It exists because §52 located the beam's efficacy ceiling in the **acceptance**:
+    α saturates by α=3 (20× buys +0.08), so the pushed marginals are proposing the
+    substitutions and `ΔPLL` is vetoing them. Every term tried before this one — all
+    fifteen Gibbs selection rules and both density modes — is per-position, so none of
+    them can address which substitution is taken; §45.1 found that axis saturated and this
+    one is untouched.
+
+    It costs **zero** extra forward passes: for a compositional property the per-residue
+    weight is exact, so the (L, 20) delta is a table lookup, against the density term's
+    +18.3% per cell (§50). Non-compositional properties have no such weight and the
+    resolver refuses them (`instability`: a dipeptide sum, see `substitution_weights`).
+
+    The honest reading, fixed in advance (§53): μ does not use the prior, so if μ alone
+    moved both axes the prior would be unnecessary. That is the point of the design — with
+    μ holding efficacy, the corrected-vs-naive contrast becomes a test of the prior at
+    matched efficacy, which no cell on this branch has had, because everywhere else the
+    correction was *also* the efficacy source (§14.5, §51).
+
+    μ=0 (the default) skips the term entirely and is byte-identical to a pre-existing run
+    for the same reason λ=0 is: it is added after the Gumbel draw and touches no RNG."""
     tok = steerer.tokenizer
     L = init_tokens.shape[1] - 2
     valid_ids = steerer.valid_aa_ids.tolist()
@@ -695,6 +1436,44 @@ def steered_beam_search_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
         return torch.tensor([id_to_idx.get(t, -1) for t in tokens[0, 1:L + 1].tolist()])
 
     best_seq, best_score = None, float("-inf")
+    use_density = density_fn is not None and abs(density_lambda) > 0.0
+    use_prop = prop_weights is not None and abs(prop_mu) > 0.0
+    w_vec = (torch.tensor([float(x) for x in prop_weights], dtype=torch.float32)
+             if use_prop else None)                              # (20,) in valid_ids order
+
+    def prop_term(ci: torch.Tensor) -> torch.Tensor:
+        """z-scored per-SUBSTITUTION property gain, (L, 20). See the docstring."""
+        # current residue's weight per position; a non-canonical residue (ci = -1) has no
+        # weight, so it is given the mean — any substitution there is then scored on the
+        # incoming residue alone, matching how cur_lp drops its PLL term.
+        w_cur = torch.where(ci >= 0, w_vec[ci.clamp(min=0)], w_vec.mean())
+        pd = prop_sign * (w_vec.unsqueeze(0) - w_cur.unsqueeze(1))   # (L, 20)
+        sd = float(pd.std())
+        if not (sd > 1e-8) or not torch.isfinite(pd).all():
+            return torch.zeros_like(pd)
+        return (pd - pd.mean()) / sd
+
+    def density_term(tokens: torch.Tensor, cur_lp: torch.Tensor) -> torch.Tensor:
+        """z-scored per-position editability bonus from the prior; see the docstring."""
+        with torch.no_grad():
+            t = tokens.to(device)
+            _, h_clean = steerer.forward(t, torch.ones_like(t), override=None)
+        dens = density_fn(h_clean[0, 1:L + 1, :]).float().cpu()
+        if density_mode == "resid":
+            x = cur_lp.float()
+            ok = torch.isfinite(x) & torch.isfinite(dens)
+            if int(ok.sum()) > 2:
+                ones = torch.ones(int(ok.sum()))
+                design = torch.stack([ones, x[ok]], dim=1)
+                beta = torch.linalg.lstsq(design, dens[ok].unsqueeze(1)).solution.squeeze(1)
+                dens = dens - (beta[0] + beta[1] * x)
+        sd = float(dens.std())
+        if not (sd > 1e-8) or not torch.isfinite(dens).all():
+            # A flat or non-finite term must contribute NOTHING rather than a NaN that
+            # silently poisons every candidate's score (the `gain` family's degeneracy
+            # lesson, SITE_COLUMNS).
+            return torch.zeros(L)
+        return (dens - dens.mean()) / sd
 
     def consider(tokens: torch.Tensor, round_idx: int):
         nonlocal best_seq, best_score
@@ -729,6 +1508,10 @@ def steered_beam_search_generate(steerer: ESMSteerer, init_tokens: torch.Tensor,
             neigh_pll = base_pll + delta                        # (L,20)
             gumbel = -torch.log(-torch.log(torch.rand(L, 20, generator=generator).clamp_min(1e-12)))
             noisy = neigh_pll / max(temperature, 1e-6) + gumbel
+            if use_density:
+                noisy = noisy + density_lambda * density_term(tokens, cur_lp).unsqueeze(1)
+            if use_prop:
+                noisy = noisy + prop_mu * prop_term(ci)
             noisy[~torch.isfinite(neigh_pll)] = float("-inf")
             flat = noisy.flatten()
             kk = min(beam_width, int(torch.isfinite(flat).sum()))
@@ -861,7 +1644,8 @@ def diffmean_peak_position(v: torch.Tensor, acts_raw: torch.Tensor, device: str)
 
 
 def make_steer_fn(method: str, alpha: float, sae=None, feat_idxs=None, v: Optional[torch.Tensor] = None,
-                  intervention: str = "clamp", b: float = 0.0):
+                  intervention: str = "clamp", b: float = 0.0, geo_model=None,
+                  geo_scaler=None, geo_steps: int = 10, geo_eta: float = 0.05):
     if method == "sae":
         if intervention == "scale_shift":
             # Villegas Garcia & Ansuini's own formula (arXiv:2502.09135 Eq. 7) — `alpha`
@@ -877,6 +1661,9 @@ def make_steer_fn(method: str, alpha: float, sae=None, feat_idxs=None, v: Option
         if alpha == 0.0:
             return lambda a: a
         return lambda a: sae_clamp(sae, a, feat_idxs, alpha)
+    if method == "diffmean_geodesic":
+        return lambda a: diffmean_geodesic(v, a, alpha, model=geo_model, scaler=geo_scaler,
+                                           n_steps=geo_steps, eta=geo_eta)
     return lambda a: diffmean_clamp(v, a, alpha)
 
 
@@ -902,6 +1689,109 @@ def property_columns(init_seq: Optional[str], final_seq: str) -> Dict[str, float
 #: Column names `property_columns` produces, in CSV order.
 PROPERTY_COLUMNS: List[str] = [
     name for k in SCORE_ALL_KEYS for name in (f"{k}_init", f"{k}_final", f"delta_{k}")]
+
+
+def maha_columns(maha, acts_raw: torch.Tensor, tau: Optional[float]) -> Dict[str, Any]:
+    """d_M of a finished generation's own re-embedded activations, and whether it passes.
+
+    `mahalanobis_pass` is RECORDED, not applied: the pass rate is an outcome, exactly as
+    `pass_rate_*` is for the degeneracy gate. CLAUDE.md finding 4 is the reason — a
+    pLDDT>=70 cut took a set from 8% to 38% junk, and because the arms survive any filter
+    at different rates, filtering and then comparing arms is survivor-biased. Dropping is
+    opt-in via --mahalanobis-reject and is almost never what you want.
+
+    Mean over residues, with max alongside: the mean is what the filter thresholds, but a
+    single catastrophically atypical position is invisible in a length-diluted mean, and
+    that is the shape an off-manifold edit leaves behind.
+    """
+    if maha is None:
+        return {}
+    d = maha.distance(acts_raw.float())
+    mean_d, max_d = float(d.mean()), float(d.max())
+    return {"mahalanobis_mean": mean_d, "mahalanobis_max": max_d,
+            "mahalanobis_pass": (None if tau is None else mean_d <= tau)}
+
+
+#: Column names `maha_columns` produces (empty dict when --mahalanobis is absent, so the
+#: header must carry them only then — see the fieldnames assembly in `main`).
+MAHA_COLUMNS: List[str] = ["mahalanobis_mean", "mahalanobis_max", "mahalanobis_pass"]
+
+#: Best-of-N bookkeeping columns (`--n-candidates` > 1 only).
+CANDIDATE_COLUMNS: List[str] = ["n_candidates", "candidate_select_by",
+                                "candidate_score_best", "candidate_score_mean",
+                                "candidate_score_sd"]
+
+#: Step 3B bookkeeping (`--stop-criterion` != none only). `stop_round` is the number of
+#: rounds the sequence actually received, which is the quantity the matched control has to
+#: equal in distribution; `n_rounds_requested` is the ceiling it was allowed, so a run
+#: where the criterion never fired is visible rather than indistinguishable from a fixed
+#: one.
+STOP_COLUMNS: List[str] = ["stop_criterion", "stop_round", "n_rounds_requested"]
+
+#: Edit-site bookkeeping, written by the masked-Gibbs decoder only (the beam decoder makes
+#: single-residue edits by a different rule and gets no `site_fn`). These exist to make the
+#: ranking selectors' concentration visible: `--mask-selection relatedness` re-scores every
+#: round, so nothing stops it from re-picking the same residues until the run ends, and
+#: `sites_coverage` is the only column that would show it.
+SITE_COLUMNS: List[str] = ["sites_edits", "sites_unique", "sites_coverage",
+                           "sel_rank_property", "sel_rank_density",
+                           #: Rounds in which a `gain`-family contrast came out
+                           #: identically flat and the rule fell back to a uniform draw
+                           #: (see the degeneracy note in `masked_gibbs_generate`). Must be
+                           #: a column rather than a log line: `repair` is structurally
+                           #: flat in the whole naive arm and `interaction` at every
+                           #: alpha=0, so a reader has to be able to see WHICH rows were
+                           #: actually a uniform control before comparing them to anything.
+                           "sel_degenerate_rounds"]
+
+#: §83's intersection diagnostic, carried as its OWN list rather than appended to
+#: SITE_COLUMNS: that list is written for every Gibbs run, so adding a column there would
+#: change the schema of every past cell and trip the append guard in `main` on any resume.
+#: Added only when the rule is in use, like MAHA_COLUMNS.
+INTERSECTION_COLUMNS: List[str] = ["sel_k_final_mean", "sel_k_final_max"]
+
+
+#: Selection rules that score the EDIT rather than the residue, by reading the decoder's
+#: conditional distribution out of `_steered_marginal_matrix`. They are three contrasts of
+#: one push x repair square (see the branch in `masked_gibbs_generate`), so they share a
+#: guard: all three need a property that decomposes over residues, and all three read
+#: `--selection-nu`.
+GAIN_RULES = frozenset({"gain", "repair", "interaction"})
+
+#: GPS-L (§55). Selection rules that rank by the EDIT'S PRICE under the prior — the paired
+#: delta `L(steer(h_i)) - L(h_i)` — rather than by the residue's own typicality. Two
+#: directions of one axis, so they share the price callback and the alpha=0 degeneracy
+#: fallback. Unlike `GAIN_RULES` they need no per-residue property decomposition (the
+#: property enters only through `steer_fn`), so they are defined for every property.
+PRICE_RULES = frozenset({"edit_price", "edit_price_hi"})
+
+
+def property_aa_scores(prop: str) -> Optional[torch.Tensor]:
+    """Per-amino-acid contribution to `prop`, in AA20 order, or None if it has none.
+
+    `--mask-selection gain` needs the property to decompose over residues, because it
+    scores a position by the expected property change of what the decoder would write
+    there. GRAVY is the mean Kyte-Doolittle hydropathy, so it decomposes exactly. The
+    other two do not: the instability index is a sum over DIPEPTIDES, so a residue's
+    contribution depends on its neighbours and there is no per-residue term at all, and
+    `charge_at_pH` adds fixed N- and C-terminal terms that do not distribute over
+    positions. Returning None makes the caller refuse the rule rather than silently rank
+    on a quantity that is not the property.
+    """
+    if prop != "gravy":
+        return None
+    from Bio.SeqUtils.ProtParam import ProtParamData
+
+    return torch.tensor([ProtParamData.kd[a] for a in AA20], dtype=torch.float32)
+
+
+def stop_key(direction: str, corrected: bool, alpha: float, init_id: str) -> str:
+    """Key identifying ONE generation across the adaptive arm and its preset control.
+
+    Must pin every coordinate the analysis pairs on, or the control's permutation would
+    silently mix cells and stop matching the distribution it is supposed to reproduce.
+    `alpha` is formatted with %g so 5 and 5.0 cannot become two different keys."""
+    return f"{direction}|{int(bool(corrected))}|{alpha:g}|{init_id}"
 
 
 def target_signal(method: str, acts_raw: torch.Tensor, device: str, sae=None, feat_idxs=None,
@@ -1355,7 +2245,7 @@ def pareto_exp_b(rows: List[dict], out_dir: Path, run: RunLogger, suffix: str = 
     # generation setup rates the degenerate poly-Leu/Val sequences as the most natural output
     # in the run — so the figure ranks its points by a quantity that is inverted where it
     # matters. The rescue fraction below is still logged (spec Part 3), and the figures that
-    # carry the claims are built by scripts/plot_steering_report.py against ESMFold2 pTM.
+    # carry the claims are built by scripts/plots/plot_steering_report.py against ESMFold2 pTM.
     plt.close(fig)
 
     frac, n_comp = _rescue_fraction(naive, corrected)
@@ -1490,6 +2380,17 @@ def main():
                          "needed).")
     ap.add_argument("--n-samples-diagnostic", type=int, default=2000)
     ap.add_argument("--n-repeats", type=int, default=4, help="diffusion-loss t/eps repeats")
+    ap.add_argument("--density-shared-t", action="store_true",
+                    help="draw ONE timestep per repeat and share it across the positions "
+                         "of a protein when ranking them by density "
+                         "(--mask-selection off_manifold/typical). §72: with a per-position "
+                         "t the selector runs at ICC 0.32 and only ~0.20 of the selected "
+                         "set is reproducible, because each position is scored at a "
+                         "different point of the loss surface; sharing t compares them at "
+                         "the same point and lifts that to 0.34 (8M) / 0.54 (650M) at no "
+                         "cost, Spearman +0.938 between the two estimators' 160-draw means "
+                         "(same ranking, lower variance). OFF by default: every existing "
+                         "run used the per-position estimator and must keep reproducing.")
 
     ap.add_argument("--n-sequences", type=int, default=None,
                     help="generated sequences per (alpha, corrected). Default: 100 for A "
@@ -1506,6 +2407,49 @@ def main():
                          "below this. Default 0.0 effectively disables early stopping — the "
                          "spec wants fixed round counts for both experiments, not "
                          "convergence-gated ones; raise this to re-enable early stop.")
+    ap.add_argument("--stop-criterion", choices=["none", "glp_patience", "preset"],
+                    default="none",
+                    help="[B] step 3B: let the PRIOR decide WHEN to stop, per sequence. "
+                         "'none': fixed --n-rounds (current behaviour, the third arm). "
+                         "'glp_patience': track the GLP's sequence-level diffusion loss "
+                         "after every round and stop once it has failed to improve on its "
+                         "running minimum for --stop-patience consecutive rounds. The "
+                         "natural start is on-manifold and the Gibbs loop drifts it off "
+                         "(SS13 finding 5), so the first sustained failure to improve is "
+                         "where the sequence stops becoming more protein-like. Chosen "
+                         "because it calibrates no threshold and is scale-free. "
+                         "'preset': read each sequence's stop round from "
+                         "--stop-rounds-file -- THE INDISPENSABLE CONTROL, built by "
+                         "scripts/build_stop_round_control.py by permuting the adaptive "
+                         "arm's own realized stop rounds within each "
+                         "(direction, corrected, alpha) cell, so the control matches not "
+                         "merely the mean round but the whole distribution, and any win is "
+                         "attributable to WHICH sequence stopped when rather than to "
+                         "having spent fewer rounds.")
+    ap.add_argument("--stop-patience", type=int, default=3,
+                    help="[--stop-criterion glp_patience] consecutive non-improving rounds "
+                         "before stopping.")
+    ap.add_argument("--stop-n-repeats", type=int, default=None,
+                    help="[--stop-criterion glp_patience] (t, eps) repeats for the STOPPING "
+                         "monitor only; defaults to --n-repeats. Its own flag because the "
+                         "criterion compares two consecutive loss ESTIMATES and the default "
+                         "4 repeats leaves ~27%% of the variance it reads as sampling noise "
+                         "(measured: estimator SD 0.0103 against a mean round-to-round "
+                         "change of 0.0225, steering_history.md §30). Noise in "
+                         "a running-minimum rule is not symmetric -- it turns real "
+                         "improvements into 'failed to improve' and so biases the criterion "
+                         "toward stopping EARLY. 16 repeats puts it at ~6%%. Separate from "
+                         "--n-repeats so every other column stays comparable with existing "
+                         "runs.")
+    ap.add_argument("--stop-rounds-file", default=None,
+                    help="[--stop-criterion preset] JSON of "
+                         "'direction|corrected|alpha|init_id' -> stop round.")
+    ap.add_argument("--stop-trace", action="store_true",
+                    help="[B] write per-round GLP diffusion loss per sequence to "
+                         "stop_trace.csv. This is step 3B's monitoring deliverable and what "
+                         "the criterion must be fixed from BEFORE any pTM or divergence is "
+                         "looked at; it has its own file so it cannot perturb the existing "
+                         "round-log schema. Implied by --stop-criterion glp_patience.")
     ap.add_argument("--generation-pilot", action="store_true",
                     help="[B] sweep round count x sampling temperature at the anchor and a mid "
                          "alpha, and exit. Diagnoses the foldability loss: the alpha=0 NAIVE "
@@ -1526,7 +2470,11 @@ def main():
                     help="[--generation-pilot] sampling temperatures to sweep. Repeatedly "
                          "sampling at T=1.0 from an 8M model is the suspected drift source: "
                          "30 rounds at 10%% masking resample each position ~3x")
-    ap.add_argument("--mask-selection", choices=["random", "relatedness", "confidence"],
+    ap.add_argument("--mask-selection",
+                    choices=["random", "relatedness", "confidence", "off_manifold",
+                             "typical", "composite", "gain", "repair",
+                             "interaction", "edit_price", "edit_price_hi",
+                             "intersection"],
                     default="random",
                     help="[B] how each round picks positions to mutate. 'random': a uniform "
                          "mask_fraction subset (what this repo has always done). "
@@ -1540,11 +2488,81 @@ def main():
                          "Random masking rewrites every position ~3x over 30 rounds and destroys "
                          "the fold (starting proteins pTM 0.501 -> 0.256 after five rounds, with "
                          "no steering at all); relatedness and confidence both leave "
-                         "already-good residues alone.")
+                         "already-good residues alone. "
+                         "'off_manifold'/'typical' (step 3A): rank by the GLP's own "
+                         "per-position diffusion loss and mask the k most atypical, or the k "
+                         "most ordinary, respectively — the prior choosing WHERE to edit, "
+                         "which is a job the Mahalanobis baseline that ties it as a selector "
+                         "(§24-§25) cannot do. Same k as random, so the comparison is at a "
+                         "matched edit budget. "
+                         "'composite': a weighted sum of the normalised ranks of the first "
+                         "two — edit where the property is wrong AND the prior finds the "
+                         "residue odd. See --selection-lambda, whose endpoints ARE the two "
+                         "rules it combines. "
+                         "'edit_price'/'edit_price_hi' (GPS-L, §55): rank by what the EDIT "
+                         "costs the prior — the paired delta L(steer(h_i))-L(h_i) under this "
+                         "run's own steer_fn, cheapest first or most expensive first. Not "
+                         "the same quantity as off_manifold/typical, which score where the "
+                         "residue already is. Both fall back to a uniform draw at alpha=0, "
+                         "where the delta is structurally zero (recorded in "
+                         "sel_degenerate_rounds). "
+                         "'intersection' (§83): the positions BOTH 'relatedness' and "
+                         "'off_manifold' call bad, as a set intersection of their top-k "
+                         "with k grown until T members survive — the conjunction shape, "
+                         "where 'composite' is the sum and --mask-prescreen the filter. "
+                         "Both parents are converted to badness first (relatedness is "
+                         "worst at LOW cosine, the loss at HIGH value). Logs "
+                         "sel_k_final_mean/max: k_final~T means the parents agree and the "
+                         "rule adds nothing, k_final~L/2 means they contradict. Not to be "
+                         "confused with 'interaction', which is a push x repair contrast.")
+    ap.add_argument("--mask-prescreen", type=float, default=None,
+                    help="[--mask-selection gain/repair/interaction] GPS-2 (§42.2): keep "
+                         "only the top-m candidates by the prior's density BEFORE running "
+                         "gain's expensive forward, then rank those by gain. A fraction of "
+                         "the candidates in (0,1], an absolute count above 1. m=1.0 "
+                         "reproduces pure gain; m=k is off_manifold. Unlike --selection-nu "
+                         "this is a conjunction, not a weighted sum: a site the prior "
+                         "dislikes cannot be rescued by a high gain.")
+    ap.add_argument("--selection-nu", type=float, default=0.0,
+                    help="[--mask-selection gain] weight on the prior's typicality against "
+                         "the edit's expected property gain, on within-pool z-scores: nu "
+                         "reads as SD of property given up per SD of typicality bought. "
+                         "0 is pure gain. The offline screen (11,221 held-out residues) "
+                         "puts nu=0.25 at 95%% of pure gain's property at every T, so that "
+                         "is the cell to run against 0 -- it says whether the 5%% given up "
+                         "comes back as foldability. Inert for every other rule.")
+    ap.add_argument("--selection-lambda", type=float, default=1.0,
+                    help="[--mask-selection composite] weight on the prior's rank against "
+                         "the property's: score = rank_property + lambda * rank_density, "
+                         "both normalised within the candidate pool. 0 reproduces "
+                         "'relatedness' exactly and a large value reproduces "
+                         "'off_manifold', so a lambda sweep has the two existing arms as "
+                         "its endpoints and every cell is paired with them. Inert for "
+                         "every other selection.")
+    ap.add_argument("--mask-without-replacement", action="store_true",
+                    help="[B] draw each round's masked positions from the ones NOT YET "
+                         "resampled, so --n-rounds x --mask-fraction = 1.0 covers every "
+                         "position exactly once and none twice (Huang et al.; Zhang et al. "
+                         "arXiv:2608.18597 App. A use 10 rounds x 10%%). Orthogonal to "
+                         "--mask-selection: it changes the POOL each rule draws from, not the "
+                         "rule. Default off (every run before 2026-10-14 drew from all L). "
+                         "This is not a tuning knob — drawing from all L makes the loop a "
+                         "Gibbs chain that mixes away from the starting protein, which is "
+                         "what the start-independent foldability fixed point (0.214 pTM, "
+                         "r=-0.98 between a start set's foldability and its loss) IS. "
+                         "Without replacement the loop is a bounded one-pass edit and that "
+                         "mixing cannot happen. Caveat before reading the result: our "
+                         "per-pass edit is much weaker than theirs (one layer, masked "
+                         "positions only, vs all layers and all tokens), so our effect "
+                         "partly comes from revisiting — expect efficacy to drop too, and "
+                         "report both axes.")
     ap.add_argument("--n-mutations", type=int,
-                    help="[--mask-selection relatedness] mutation sites per round (Huang et "
-                         "al.'s T). Defaults to round(mask_fraction * L) so the edit budget "
-                         "matches the random baseline unless set.")
+                    help="Mutation sites per round as a fixed COUNT (Huang et al.'s T; they "
+                         "use T=4 over R=8 rounds for thermostability, T=2 over R=4 for "
+                         "solubility and GFP). Applies to EVERY --mask-selection including "
+                         "random, so their rule at their T has a uniform-masking control at "
+                         "the same T. Unset: k = round(mask_fraction * L), the budget every "
+                         "existing run used.")
     ap.add_argument("--decoder", choices=["gibbs", "beam"], default="gibbs",
                     help="[B] sequence decoder. 'gibbs' (default): the masked-Gibbs refinement "
                          "loop (--n-rounds x --mask-fraction resampling). 'beam': temperature-"
@@ -1559,6 +2577,34 @@ def main():
     ap.add_argument("--n-edits", type=int, default=5,
                     help="[--decoder beam] number of single-residue edits from the seed "
                          "(paper: 3-5). This is the whole edit budget, vs gibbs' ~3x rewrite.")
+    ap.add_argument("--beam-density-lambda", type=float, default=0.0,
+                    help="[--decoder beam] GPS-M/GPS-O (§44): weight on the prior's own "
+                         "per-position signal, added to the edit score as "
+                         "lambda*z(term) alongside dPLL/T. Positive prefers the "
+                         "off_manifold end (high loss), negative the typical end. 0 (the "
+                         "default) skips the extra forward and reproduces every existing "
+                         "beam run byte-for-byte. The term is per POSITION, so it re-ranks "
+                         "WHERE to edit, never which substitution — see the function "
+                         "docstring.")
+    ap.add_argument("--beam-density-mode", choices=["resid", "raw"], default="resid",
+                    help="[--beam-density-lambda] 'resid' (GPS-O, the default) regresses "
+                         "the prior's loss on the decoder's own per-position pppl and uses "
+                         "only the residual, because the beam's first term IS a "
+                         "pseudo-likelihood and §21.5 measured the two to correlate at "
+                         "-0.589. 'raw' (GPS-M) uses the loss itself and is the control "
+                         "that prices that correction — run it as GPS-O's control, not "
+                         "on its own (§47.2).")
+    ap.add_argument("--beam-prop-mu", type=float, default=0.0,
+                    help="[--decoder beam] GPS-S (§53): weight on the per-SUBSTITUTION "
+                         "property gain, added as mu*z(sign*(w[a]-w[x_k])) alongside "
+                         "dPLL/T. This is the only term on this branch that re-ranks WHICH "
+                         "substitution to make rather than where to edit, which is where "
+                         "§52 located the beam's efficacy ceiling (alpha saturates by 3, so "
+                         "dPLL is vetoing the substitutions the marginals propose). Costs "
+                         "no extra forward: the weights are exact for a compositional "
+                         "property. 0 (the default) skips it and reproduces existing beam "
+                         "runs byte-for-byte. Needs a compositional --property (not "
+                         "instability).")
     ap.add_argument("--beam-temperature", type=float, default=1.5,
                     help="[--decoder beam] stochastic-beam-search temperature (paper: 1.5); "
                          "scales the PLL term relative to the Gumbel noise, so higher = more "
@@ -1586,12 +2632,140 @@ def main():
                          "(~2s/generation for Exp B), so raise it before drawing a conclusion: "
                          "at n=8 the cells' sem on drift is +-0.14..0.30 GRAVY.")
     ap.add_argument("--sde-steps", type=int, default=20)
+
+    # --- on-manifold steering without a correction stage (Exp B) -------------------
+    ap.add_argument("--steer-mode", choices=["clamp", "guided", "geodesic"], default="clamp",
+                    help="clamp (default, every run so far): edit the activation off the "
+                         "manifold, then glp_correct repairs it. guided: ONE guided reverse "
+                         "integration in which the push enters at every Euler step, so "
+                         "there is no edit to repair and no correction stage at all "
+                         "(--guidance-scale replaces alpha; the clamp becomes the "
+                         "identity). geodesic: reach the clamp's destination along a "
+                         "path that descends grad E at every predictor step, so the edit "
+                         "never leaves the manifold in the first place; glp_correct still "
+                         "runs on top unless --no-correct, since the two repair different "
+                         "things. The three are different operators, not a tuning knob.")
+    ap.add_argument("--geodesic-steps", type=int, default=10,
+                    help="--steer-mode geodesic: predictor steps per round. Each costs one "
+                         "GLP forward+backward, so this is the arm's dominant cost; the "
+                         "single-pass study (adhoc_geodesic_steering.py) used 40.")
+    ap.add_argument("--geodesic-eta", type=float, default=0.05,
+                    help="--steer-mode geodesic: corrector step size in standardized space. "
+                         "NOT rescaled per host: at 650M the single-pass geodesic deviated "
+                         "from the chord by 0-1%% against 2-4%% at 8M, and whether that is "
+                         "the geometry or an under-dosed corrector is unresolved.")
+    ap.add_argument("--guidance-scale", type=float, default=20.0,
+                    help="--steer-mode guided only: push strength, as a fraction of the "
+                         "state's norm per unit time. NOT in alpha's units (alpha is a "
+                         "multiple of 1/||v||). Sign is taken from the direction, so pass "
+                         "a positive value. Default 20.0 is the value the adhoc guided "
+                         "pilots used and is UNVALIDATED as an operating point — sweep it.")
+    ap.add_argument("--arms", choices=["both", "corrected", "naive"], default="both",
+                    help="which generation arms to run. Default `both` is every run so "
+                         "far and must stay the default. `corrected` exists for "
+                         "--steer-mode guided, where the naive arm carries no "
+                         "information: the push lives inside the integration, so with "
+                         "correction off NOTHING steers and all alphas collapse to the "
+                         "same unsteered decode. Dropping it halves the job. Do NOT pass "
+                         "it in clamp mode, where naive is the comparison that makes the "
+                         "corrected arm mean anything.")
+
+    # --- Mahalanobis: the cheap on-manifold reference -------------------------------
+    ap.add_argument("--mahalanobis", nargs="?", const="auto", default=None,
+                    help="path to mahalanobis.pt from scripts/fit_mahalanobis.py; pass the "
+                         "flag with NO value to use <checkpoints>/mahalanobis.pt, which is "
+                         "where that script writes it (so a launcher does not have to "
+                         "reconstruct a $GLP_RUNS_ROOT path it cannot expand). Given alone "
+                         "it only RECORDS d_M per generation; the flags below make it act.")
+    ap.add_argument("--density-source", choices=["glp", "mahalanobis"], default="glp",
+                    help="where the PER-POSITION density that --mask-selection "
+                         "off_manifold/typical ranks by comes from. 'glp' (default): the "
+                         "trained prior's flow-matching loss. 'mahalanobis': the distance "
+                         "under a Gaussian fitted to the same activations, which is the "
+                         "control that decides whether the SELECTION half of GPS needs a "
+                         "generative model at all -- the two tie as post-hoc sequence "
+                         "rankers (Spearman ~0.95), and whether that parity extends to "
+                         "ranking SITES has never been measured. Requires --mahalanobis. "
+                         "Nothing else changes, so a cell differs from its GLP parent in "
+                         "exactly this one callback.")
+    ap.add_argument("--mahalanobis-tau", default=None,
+                    help="in-loop trust region: shrink each steering edit until the edited "
+                         "activation sits at this distance. A quantile name calibrated by "
+                         "the fit ('p95', 'p99') or an absolute distance. Off by default.")
+    ap.add_argument("--mahalanobis-filter-tau", default=None,
+                    help="final filter threshold, same format. By default this only marks "
+                         "rows (mahalanobis_pass) so the pass rate is an OUTCOME; add "
+                         "--mahalanobis-reject to actually drop them.")
+    ap.add_argument("--mahalanobis-reject", action="store_true",
+                    help="drop generations outside --mahalanobis-filter-tau instead of "
+                         "marking them. Read finding 4 in CLAUDE.md before using this: the "
+                         "pLDDT>=70 cut took a set from 8%% to 38%% junk, and the arms "
+                         "survive any filter at different rates, so filtering and then "
+                         "comparing arms is survivor-biased. Marking is almost always what "
+                         "you want.")
+
+    # --- selection: use the prior to CHOOSE rather than to correct -------------------
+    ap.add_argument("--select-by", choices=["last", "glp", "mahalanobis", "random"],
+                    default="last",
+                    help="per-round selection inside the decoding loop: return the "
+                         "best-scoring round instead of the last one. 'last' (default) is "
+                         "every run so far. Attacks the decoder's start-independent fixed "
+                         "point (CLAUDE.md finding 5) directly, since a mid-chain round is "
+                         "closer to the starting protein than the chain's stationary "
+                         "distribution.")
+    # --- §59: targeted correction (where to REPAIR, not where to edit) ----------
+    ap.add_argument("--correct-selection",
+                    choices=["all", "off_manifold", "on_manifold", "random"],
+                    default="all",
+                    help="§59: which of the T steered positions the GLP correction is "
+                         "applied to. 'all' (default) corrects every one -- the pre-§59 "
+                         "behaviour, reproduced byte for byte. 'off_manifold' corrects the "
+                         "--n-correct positions whose STEERED activation the prior scores "
+                         "as least protein-like (repair what steering broke); "
+                         "'on_manifold' is its mirror (§28: a one-sided rule cannot "
+                         "separate a null from a flat axis). 'random' is the MANDATORY "
+                         "dose control -- correcting fewer positions is itself an "
+                         "intervention, so only targeted-vs-random at matched --n-correct "
+                         "isolates the prior's aim. Ranks density_fn(STEERED), unlike "
+                         "--mask-selection off_manifold which ranks the pre-steering state.")
+    ap.add_argument("--n-correct", type=int, default=None,
+                    help="[--correct-selection != all] how many of the T positions to "
+                         "correct. >= T (i.e. --n-mutations) is the identity and leaves "
+                         "every run unchanged; the sweep is 1..T-1.")
+    ap.add_argument("--n-candidates", type=int, default=1,
+                    help="best-of-N: generate this many sequences per (init, alpha, arm) "
+                         "and keep the best by --candidate-select-by. 1 (default) disables "
+                         "it. Costs N times the generation budget.")
+    ap.add_argument("--candidate-select-by", choices=["glp", "mahalanobis", "random"],
+                    default="glp",
+                    help="scorer for --n-candidates. ALWAYS run the 'random' arm too: "
+                         "best-of-N improves things partly just by drawing N times, and "
+                         "without that control a 'glp' gain is not attributable to the "
+                         "prior.")
+    ap.add_argument("--max-heldout", type=int, default=None,
+                    help="Exp B only: cap the held-out starts per direction. --n-sequences "
+                         "is IGNORED for Exp B (it uses every held-out sequence), so this is "
+                         "the only way to fit a run into a short QOS. Truncation is safe for "
+                         "the paired design — each effect is differenced against that init's "
+                         "own alpha=0 run, never against the other direction — but it costs "
+                         "power, so a run using it is a pilot.")
     ap.add_argument("--log-round-diagnostics", action="store_true",
                     help="log per-round diffusion loss before/after SDEdit (corrected=True "
                          "rows only) to <out-dir>/round_diagnostics.csv, plus a per-round "
                          "trajectory log (round_feature_activation.csv for A, round_property.csv "
                          "for B — the latter is how you check Exp B's round-count pilot: does "
                          "ΔGRAVY plateau by round 20-50?)")
+    ap.add_argument("--log-round-sequences", action="store_true",
+                    help="[B] write the sequence as it stands at the END OF EVERY ROUND to "
+                         "<out-dir>/round_sequences.csv, so the decoding trajectory can be "
+                         "folded round by round (the final-round row duplicates the run's own "
+                         "output). Its `sample_id` is COMPOSITE -- '<sample_id>r<round>' -- "
+                         "because fold_steering_outputs.py dedups on sample_id alone and would "
+                         "otherwise fold only the first round of each sequence; the real id is "
+                         "in `base_sample_id`. Fold it with "
+                         "`--input round_sequences.csv --out fold_rounds.csv`. "
+                         "Implies the per-round trajectory hook (no diffusion-loss calls, so it "
+                         "is far cheaper than --log-round-diagnostics).")
     ap.add_argument("--diag-n-repeats", type=int, default=1,
                     help="t/eps repeats for --log-round-diagnostics' diffusion-loss calls "
                          "(kept low by default — this runs every round, not once per sequence)")
@@ -1632,11 +2806,128 @@ def main():
                          "its original single direction rather than erroring; naming a "
                          "direction explicitly is honoured strictly. Doubles generation cost. "
                          "Exp A is up-only.")
+    ap.add_argument("--steer-scope", choices=["masked", "all", "probe"], default="masked",
+                    help="which residues the steering push is applied to. `masked` "
+                         "(default, and every run before §63) steers only the T positions "
+                         "masked this round, leaving the context the LM head reads "
+                         "untouched. `all` steers every residue, which is what Huang et "
+                         "al. §3.2 do and what CLAUDE.md carries as the untested "
+                         "deviation; the correction is then aimed with "
+                         "--correct-selection/--n-correct at a subset chosen from the "
+                         "whole protein instead of from the T masked ones. `probe` "
+                         "(§63.1) pushes all L only to SCORE them, then reverts every "
+                         "residue the correction did not pick back to its original "
+                         "activation — so the push persists at the masked T (exempted, or "
+                         "the decoder would have no steered site to read) plus the m "
+                         "repaired ones, and nowhere else. `all` and `probe` share one "
+                         "candidate pool and one repair rule and differ only in what the "
+                         "background carries, which is the contrast. Gibbs, Exp B.")
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
 
     is_a = args.experiment == "A"
     method = "sae" if is_a else "diffmean"
+
+    # `gain` ranks positions by the expected property change of what the decoder would
+    # write there, so it needs a property that decomposes over residues. Refused here, at
+    # parse time, rather than in the loop: an unsatisfied `elif` guard there would fall
+    # through to the random branch and the run would look like a successful `gain` cell
+    # while actually being a second uniform control.
+    gain_aa_scores = None if is_a else property_aa_scores(args.property)
+    if args.mask_selection in GAIN_RULES and gain_aa_scores is None:
+        ap.error(f"--mask-selection {args.mask_selection} needs a property that decomposes over residues, "
+                 f"and {args.property!r} does not: the instability index is a sum over "
+                 f"dipeptides, so no per-residue term exists, and charge_at_pH's terminal "
+                 f"terms do not distribute over positions. GRAVY only.")
+    # GPS-S's weights, refused at parse time for the same reason as `gain` above: an
+    # unsatisfied guard inside the decoder would silently fall through to a plain beam and
+    # the cell would look like a GPS-S run while being a second lambda=0 control.
+    beam_prop_weights = None
+    if args.beam_prop_mu != 0.0:
+        if args.decoder != "beam":
+            ap.error("--beam-prop-mu is GPS-S, a term in the beam's edit score, and this "
+                     f"run uses --decoder {args.decoder!r}; it would be silently ignored.")
+        if is_a:
+            ap.error("--beam-prop-mu needs a steered property and Exp A has none.")
+        try:
+            beam_prop_weights = resolve_beam_prop_weights_by_key(args.property)
+        except ValueError as exc:
+            ap.error(f"--beam-prop-mu: {exc}")
+    if args.mask_prescreen is not None:
+        if args.mask_selection not in GAIN_RULES:
+            ap.error(f"--mask-prescreen is only read by {sorted(GAIN_RULES)}, and this run "
+                     f"uses {args.mask_selection!r}; it would be silently ignored. The "
+                     f"prescreen exists to spare gain's O(L) forward, which no other rule "
+                     f"runs.")
+        if args.mask_prescreen <= 0:
+            ap.error("--mask-prescreen must be positive: a fraction in (0,1] or a count.")
+    # §83's joint rule needs BOTH parents' signals, and both of its guards are silent
+    # failures rather than crashes: without a steering vector (Exp A) or under the beam
+    # decoder the `elif` in the loop is unsatisfied and selection falls through to the
+    # random branch, so the cell would look like an `intersection` run in summary.json
+    # while being a third uniform control. Refused here for the same reason as `gain`'s
+    # property guard above.
+    if args.mask_selection == "intersection":
+        if is_a:
+            ap.error("--mask-selection intersection needs a steering vector for its "
+                     "relatedness half, and Exp A has none.")
+        if args.decoder != "gibbs":
+            ap.error(f"--mask-selection intersection is a masking rule for the Gibbs "
+                     f"decoder and this run uses --decoder {args.decoder!r}, which picks "
+                     f"its own edit sites; it would be silently ignored.")
+    if args.selection_nu and args.mask_selection not in GAIN_RULES:
+        ap.error(f"--selection-nu is only read by {sorted(GAIN_RULES)}, and this run uses "
+                 f"{args.mask_selection!r}; it would be silently ignored.")
+    if args.density_source == "mahalanobis":
+        if not args.mahalanobis:
+            ap.error("--density-source mahalanobis needs --mahalanobis (the fitted "
+                     "covariance); without it the selector would silently fall back to "
+                     "the GLP and the cell would look like the control while being a "
+                     "second copy of its parent.")
+        if (args.mask_selection not in ("off_manifold", "typical")
+                and args.correct_selection not in ("off_manifold", "on_manifold")):
+            ap.error(f"--density-source is only read by the density selectors "
+                     f"(--mask-selection off_manifold/typical, or §59's "
+                     f"--correct-selection off_manifold/on_manifold) and this run uses "
+                     f"{args.mask_selection!r}/{args.correct_selection!r}; it would be "
+                     f"silently ignored.")
+    # §59, refused at parse time like the guards above: a flag that would be silently
+    # ignored is worse than an error, because summary.json would still record it.
+    if args.steer_scope in ("all", "probe"):
+        if args.decoder != "gibbs":
+            ap.error(f"--steer-scope {args.steer_scope} is Gibbs only; under --decoder "
+                     f"beam the push is applied inside the PLL matrix, where 'which "
+                     f"positions' means something else entirely.")
+        if args.experiment != "B":
+            ap.error(f"--steer-scope {args.steer_scope} is defined for Exp B's partial "
+                     f"refinement. Exp A resamples every position every round, so "
+                     f"steering all of them is already what the masked scope does there.")
+    # §63.1: `probe` is defined by what it reverts, so with nothing to revert it is not a
+    # cell — it is a second copy of `--steer-scope all`, under a name that would make the
+    # two look like a contrast in the figures.
+    if args.steer_scope == "probe" and args.correct_selection == "all":
+        ap.error("--steer-scope probe needs --correct-selection off_manifold/on_manifold/"
+                 "random with --n-correct: repairing every residue leaves nothing "
+                 "reverted, which is exactly --steer-scope all.")
+    if args.correct_selection != "all":
+        if args.n_correct is None:
+            ap.error("--correct-selection needs --n-correct (how many of the T positions "
+                     "to correct). --n-correct >= --n-mutations is the identity.")
+        if args.n_correct < 1:
+            ap.error(f"--n-correct must be >= 1, got {args.n_correct}")
+        if args.decoder != "gibbs":
+            ap.error(f"--correct-selection targets the masked-Gibbs loop's per-round "
+                     f"correction and this run uses --decoder {args.decoder!r}, which "
+                     f"applies the correction inside the PLL matrix instead.")
+    elif args.n_correct is not None:
+        ap.error("--n-correct does nothing without --correct-selection.")
+    # GPS-L, refused at parse time for the same reason as the two guards above: the beam
+    # decoder gets no site rule at all, so a price rule under --decoder beam would run a
+    # plain beam cell that LOOKS like GPS-L in its summary.json.
+    if args.mask_selection in PRICE_RULES and args.decoder != "gibbs":
+        ap.error(f"--mask-selection {args.mask_selection} is a masking rule for the Gibbs "
+                 f"decoder and this run uses --decoder {args.decoder!r}, which picks its "
+                 f"own edit sites; it would be silently ignored.")
 
     if is_a and args.concept_detector == "feature_activation":
         if args.concept_threshold is None:
@@ -1680,9 +2971,47 @@ def main():
     run = RunLogger(out_dir)
     run.log_config(cfg)
 
-    scaler = Scaler.load(args.scaler or ckpt_dir / "rep_statistics.pt").to(device)
+    # §64: resolved, not as-given. The bug there was a checkpoint that came from a
+    # DEFAULT while the config came from a flag, so recording only what was passed would
+    # have recorded nothing at all for the one field that mattered.
+    scaler_path = Path(args.scaler) if args.scaler else ckpt_dir / "rep_statistics.pt"
+    ckpt_path = Path(args.ckpt) if args.ckpt else ckpt_dir / "glp_final.pt"
+    scaler = Scaler.load(scaler_path).to(device)
     model = GLPDenoiser(cfg.model).to(device).eval()
-    model.load_state_dict(torch.load(args.ckpt or ckpt_dir / "glp_final.pt", map_location=device))
+    model.load_state_dict(torch.load(ckpt_path, map_location=device))
+
+    # --- the cheap on-manifold reference, if asked for ----------------------------
+    maha = tau_loop = tau_filter = None
+    needs_maha = (args.mahalanobis_tau or args.mahalanobis_filter_tau
+                  or args.select_by == "mahalanobis"
+                  or (args.n_candidates > 1 and args.candidate_select_by == "mahalanobis"))
+    if args.mahalanobis:
+        maha_path = (ckpt_dir / "mahalanobis.pt" if args.mahalanobis == "auto"
+                     else Path(args.mahalanobis))
+        if not maha_path.exists():
+            raise SystemExit(f"{maha_path} does not exist — run "
+                             "scripts/fit_mahalanobis.py (or submit_fit_mahalanobis.sh) "
+                             "first, or pass --mahalanobis <path> explicitly")
+        args.mahalanobis = str(maha_path)
+        maha = MahalanobisModel.load(maha_path)
+        if maha.d != cfg.model.activation_dim:
+            raise SystemExit(
+                f"{args.mahalanobis} was fitted at d={maha.d} but this config's activations "
+                f"are d={cfg.model.activation_dim} — it is a fit of a different model's "
+                "activation distribution, and d_M computed against it is meaningless")
+        tau_loop = maha.resolve_tau(args.mahalanobis_tau) if args.mahalanobis_tau else None
+        tau_filter = (maha.resolve_tau(args.mahalanobis_filter_tau)
+                      if args.mahalanobis_filter_tau else None)
+        print(f"[mahalanobis] loaded {args.mahalanobis} (d={maha.d}, n_fit={maha.n_fit:,}); "
+              f"trust-region tau={tau_loop}, filter tau={tau_filter}, "
+              f"reject={args.mahalanobis_reject}")
+    elif needs_maha:
+        raise SystemExit("--mahalanobis-tau/--mahalanobis-filter-tau/--select-by mahalanobis "
+                         "need --mahalanobis <mahalanobis.pt> (scripts/fit_mahalanobis.py)")
+
+    if args.steer_mode == "guided" and is_a:
+        raise SystemExit("--steer-mode guided is Exp B only (it steers along the "
+                         "diff-of-means vector; Exp A clamps SAE features)")
 
     sae = feat_idxs = diffmean_vec = heldout = None
     if is_a:
@@ -1754,7 +3083,29 @@ def main():
         # Only diffmean_clamp is affected: the projection columns are cosine similarities,
         # which are scale-invariant.
         alpha_scale = 1.0
-        if args.alpha_mode == "relative":
+        if args.arms != "both" and args.steer_mode != "guided":
+            ap.error("--arms is for --steer-mode guided, where the naive arm is an "
+                     "unsteered decode at every alpha. In clamp mode naive is the "
+                     "comparison the corrected arm is read against — dropping it would "
+                     "leave the run uninterpretable.")
+        if args.steer_mode == "guided":
+            # In guided mode alpha IS the guidance scale, so one job sweeps the grid
+            # exactly as the clamp arm does and alpha=0 stays the untouched control.
+            # --alpha-mode is inert here and must not be accepted: the guidance step is
+            # direction-normalized, so ||v|| never enters and rescaling the vector changes
+            # nothing — a run labelled `relative` would look comparable to a relative-mode
+            # clamp run while being a different quantity entirely.
+            if args.alpha_mode != "raw":
+                ap.error("--steer-mode guided ignores --alpha-mode (the guidance step is "
+                         "direction-normalized, so ||v|| does not enter). Drop it; the "
+                         "guidance scale is already in property-independent units.")
+            if not args.alphas:
+                gs = args.guidance_scale
+                args.alphas = ",".join(f"{gs * m:g}" for m in (0.0, 0.05, 0.25, 1.0, 2.0))
+                print(f"[steering] steer-mode=guided: alpha IS the guidance scale; "
+                      f"defaulting --alphas to {args.alphas} around --guidance-scale={gs:g} "
+                      "(UNVALIDATED operating point — sweep it)")
+        elif args.alpha_mode == "relative":
             mean_act_norm = gd.get("mean_act_norm")
             if not mean_act_norm or not np.isfinite(mean_act_norm):
                 ap.error(f"--alpha-mode relative needs `mean_act_norm` in {contrast_path}, "
@@ -1782,6 +3133,31 @@ def main():
         # standardize its numbers or subtract the natural coupling.
         run.log_summary(steered_property=args.property, alpha_mode=args.alpha_mode,
                         mask_selection=args.mask_selection, decoder=args.decoder,
+                        # §59. Recorded for the same reason t_start is (see below): a cell
+                        # whose correction was partial is indistinguishable afterwards from
+                        # one that corrected everything, and that difference IS the result.
+                        correct_selection=args.correct_selection,
+                        n_correct=args.n_correct,
+                        # §63, recorded for exactly the same reason: a cell that steered
+                        # every residue is otherwise indistinguishable afterwards from one
+                        # that steered only the masked T, and that difference IS the cell.
+                        steer_scope=args.steer_scope,
+                        mask_without_replacement=bool(args.mask_without_replacement),
+                        # §62: the RNG seed, which no cell recorded until now. §61's whole
+                        # subject is the between-run term, and the only way to tell a
+                        # replicate from a re-run of the same stream was the leaf name.
+                        # §64 is the same gap for the checkpoint, so the GLP run goes in
+                        # beside it: a cell has to say which model produced it.
+                        seed=int(args.seed),
+                        glp_ckpt=str(ckpt_path.resolve()),
+                        glp_scaler=str(scaler_path.resolve()),
+                        n_rounds=args.n_rounds, mask_fraction=args.mask_fraction,
+                        # The budget is k = n_mutations when set, else round(mask_fraction*L)
+                        # (line 718). Only the second was ever logged, so a finished cell's
+                        # summary.json said mask_fraction 0.10 while the cell actually ran a
+                        # fixed T=4 -- inert, as submit_huang_regime.sh's caveat warns in
+                        # prose. With both keys present the pair says which form ran.
+                        n_mutations=args.n_mutations,
                         beam_width=args.beam_width, n_edits=args.n_edits,
                         beam_temperature=args.beam_temperature,
                         alpha_scale=alpha_scale, vector_norm=float(gd["vector_norm"]),
@@ -1811,9 +3187,22 @@ def main():
                          "(it predates bidirectional steering). Rebuild it with "
                          "`--contrast <path> --restart`, or pass --directions up.")
         heldout_sets = {"up": heldout, "down": heldout_high}
-        if args.n_sequences is not None and args.n_sequences != len(heldout):
+        if args.max_heldout:
+            # The ONLY way to shrink an Exp B run: --n-sequences is ignored here by
+            # design. Truncation is safe for the pairing, because every effect is
+            # differenced against that same init's own alpha=0 run, not against the other
+            # direction — the two held-out sets are different proteins and were never
+            # paired with each other. It costs statistical power and nothing else.
+            before = {d: len(s) for d, s in heldout_sets.items()}
+            heldout_sets = {d: s[: args.max_heldout] for d, s in heldout_sets.items()}
+            heldout, heldout_high = heldout_sets["up"], heldout_sets["down"]
+            print(f"[steering] --max-heldout {args.max_heldout}: "
+                  + ", ".join(f"{d} {before[d]}->{len(s)}" for d, s in heldout_sets.items())
+                  + " starts per direction. REDUCED POWER — this is a pilot, do not quote "
+                    "it against a full-n run as the same experiment.")
+        elif args.n_sequences is not None and args.n_sequences != len(heldout):
             print(f"[steering] --n-sequences ignored for experiment B — using all held-out "
-                  "sequences per direction (paired design)")
+                  "sequences per direction (paired design); use --max-heldout to shrink a run")
         args.n_sequences = len(heldout)
         print("[steering] directions=" + ",".join(
             f"{d}(n={len(heldout_sets[d])})" for d in directions))
@@ -1841,6 +3230,16 @@ def main():
         # Exp A keeps 0.5: none of the above was measured for the SAE-clamp/zinc-finger path.
         args.t_start = 0.5 if is_a else 0.7
 
+    # Logged HERE and not with the other decoding knobs above, because the default is
+    # resolved on the lines just above and logging it there writes None. t_start was the
+    # one knob missing from summary.json while n_rounds, mask_fraction, mask_selection,
+    # decoder and the beam parameters were all present, so there was no way to check after
+    # the fact which value a finished cell used -- and §13.4 is precisely the case where a
+    # wrong t_start manufactured a finding ("the correction breaks down at alpha=5") that
+    # turned out not to exist. Cells generated before this line cannot be verified; they
+    # have no t_start key at all, which is the honest state rather than a backfilled guess.
+    run.log_summary(t_start=float(args.t_start))
+
     alphas = [float(a) for a in (args.alphas or default_alphas).split(",") if a.strip()]
     if is_a and neutral_alpha not in alphas:
         # The no-steering anchor (spec's mandatory Pareto anchor, "do NOT use alpha=0
@@ -1855,6 +3254,9 @@ def main():
         directions = ["up"]   # bidirectional is a diff-of-means (Exp B) construct
 
     steerer = ESMSteerer(cfg.data.model_name, cfg.data.layer, device)
+    # GPS-S: reorder the parse-time-validated weights into the beam's own column order.
+    if beam_prop_weights is not None:
+        beam_prop_weights = order_beam_prop_weights(steerer, beam_prop_weights)
 
     def b_for(alpha: float) -> float:
         """[A, scale_shift only] the anchor (alpha==neutral_alpha) always uses b=0 (the
@@ -1911,6 +3313,7 @@ def main():
                         stabilize_tol=args.stabilize_tol, sample_mode=args.sample_mode,
                         temperature=args.temperature, generator=g, device=device,
                         selection=args.mask_selection, n_mutations=args.n_mutations,
+                        no_revisit=args.mask_without_replacement,
                         score_vec=None if is_a else diffmean_vec)
                     acts = torch.from_numpy(extractor.extract_single(seq)).float()
                     dloss = float(diffusion_loss(model, scaler, acts, n_repeats=args.n_repeats,
@@ -1995,6 +3398,7 @@ def main():
                                 stabilize_tol=args.stabilize_tol, sample_mode=args.sample_mode,
                                 temperature=temp, generator=g, device=device,
                                 selection=args.mask_selection, n_mutations=args.n_mutations,
+                                no_revisit=args.mask_without_replacement,
                                 score_vec=diffmean_vec)
                             rows_p.append({
                                 "sample_id": sid, "init_sequence_id": init_id,
@@ -2020,7 +3424,7 @@ def main():
             w = csv.DictWriter(f, fieldnames=list(rows_p[0].keys()))
             w.writeheader(); w.writerows(rows_p)
         print(f"[gen-pilot] wrote {out_csv} ({len(rows_p)} sequences). Fold it with:\n"
-              f"  sbatch scripts/cluster/submit_fold.sh <run-dir> --input {out_csv} "
+              f"  sbatch launchers/submit_fold.sh <run-dir> --input {out_csv} "
               f"--out {out_dir / 'generation_pilot_fold.csv'}")
         return
 
@@ -2089,7 +3493,17 @@ def main():
                            "diffusion_loss", "max_homopolymer_run", "unique_aa_count",
                            "composition_distance",
                            "target_projection_mean", "target_projection_max",
-                           "plddt", "ptm", "direction", "sequence"])
+                           "plddt", "ptm", "direction"]
+                          # only when the run actually produces them: an all-None column
+                          # in every past run's schema would trip the append guard below
+                          # for no reason
+                          + (MAHA_COLUMNS if maha is not None else [])
+                          + (CANDIDATE_COLUMNS if args.n_candidates > 1 else [])
+                          + (STOP_COLUMNS if args.stop_criterion != "none" else [])
+                          + (SITE_COLUMNS if args.decoder == "gibbs" else [])
+                          + (INTERSECTION_COLUMNS
+                             if args.mask_selection == "intersection" else [])
+                          + ["sequence"])
 
         mode = "a" if existing else "w"
         if existing and set(existing[0].keys()) != set(fieldnames):
@@ -2143,6 +3557,98 @@ def main():
             if rl_mode == "w":
                 roundlog_writer.writeheader()
 
+        # --log-round-sequences: the trajectory itself, one row per (sequence, round).
+        # Separate file from round_property.csv because it is a different unit of record
+        # (a sequence, not a scalar) and because the fold stage reads it directly, so its
+        # header has to match what that stage keys on.
+        roundseq_path = out_dir / "round_sequences.csv"
+        roundseq_fieldnames = ["sample_id", "base_sample_id", "init_sequence_id",
+                               "direction", "alpha", "corrected", "round", "property",
+                               "prop_current", "length", "sequence"]
+        roundseq_file = roundseq_writer = None
+        if args.log_round_sequences:
+            rs_mode = "a" if roundseq_path.exists() and not args.restart else "w"
+            if rs_mode == "a":
+                with open(roundseq_path, newline="") as fh:
+                    head = next(csv.reader(fh), [])
+                if head != roundseq_fieldnames:
+                    raise SystemExit(
+                        f"{roundseq_path} exists with a different header; pass --restart "
+                        f"or move it aside")
+            roundseq_file = open(roundseq_path, rs_mode, newline="")
+            roundseq_writer = csv.DictWriter(roundseq_file, fieldnames=roundseq_fieldnames)
+            if rs_mode == "w":
+                roundseq_writer.writeheader()
+
+        # Step 3B's monitoring deliverable: the GLP's sequence-level diffusion loss round
+        # by round, per sequence. Its own file, never the round log, so adding it cannot
+        # change an existing run's schema. Written for the ADAPTIVE arm (where it is what
+        # the criterion reads) and for `preset` too when asked, since the control's
+        # trajectories are what show the two arms stopped at the same rounds for different
+        # reasons.
+        stoptrace_path = out_dir / "stop_trace.csv"
+        stoptrace_file = stoptrace_writer = None
+        want_trace = args.stop_trace or args.stop_criterion == "glp_patience"
+        if not is_a and want_trace:
+            st_mode = "a" if stoptrace_path.exists() and not args.restart else "w"
+            stoptrace_file = open(stoptrace_path, st_mode, newline="")
+            stoptrace_writer = csv.DictWriter(
+                stoptrace_file, fieldnames=["sample_id", "stop_key", "direction", "alpha",
+                                            "corrected", "round", "glp_loss",
+                                            "running_min", "n_stale", "stopped"])
+            if st_mode == "w":
+                stoptrace_writer.writeheader()
+
+        # The adaptive arm's realized stop rounds, keyed by `stop_key`. Dumped at the end
+        # so build_stop_round_control.py can permute them into the matched control.
+        stop_rounds_realized: Dict[str, int] = {}
+        stop_rounds_preset: Dict[str, int] = {}
+        if args.stop_criterion == "preset":
+            if not args.stop_rounds_file:
+                ap.error("--stop-criterion preset needs --stop-rounds-file (built by "
+                         "scripts/build_stop_round_control.py from the adaptive arm's "
+                         "stop_rounds.json)")
+            with open(args.stop_rounds_file) as fh:
+                loaded = json.load(fh)
+            stop_rounds_preset = {k: int(v) for k, v in
+                                  (loaded.get("stop_rounds", loaded)).items()}
+            print(f"[step3b] preset stop rounds: {len(stop_rounds_preset)} entries from "
+                  f"{args.stop_rounds_file}")
+
+        # Which arms the generation loop runs. `both` for every run so far; see --arms.
+        arms_to_run = {"both": (False, True), "naive": (False,),
+                       "corrected": (True,)}[args.arms]
+        if args.arms != "both":
+            print(f"[steering] --arms {args.arms}: running only the "
+                  f"{'corrected' if args.arms == 'corrected' else 'naive'} arm")
+
+        # Per-round selection scores: written whenever --select-by is active, not gated on
+        # --log-round-diagnostics, because this IS the record of what selection chose. Its
+        # spread across rounds is the only way to tell "the prior picked a better round"
+        # from "every round scored the same and selection was a no-op".
+        roundsel_path = out_dir / "round_selection.csv"
+        roundsel_file = roundsel_writer = None
+        if not is_a and args.select_by != "last":
+            rs_mode = "a" if roundsel_path.exists() and not args.restart else "w"
+            roundsel_file = open(roundsel_path, rs_mode, newline="")
+            roundsel_writer = csv.DictWriter(
+                roundsel_file, fieldnames=["sample_id", "alpha", "corrected", "round",
+                                           "select_by", "score"])
+            if rs_mode == "w":
+                roundsel_writer.writeheader()
+
+        # Best-of-N: every candidate, not only the winner (see select_best_candidate).
+        cand_path = out_dir / "candidates.csv"
+        cand_file = cand_writer = None
+        if args.n_candidates > 1:
+            c_mode = "a" if cand_path.exists() and not args.restart else "w"
+            cand_file = open(cand_path, c_mode, newline="")
+            cand_writer = csv.DictWriter(
+                cand_file, fieldnames=["sample_id", "alpha", "corrected", "candidate",
+                                       "select_by", "score", "chosen", "sequence"])
+            if c_mode == "w":
+                cand_writer.writeheader()
+
         with open(csv_path, mode, newline="") as fcsv:
             w = csv.DictWriter(fcsv, fieldnames=fieldnames)
             if mode == "w":
@@ -2153,13 +3659,20 @@ def main():
                 sign = 1.0 if direction == "up" else -1.0
                 n_seq_dir = args.n_sequences if is_a else len(heldout_sets[direction])
                 for alpha in alphas:
-                    for corrected in (False, True):
+                    for corrected in arms_to_run:
                         key = (direction, str(alpha), str(corrected))
                         n_done = done_counts.get(key, 0)
                         for i in range(n_done, n_seq_dir):
                             seed_i = args.seed * 1_000_003 + sample_id
                             g = torch.Generator().manual_seed(seed_i)
                             g_dev = torch.Generator(device=device).manual_seed(seed_i)
+                            # Step 3A's density scoring draws its own (t, eps), so it must
+                            # NOT share g_dev: scoring positions would otherwise advance the
+                            # sampling stream and the new selection modes would differ from
+                            # `random` in the generation noise as well as in which positions
+                            # move, which is not the matched-budget comparison the plan asks
+                            # for. Offset is an arbitrary fixed prime.
+                            g_dens = torch.Generator(device=device).manual_seed(seed_i + 7919)
 
                             (init_tokens, length, init_sequence_id, init_score,
                              init_seq) = build_init(i, g, direction)
@@ -2174,14 +3687,55 @@ def main():
                             # alpha=0 down arm a clean read on the correction's own drift
                             # from a HIGH-GRAVY start (a fixed hydrophobic bias would still
                             # push up there; mean-reversion would push down).
-                            steer_fn = make_steer_fn(method, sign * alpha, sae=sae,
-                                                     feat_idxs=feat_idxs, v=diffmean_vec,
-                                                     intervention=args.sae_intervention,
-                                                     b=b_for(alpha) if is_a else 0.0)
+                            if args.steer_mode == "guided":
+                                # the push happens inside the integration, so the clamp is
+                                # the identity and `glp_correct` never runs: there is no
+                                # off-manifold edit for it to repair. alpha survives only
+                                # as the on/off and sign switch, so the alpha=0 arm is
+                                # still the untouched control it is everywhere else.
+                                steer_fn = lambda x: x
+                            elif args.steer_mode == "geodesic":
+                                # same destination as the clamp, reached along a path that
+                                # stays in high density. alpha=0 is NOT identity here: the
+                                # corrector still runs, which is this arm's own drift and
+                                # is differenced out exactly like the correction's.
+                                steer_fn = make_steer_fn("diffmean_geodesic", sign * alpha,
+                                                         v=diffmean_vec, geo_model=model,
+                                                         geo_scaler=scaler,
+                                                         geo_steps=args.geodesic_steps,
+                                                         geo_eta=args.geodesic_eta)
+                            else:
+                                # sign flips the diff-of-means vector for the down
+                                # direction; alpha=0 is identity either way.
+                                steer_fn = make_steer_fn(method, sign * alpha, sae=sae,
+                                                         feat_idxs=feat_idxs, v=diffmean_vec,
+                                                         intervention=args.sae_intervention,
+                                                         b=b_for(alpha) if is_a else 0.0)
 
-                            def correct_fn(a, _corrected=corrected, _g=g_dev):
+                            if maha is not None and tau_loop is not None:
+                                # Trust region on the EDIT, not on the activation: it takes
+                                # the unedited and edited endpoints, so it constrains how
+                                # far steering may move this activation without knowing
+                                # which steering method produced it, and leaves an
+                                # already-atypical start untouched rather than pulling it
+                                # toward the mean (that would be a second intervention).
+                                def steer_fn(a, _inner=steer_fn, _tau=tau_loop):
+                                    return maha.project(a, _inner(a), _tau).to(a.dtype)
+
+                            def correct_fn(a, _corrected=corrected, _g=g_dev, _alpha=alpha,
+                                           _sign=sign):
                                 if not _corrected:
                                     return a
+                                if args.steer_mode == "guided":
+                                    # alpha IS the guidance scale here (see the grid default
+                                    # in main); sign flips it for the down direction, and
+                                    # alpha=0 leaves sample_on_manifold_guided reproducing
+                                    # plain SDEdit bit for bit — the control arm.
+                                    return glp_guide(model, scaler, a, diffmean_vec,
+                                                     _sign * _alpha,
+                                                     t_start=args.t_start,
+                                                     num_steps=args.sde_steps, device=device,
+                                                     generator=_g)
                                 return glp_correct(model, scaler, a, t_start=args.t_start,
                                                   num_steps=args.sde_steps, device=device, generator=_g)
 
@@ -2220,32 +3774,201 @@ def main():
                                     return max_act
 
                             log_fn = None
-                            if not is_a and roundlog_writer is not None:
+                            if not is_a and (roundlog_writer is not None
+                                             or roundseq_writer is not None):
                                 def log_fn(round_idx, cur_seq, _sample_id=sample_id, _alpha=alpha,
-                                          _corrected=corrected):
-                                    roundlog_writer.writerow({
-                                        "sample_id": _sample_id, "alpha": _alpha, "corrected": _corrected,
-                                        "round": round_idx, "property": args.property,
-                                        "prop_current": prop.score(cur_seq)})
-                                    roundlog_file.flush()
+                                          _corrected=corrected, _direction=direction,
+                                          _init=init_sequence_id):
+                                    score = prop.score(cur_seq)
+                                    if roundlog_writer is not None:
+                                        roundlog_writer.writerow({
+                                            "sample_id": _sample_id, "alpha": _alpha,
+                                            "corrected": _corrected, "round": round_idx,
+                                            "property": args.property, "prop_current": score})
+                                        roundlog_file.flush()
+                                    if roundseq_writer is not None:
+                                        roundseq_writer.writerow({
+                                            "sample_id": f"{_sample_id}r{round_idx}",
+                                            "base_sample_id": _sample_id,
+                                            "init_sequence_id": _init, "direction": _direction,
+                                            "alpha": _alpha, "corrected": _corrected,
+                                            "round": round_idx, "property": args.property,
+                                            "prop_current": score, "length": len(cur_seq),
+                                            "sequence": cur_seq})
+                                        roundseq_file.flush()
 
-                            if args.decoder == "beam":
-                                # beam search shares steer_fn/correct_fn (steering + GLP enter
-                                # through the PLL matrix A) but is Exp B only; select_fn/log_fn
-                                # are threaded so Exp A's z_k-selection and the round-property
-                                # log keep working, though Exp B uses neither.
-                                seq = steered_beam_search_generate(
-                                    steerer, init_tokens, steer_fn, correct_fn,
-                                    beam_width=args.beam_width, n_edits=args.n_edits,
-                                    temperature=args.beam_temperature, generator=g, device=device,
-                                    select_fn=select_fn, log_fn=log_fn)
+                            # Exp B per-round selection (--select-by): return the round the
+                            # prior likes best instead of the last one. Exp A's own
+                            # z_k-argmax selection takes precedence — it is a different
+                            # criterion (the steered feature's activation), and silently
+                            # replacing it would change what Exp A measures.
+                            if select_fn is None and not is_a and args.select_by != "last":
+                                _round_scorer = make_sequence_scorer(
+                                    args.select_by, model=model, scaler=scaler, maha=maha,
+                                    extractor=extractor, device=device,
+                                    n_repeats=args.diag_n_repeats, generator=g_dev)
+
+                                def select_fn(round_idx, cur_seq, _s=_round_scorer,
+                                              _sample_id=sample_id, _alpha=alpha,
+                                              _corrected=corrected):
+                                    sc = _s(cur_seq)
+                                    if roundsel_writer is not None:
+                                        roundsel_writer.writerow({
+                                            "sample_id": _sample_id, "alpha": _alpha,
+                                            "corrected": _corrected, "round": round_idx,
+                                            "select_by": args.select_by, "score": sc})
+                                        roundsel_file.flush()
+                                    return sc
+
+                            # ---- step 3B: the stopping policy ----------------------
+                            # Built per generation so each sequence gets its own loss
+                            # history. `_stopped_at` is a one-element list because the
+                            # closure has to write a value the enclosing scope reads back
+                            # after generation, and the row needs the realized round.
+                            stop_fn = None
+                            _skey = stop_key(direction, corrected, alpha,
+                                             str(init_sequence_id))
+                            _stopped_at: List[Optional[int]] = [None]
+                            if not is_a and args.stop_criterion != "none":
+                                # Its own RNG stream, like 3A's density scoring: the
+                                # monitoring draws (t, eps) to evaluate the loss, and
+                                # sharing g_dev would make the adaptive arm differ from its
+                                # control in the SAMPLING noise as well as in when it
+                                # stopped. Arbitrary fixed prime offset.
+                                g_stop = torch.Generator(device=device).manual_seed(
+                                    seed_i + 104729)
+                                _hist: Dict[str, Any] = {"best": None, "stale": 0}
+                                _preset = stop_rounds_preset.get(_skey)
+
+                                def stop_fn(round_idx, clean_acts, _skey=_skey,
+                                            _h=_hist, _g=g_stop, _preset=_preset,
+                                            _sample_id=sample_id, _alpha=alpha,
+                                            _corrected=corrected, _direction=direction,
+                                            _at=_stopped_at):
+                                    # The loss is only COMPUTED when something reads it:
+                                    # the preset arm needs no monitoring, and paying for it
+                                    # there would make the control slower for no reason —
+                                    # but we still trace it when asked, because the two
+                                    # arms' trajectories at equal rounds are the evidence
+                                    # that they stopped for different reasons.
+                                    loss = None
+                                    if args.stop_criterion == "glp_patience" or stoptrace_writer:
+                                        loss = float(fm.per_sample_loss(
+                                            model, scaler, clean_acts.detach(),
+                                            n_repeats=(args.stop_n_repeats
+                                                       or args.n_repeats),
+                                            device=device, generator=_g).mean())
+                                    if args.stop_criterion == "glp_patience":
+                                        if _h["best"] is None or loss < _h["best"]:
+                                            _h["best"], _h["stale"] = loss, 0
+                                        else:
+                                            _h["stale"] += 1
+                                        stop = _h["stale"] >= args.stop_patience
+                                    else:
+                                        # preset: stop once this sequence has had the
+                                        # rounds its control assignment allots it. A key
+                                        # missing from the file means the adaptive arm
+                                        # never produced that cell, and silently running
+                                        # the full --n-rounds there would put an unmatched
+                                        # generation in the control; fail loudly instead.
+                                        if _preset is None:
+                                            raise KeyError(
+                                                f"--stop-criterion preset: no stop round "
+                                                f"for '{_skey}' in {args.stop_rounds_file}")
+                                        stop = (round_idx + 1) >= _preset
+                                    if stoptrace_writer is not None:
+                                        stoptrace_writer.writerow({
+                                            "sample_id": _sample_id, "stop_key": _skey,
+                                            "direction": _direction, "alpha": _alpha,
+                                            "corrected": _corrected, "round": round_idx,
+                                            "glp_loss": loss, "running_min": _h["best"],
+                                            "n_stale": _h["stale"], "stopped": stop})
+                                        stoptrace_file.flush()
+                                    if stop:
+                                        _at[0] = round_idx + 1
+                                    return stop
+
+                            # Which residues the selector actually spent its budget on.
+                            # Reset per generation (and so per best-of-N candidate, which
+                            # leaves the winner's own tally in place for n_candidates=1 --
+                            # every selector run so far).
+                            _sites: List[int] = []
+
+                            def _record_sites(round_idx, positions, _s=_sites):
+                                _s.extend(int(p) for p in positions.tolist())
+
+                            # Where on each axis the composite's picks actually landed.
+                            # Only `composite` calls this, so the columns stay empty for
+                            # every other selection rather than being filled with a
+                            # quantity that has no meaning there.
+                            _ranks: List[Tuple[float, float]] = []
+
+                            _degen: List[int] = []
+
+                            def _record_degen(round_idx, _d=_degen):
+                                _d.append(int(round_idx))
+
+                            def _record_ranks(round_idx, r_prop, r_dens, _r=_ranks):
+                                _r.append((r_prop, r_dens))
+
+                            # §83's k_final, one per round: how far the intersection's
+                            # expansion loop had to reach before T positions survived in
+                            # both parents' top-k. Only `intersection` calls this.
+                            _kfin: List[int] = []
+
+                            def _record_kfin(round_idx, k_final, _k=_kfin):
+                                _k.append(int(k_final))
+
+                            if args.density_source == "mahalanobis":
+                                # Per-position distance under the fitted covariance.
+                                # Returned on CPU like per_sample_loss, so the selector
+                                # branch needs no change at all.
+                                def density_fn(a, _m=maha):
+                                    return _m.distance(a.float().to(device)).cpu()
                             else:
-                                seq = masked_gibbs_generate(
+                                def density_fn(a):
+                                    return fm.per_sample_loss(
+                                        model, scaler, a, n_repeats=args.n_repeats,
+                                        device=device, generator=g_dens,
+                                        shared_t=bool(args.density_shared_t))
+
+                            def generate_once(_sel=select_fn, _s=_sites):
+                                _s.clear()
+                                if args.decoder == "beam":
+                                    # beam search shares steer_fn/correct_fn (steering + GLP enter
+                                    # through the PLL matrix A) but is Exp B only; select_fn/log_fn
+                                    # are threaded so Exp A's z_k-selection and the round-property
+                                    # log keep working, though Exp B uses neither.
+                                    return steered_beam_search_generate(
+                                        steerer, init_tokens, steer_fn, correct_fn,
+                                        beam_width=args.beam_width, n_edits=args.n_edits,
+                                        temperature=args.beam_temperature, generator=g, device=device,
+                                        select_fn=_sel, log_fn=log_fn,
+                                        # GPS-M / GPS-O (§44, §47.2-3). Same per-position
+                                        # statistic the Gibbs selectors rank by; inert at
+                                        # the default lambda=0, which costs no forward.
+                                        density_fn=lambda a: fm.per_sample_loss(
+                                            model, scaler, a, n_repeats=args.n_repeats,
+                                            device=device, generator=g_dens,
+                                            shared_t=bool(args.density_shared_t)),
+                                        density_lambda=float(args.beam_density_lambda),
+                                        density_mode=args.beam_density_mode,
+                                        # GPS-S (§53). Per-SUBSTITUTION, so unlike every
+                                        # other term it re-ranks WHICH residue to write.
+                                        # Resolved once per run and lru_cached; inert at
+                                        # the default mu=0, and free even when active.
+                                        prop_weights=beam_prop_weights,
+                                        prop_mu=float(args.beam_prop_mu),
+                                        # Same convention as score_vec below: steering up
+                                        # wants high-w residues, down wants low-w.
+                                        prop_sign=float(sign))
+                                return masked_gibbs_generate(
                                     steerer, init_tokens, steer_fn, correct_fn, args.mask_fraction,
                                     args.n_rounds, args.stabilize_tol, args.sample_mode,
-                                    args.temperature, g, device, diag_fn=diag_fn, select_fn=select_fn,
+                                    args.temperature, g, device, diag_fn=diag_fn, select_fn=_sel,
                                     log_fn=log_fn, selection=args.mask_selection,
                                     n_mutations=args.n_mutations,
+                                    no_revisit=args.mask_without_replacement,
                                     # sign-adjust so relatedness masks positions opposed to THIS
                                     # direction's target: for 'down' (sign=-1) the residues most
                                     # opposed to lowering the property are the ones most aligned
@@ -2253,7 +3976,147 @@ def main():
                                     # cosine is scale-invariant, so the alpha_scale on diffmean_vec
                                     # is irrelevant here and only the sign matters. Inert for
                                     # random/confidence (they ignore score_vec).
-                                    score_vec=None if is_a else sign * diffmean_vec)
+                                    score_vec=None if is_a else sign * diffmean_vec,
+                                    # Step 3A's per-position signal. Raw (un-standardized)
+                                    # activations in, one loss per residue out — the same
+                                    # statistic the selector ranked whole sequences by,
+                                    # applied per position. Built unconditionally; inert for
+                                    # the selection modes that ignore it.
+                                    # The density the site selector ranks by. Default is
+                                    # the trained prior; --density-source mahalanobis
+                                    # swaps in the Gaussian's distance on the SAME
+                                    # activations, which is the control for whether the
+                                    # selection half needs a generative model. Only this
+                                    # callback differs between the two cells.
+                                    density_fn=density_fn,
+                                    # GPS-L's per-position signal (§55): the price of the
+                                    # edit, not the state of the residue. `_sf=steer_fn`
+                                    # binds THIS alpha's and THIS direction's operator, so
+                                    # the rule scores the edit the run would actually make
+                                    # — including diffmean_clamp's renormalisation, whose
+                                    # omission is what makes §38.5's screen of the same
+                                    # quantity not a measurement of this rule. Inert for
+                                    # every other selection mode (one extra paired forward
+                                    # per round only when PRICE_RULES is in use).
+                                    price_fn=lambda a, _sf=steer_fn: fm.paired_loss_delta(
+                                        model, scaler, a, _sf(a), n_repeats=args.n_repeats,
+                                        device=device, generator=g_dens),
+                                    # Step 3B's per-sequence stopping policy; None unless
+                                    # --stop-criterion is set, so the fixed-round arm runs
+                                    # the identical loop with no extra forward.
+                                    stop_fn=stop_fn,
+                                    site_fn=_record_sites,
+                                    # Signed by direction, exactly as `score_vec` above:
+                                    # steer_fn already pushes toward the target, so for
+                                    # 'down' the raw Kyte-Doolittle gain is NEGATIVE and an
+                                    # unsigned vector would make the rule pick the most
+                                    # counterproductive residues in half the cells.
+                                    gain_aa=(None if gain_aa_scores is None
+                                             else sign * gain_aa_scores),
+                                    sel_nu=args.selection_nu,
+                                    sel_prescreen=args.mask_prescreen,
+                                    sel_lambda=args.selection_lambda,
+                                    rank_fn=_record_ranks,
+                                    degen_fn=_record_degen,
+                                    kfin_fn=_record_kfin,
+                                    corr_selection=args.correct_selection,
+                                    # §63/§63.1 ran five cells BEFORE this line existed.
+                                    # `--steer-scope` was parsed (:2710), validated
+                                    # (:2783-2798) and recorded in log_summary (:3031), but
+                                    # never reached here, so the default "masked" applied
+                                    # and the `all`/`probe` branch at :1040-1160 was dead
+                                    # code. All five cells came out byte-identical to the
+                                    # plain masked cell and to each other -- a flag that
+                                    # named the run dir, asserted itself in summary.json,
+                                    # and changed nothing. Same failure shape as §64.
+                                    steer_scope=args.steer_scope,
+                                    n_correct=args.n_correct)
+
+                            if args.n_candidates > 1:
+                                cand_scorer = make_sequence_scorer(
+                                    args.candidate_select_by, model=model, scaler=scaler,
+                                    maha=maha, extractor=extractor, device=device,
+                                    n_repeats=args.n_repeats, generator=g_dev)
+                                seq, candidates = select_best_candidate(
+                                    generate_once, args.n_candidates, cand_scorer)
+                                cand_scores = [s for _, s in candidates]
+                                # the losers' scores, not just the winner's: a best-of-N whose
+                                # candidates all score alike is a no-op that looks identical to
+                                # a working method if only the winner is written down
+                                cand_cols = {
+                                    "n_candidates": args.n_candidates,
+                                    "candidate_select_by": args.candidate_select_by,
+                                    "candidate_score_best": max(cand_scores),
+                                    "candidate_score_mean": float(np.mean(cand_scores)),
+                                    "candidate_score_sd": float(np.std(cand_scores, ddof=1))
+                                                          if len(cand_scores) > 1 else 0.0}
+                                if cand_writer is not None:
+                                    for ci, (cseq, cscore) in enumerate(candidates):
+                                        cand_writer.writerow({
+                                            "sample_id": sample_id, "alpha": alpha,
+                                            "corrected": corrected, "candidate": ci,
+                                            "select_by": args.candidate_select_by,
+                                            "score": cscore, "chosen": cseq == seq,
+                                            "sequence": cseq})
+                                    cand_file.flush()
+                            else:
+                                seq = generate_once()
+                                cand_cols = {}
+
+                            # Step 3B bookkeeping. `_stopped_at` stays None when the
+                            # criterion never fired, which means the sequence ran the full
+                            # ceiling -- recorded as n_rounds so the mean stop round is
+                            # computed over what actually happened, with
+                            # n_rounds_requested alongside to show the ceiling was hit.
+                            # Where the budget went. `sites_edits` is the total number of
+                            # position-edits (rounds x k, after any early stop),
+                            # `sites_unique` how many DISTINCT residues those touched, and
+                            # `sites_coverage` that as a fraction of the protein. For
+                            # uniform random at 30x10% the ratio is ~1/3 by the coupon
+                            # collector; a ranking selector that locks onto one patch
+                            # drives it to k/L with no other number moving.
+                            site_cols = {
+                                "sites_edits": len(_sites),
+                                "sites_unique": len(set(_sites)),
+                                "sites_coverage": (len(set(_sites)) / length) if length else "",
+                            } if _sites else {}
+                            # The composite's self-diagnostic: 1.0 means it picked the most
+                            # opposed / least typical residues, 0.5 the middle of the pool.
+                            # Both near 0.5 is the failure mode anti-correlated scores make
+                            # likely -- a compromise that is extreme on neither axis.
+                            if _ranks:
+                                site_cols["sel_rank_property"] = sum(
+                                    r[0] for r in _ranks) / len(_ranks)
+                                site_cols["sel_rank_density"] = sum(
+                                    r[1] for r in _ranks) / len(_ranks)
+                            # Written for every gain-family row, zero included: "0 of 8
+                            # rounds fell back" and "this column is empty because the rule
+                            # does not have it" must not look the same.
+                            # GPS-L is in this list too (§55.3): its price is structurally
+                            # zero at alpha=0, which is the condition that makes the column
+                            # load-bearing rather than decorative. Gating it on GAIN_RULES
+                            # alone silently dropped it for the first GPS-L cell (48195414),
+                            # so the fallback happened and could not be verified from the
+                            # CSV — the exact failure the comment above describes.
+                            if args.mask_selection in GAIN_RULES | PRICE_RULES:
+                                site_cols["sel_degenerate_rounds"] = len(_degen)
+                            # §83: written for every intersection row, so "the parents
+                            # agreed on this protein" and "this column does not apply to
+                            # this rule" cannot look the same. Mean AND max, because one
+                            # contradicting round is what makes a cell's selected pair
+                            # near-arbitrary and a mean over R rounds hides it.
+                            if _kfin:
+                                site_cols["sel_k_final_mean"] = sum(_kfin) / len(_kfin)
+                                site_cols["sel_k_final_max"] = max(_kfin)
+
+                            stop_cols = {}
+                            if args.stop_criterion != "none":
+                                realized = (_stopped_at[0] if _stopped_at[0] is not None
+                                            else args.n_rounds)
+                                stop_rounds_realized[_skey] = int(realized)
+                                stop_cols = {"stop_criterion": args.stop_criterion,
+                                             "stop_round": int(realized),
+                                             "n_rounds_requested": args.n_rounds}
 
                             pppl = pseudo_perplexity(steerer, seq, device, batch_size=args.pppl_batch_size)
                             acts_final = torch.from_numpy(extractor.extract_single(seq)).float()
@@ -2324,6 +4187,10 @@ def main():
                                       "composition_distance": composition_distance(seq),
                                       "target_projection_mean": proj_mean, "target_projection_max": proj_max,
                                       "plddt": plddt, "ptm": ptm, "direction": direction,
+                                      **maha_columns(maha, acts_final, tau_filter),
+                                      **cand_cols,
+                                      **site_cols,
+                                      **stop_cols,
                                       "sequence": seq}
                                 concept_score = delta_prop
                                 fold_str = (f" plddt={plddt:.1f} ptm={ptm:.3f}"
@@ -2348,7 +4215,63 @@ def main():
             print(f"[steering] wrote {diag_path}")
         if roundlog_file is not None:
             roundlog_file.close()
+        if roundseq_file is not None:
+            roundseq_file.close()
             print(f"[steering] wrote {roundlog_path}")
+        if roundsel_file is not None:
+            roundsel_file.close()
+            print(f"[steering] wrote {roundsel_path}")
+        if cand_file is not None:
+            cand_file.close()
+            print(f"[steering] wrote {cand_path}")
+        if stoptrace_file is not None:
+            stoptrace_file.close()
+            print(f"[steering] wrote {stoptrace_path}")
+        if stop_rounds_realized:
+            # The adaptive arm's realized stop rounds, which
+            # scripts/build_stop_round_control.py permutes into the matched control. The
+            # per-cell means go in the same file so the control can be checked against
+            # them without recomputing, and so a run whose criterion never fired (every
+            # stop round == the ceiling) is obvious at a glance.
+            sr_path = out_dir / "stop_rounds.json"
+            rounds = list(stop_rounds_realized.values())
+            per_cell: Dict[str, List[int]] = {}
+            for k, v in stop_rounds_realized.items():
+                per_cell.setdefault("|".join(k.split("|")[:3]), []).append(v)
+            with open(sr_path, "w") as fh:
+                json.dump({
+                    "stop_criterion": args.stop_criterion,
+                    "stop_patience": args.stop_patience,
+                    # provenance: the criterion's resolution. At 4 repeats ~27% of the
+                    # variance it compares is sampling noise, so a stop-round
+                    # distribution is not interpretable without this number.
+                    "stop_n_repeats": args.stop_n_repeats or args.n_repeats,
+                    "n_rounds_requested": args.n_rounds,
+                    "mean_stop_round": float(np.mean(rounds)),
+                    "n_hit_ceiling": int(sum(r >= args.n_rounds for r in rounds)),
+                    "per_cell_mean": {k: float(np.mean(v)) for k, v in per_cell.items()},
+                    "stop_rounds": stop_rounds_realized,
+                }, fh, indent=2)
+            print(f"[steering] wrote {sr_path}  mean stop round "
+                  f"{np.mean(rounds):.2f} / {args.n_rounds}, "
+                  f"{sum(r >= args.n_rounds for r in rounds)}/{len(rounds)} hit the ceiling")
+
+        if maha is not None and tau_filter is not None:
+            # The pass RATE is the result; dropping is opt-in and warned about, because the
+            # arms survive any filter at different rates (CLAUDE.md finding 4).
+            passed = [r for r in rows_for_analysis
+                      if r.get("mahalanobis_pass") is not False]
+            rate = len(passed) / max(len(rows_for_analysis), 1)
+            print(f"[steering] mahalanobis filter tau={tau_filter:.3f}: "
+                  f"{len(passed)}/{len(rows_for_analysis)} pass ({rate:.1%})")
+            run.log_summary(mahalanobis_tau_filter=float(tau_filter),
+                            mahalanobis_pass_rate=rate,
+                            mahalanobis_rejected=bool(args.mahalanobis_reject))
+            if args.mahalanobis_reject:
+                print("[steering] WARNING: --mahalanobis-reject is DROPPING the failures. "
+                      "Comparing arms after this is survivor-biased — the arms do not fail "
+                      "at the same rate. Report the pass rate as an outcome instead.")
+                rows_for_analysis = passed
 
         n_before_filter = len(rows_for_analysis)
         degenerate_rows = [r for r in rows_for_analysis if is_degenerate_sequence(r)]

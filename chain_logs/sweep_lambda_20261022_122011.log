@@ -1,0 +1,14 @@
+[sweep] lambda=3: waiting for a free slot
+[sweep] lambda=3 -> job 47781743
+[sweep] lambda=3 generated; 9 cell(s) queued for folding so far
+[sweep] lambda=10: waiting for a free slot
+[sweep] lambda=10 -> job 47783324
+[sweep] lambda=10 generated; 18 cell(s) queued for folding so far
+[sweep] generation done; handing 18 cell(s) to the fold drain
+[drain] round 1: 18 cell(s) left; waiting for a free slot
+[drain] submitted job 47785523 for 18 cell(s)
+[drain] job 47785523 left 8 cell(s)
+[drain] round 2: 8 cell(s) left; waiting for a free slot
+[drain] submitted job 47790983 for 8 cell(s)
+[drain] job 47790983 finished the list
+[drain] done: every cell folded.

@@ -1,0 +1,10 @@
+[2026-12-04 10:52:43] preflight ok: configs, both 1B checkpoints, four contrasts, launchers, both eval stores
+[2026-12-04 10:52:43] ################ stage: 8M/1B, property charge, cells 10:1% 10:2.5% 10:5% 10:10%, rule random, both arms
+[2026-12-04 10:52:43] gen/8m1b/charge (attempt 1) -> job 49722889
+[2026-12-04 10:54:43] job 49722889 finished: COMPLETED
+[2026-12-04 10:54:43] ################ stage: 8M/1B, property instability, cells 10:1% 10:2.5% 10:5% 10:10%, rule random, both arms
+[2026-12-04 10:54:43] gen/8m1b/instability (attempt 1) -> job 49722987
+[2026-12-04 10:56:43] job 49722987 finished: COMPLETED
+[2026-12-04 10:56:43] gate ok: steering_diffmean_charge_hre_random_charge_r10_f5_n20_8m1b_prior1b is a fractional random charge cell (mask_fraction 0.05)
+[2026-12-04 10:56:43] ################ folding 8m batch 1: runs/esm8m_1b_stream_d24_steer/steering_diffmean_charge_hre_random_charge_r10_f1_n20_8m1b_prior1b runs/esm8m_1b_stream_d24_steer/steering_diffmean_charge_hre_random_charge_r10_f2.5_n20_8m1b_prior1b
+[2026-12-04 10:56:43] fold/8m/1 (attempt 1) -> job 49723077

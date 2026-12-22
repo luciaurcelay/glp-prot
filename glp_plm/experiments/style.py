@@ -39,6 +39,11 @@ ORANGE_LIGHT = "#f79858"
 PURPLE_DARK = "#a32265"
 PURPLE_MID = "#ba5895"
 PURPLE_LIGHT = "#d162a4"
+#: Added for §63's plane figure, where `relatedness` -- Huang et al.'s own site rule --
+#: needs a hue of its own: it is neither of the two arms the orange/purple pair encodes,
+#: and it is the published baseline the whole comparison is against.
+BLUE_LIGHT = "#5b9bd5"
+BLUE_DARK = "#1f5f9e"
 
 # Method identity: fixed, named, reused across every figure. Validated adjacent
 # in this exact order (the order bars are actually drawn in, matching

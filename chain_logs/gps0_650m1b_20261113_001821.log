@@ -1,0 +1,5 @@
+[gps0-1b] 2026-11-13 00:52 fold try 1: job 48988629
+[gps0-1b] 2026-11-13 01:30 job 48988629 ended COMPLETED 00:20:59
+[gps0-1b] 2026-11-13 01:30 generation + folding complete
+[gps0-1b] 2026-11-13 01:30 folded; now build the panel:
+[gps0-1b] 2026-11-13 01:30   python scripts/plots/plot_gps0_650m1b_tradeoff.py

@@ -1,0 +1,12 @@
+[2026-12-03 14:58:37] start. 8M/charge is already complete (job 49673593, 4 cells x 560 rows, 17 min).
+[2026-12-03 14:58:37] ################ gen-8m-inst: 4 cells from chain_logs/worklists/gen_8m_instability.txt (attempt 1)
+[2026-12-03 14:58:38] gen-8m-inst -> job 49677231
+[2026-12-03 15:00:38] job 49677231 finished: CANCELLED+
+[2026-12-03 15:00:38] WARNING: gen-8m-inst not clean on attempt 1; resubmitting to resume
+[2026-12-03 15:00:38] ################ gen-8m-inst: 4 cells from chain_logs/worklists/gen_8m_instability.txt (attempt 2)
+[2026-12-03 15:00:38] gen-8m-inst -> job 49677329
+[2026-12-03 15:01:39] job 49677329 finished: CANCELLED+
+[2026-12-03 15:01:39] WARNING: gen-8m-inst not clean on attempt 2; resubmitting to resume
+[2026-12-03 15:01:39] WARNING: gen-8m-inst still not clean after two allocations (continuing)
+[2026-12-03 15:01:39] ################ gen-650m-chg: 4 cells from chain_logs/worklists/gen_650m_charge.txt (attempt 1)
+[2026-12-03 15:01:39] gen-650m-chg -> job 49677484

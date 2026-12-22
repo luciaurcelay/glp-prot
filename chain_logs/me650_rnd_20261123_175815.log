@@ -1,0 +1,44 @@
+[2026-11-23 17:58:15] ################ generation: random rule, 6 missing cells (4:2 4:4 8:2 8:8 16:4 16:8)
+[2026-11-23 17:58:15] gen/random-grid -> job 49353482
+[2026-11-23 19:09:32] job 49353482 finished: COMPLETED
+[2026-11-23 19:09:32] cells: runs/esm650m_100m_4096_d24_steer/steering_diffmean_hydro_hre_random_gravy_r4_t2_n20_650m runs/esm650m_100m_4096_d24_steer/steering_diffmean_hydro_hre_random_gravy_r4_t4_n20_650m runs/esm650m_100m_4096_d24_steer/steering_diffmean_hydro_hre_random_gravy_r8_t2_n20_650m runs/esm650m_100m_4096_d24_steer/steering_diffmean_hydro_hre_random_gravy_r8_t8_n20_650m runs/esm650m_100m_4096_d24_steer/steering_diffmean_hydro_hre_random_gravy_r16_t4_n20_650m runs/esm650m_100m_4096_d24_steer/steering_diffmean_hydro_hre_random_gravy_r16_t8_n20_650m
+[2026-11-23 19:09:32] ################ folding 1/2
+[2026-11-23 19:09:32] fold1 -> job 49354678
+[2026-11-23 19:53:45] job 49354678 finished: COMPLETED
+[2026-11-23 19:53:45] ################ folding 2/2
+[2026-11-23 19:53:45] fold2 -> job 49355372
+[2026-11-23 20:27:50] job 49355372 finished: COMPLETED
+[2026-11-23 20:27:50] ################ inventory (all nine cells, random rule)
+[2026-11-23 20:27:50]   r4_t2: rows=240 folded=240
+[2026-11-23 20:27:50]   r4_t4: rows=240 folded=240
+[2026-11-23 20:27:50]   r4_t8: rows=240 folded=240
+[2026-11-23 20:27:50]   r8_t2: rows=240 folded=240
+[2026-11-23 20:27:50]   r8_t4: rows=240 folded=240
+[2026-11-23 20:27:51]   r8_t8: rows=240 folded=240
+[2026-11-23 20:27:51]   r16_t2: rows=240 folded=240
+[2026-11-23 20:27:51]   r16_t4: rows=240 folded=240
+[2026-11-23 20:27:51]   r16_t8: rows=240 folded=240
+[2026-11-23 20:27:51] ################ the contrast, 650M, full grid under random
+===== plddt
+===== the CORRECTION at matched efficacy, inside `random` site selection =====
+  corrected minus naive, OLS of pLDDT on efficacy + arm dummy, paired per resample
+       raw    +1.46   [+0.14, +2.93] *
+     +comp    +4.07   [+2.69, +5.51] *
+  frontier estimator, same contrast, per preregistered target:
+      0.25    -0.15   [-4.41, +15.08]     (216/1000 resamples reached it)
+      0.50      out of reach for at least one arm
+      0.75      out of reach for at least one arm
+      1.00      out of reach for at least one arm
+
+===== ptm
+===== the CORRECTION at matched efficacy, inside `random` site selection =====
+  corrected minus naive, OLS of pTM on efficacy + arm dummy, paired per resample
+       raw    +0.01   [-0.00, +0.02]  
+     +comp    +0.04   [+0.02, +0.06] *
+  frontier estimator, same contrast, per preregistered target:
+      0.25    -0.01   [-0.06, +0.13]     (216/1000 resamples reached it)
+      0.50      out of reach for at least one arm
+      0.75      out of reach for at least one arm
+      1.00      out of reach for at least one arm
+
+[2026-11-23 20:28:09] ALL DONE

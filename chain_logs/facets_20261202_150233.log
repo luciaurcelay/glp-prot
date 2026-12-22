@@ -1,0 +1,5 @@
+[2026-12-02 15:02:33] attempt 1 -> job 49627767
+[2026-12-02 17:03:00] job 49627767 finished: TIMEOUT
+[2026-12-02 17:03:00] attempt 2 -> job 49633085
+[2026-12-02 18:31:20] job 49633085 finished: FAILED
+[2026-12-02 18:31:20] ABORTING: job 49633085 ended FAILED (not a timeout). Inspect glp-facets-49633085.{out,err} in the repo root.

@@ -1,0 +1,13 @@
+[drain] round 1: 36 cell(s) left; waiting for a free slot
+[drain] submitted job 47855154 for 36 cell(s)
+[drain] job 47855154 left 26 cell(s)
+[drain] round 2: 26 cell(s) left; waiting for a free slot
+[drain] submitted job 47863071 for 26 cell(s)
+[drain] job 47863071 left 16 cell(s)
+[drain] round 3: 16 cell(s) left; waiting for a free slot
+[drain] submitted job 47870129 for 16 cell(s)
+[drain] job 47870129 left 6 cell(s)
+[drain] round 4: 6 cell(s) left; waiting for a free slot
+[drain] submitted job 47875812 for 6 cell(s)
+[drain] job 47875812 finished the list
+[drain] done: every cell folded.

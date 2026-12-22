@@ -7,6 +7,14 @@ val AUC used for selection) and reports TEST AUC on the disjoint *test* split.
 GLP candidate pool spans the `u` grid, exactly as the released probe pools over
 (layer, u) and selects by val AUC — so `u` is never selected on test (D9).
 Baselines get the identical candidate budget (top-k) and identical subsampling.
+
+`glp_rand` is the UNTRAINED control: the same architecture at initialization, probed
+through the identical pipeline. GLP searches n_blocks*d_mlp*|u_grid| candidates (92,160 at
+24 blocks x 1280) against the SAE's 10,240, so a win could in principle come from the
+search budget plus validation selection rather than from anything the model learned. Only
+the random-init arm can separate those, and it is cheap: run it with
+`--methods glp,glp_rand,sae`, which also re-derives the trained numbers in the same job so
+the comparison is internal rather than against a stored run.
 """
 import argparse
 import gc
@@ -28,6 +36,43 @@ from glp_plm.model import GLPDenoiser
 from glp_plm.utils import get_device, resolve_config_data_dir, resolve_storage_dir, set_seed
 
 
+
+_ROT_CACHE: dict = {}
+
+
+def _rotate_bank(Ftr, Fte, method, seed, group_width):
+    """Rotate the candidate bank within contiguous column groups (--rotate-basis).
+
+    Each group's span is preserved exactly and its basis is destroyed, so a single-unit
+    probe on the rotated bank is asking "does ANY direction in this subspace separate the
+    concept?" rather than "does one of the model's own coordinates?". A result that
+    survives this is a statement about the subspace, not about meta-neurons.
+
+    The rotation is drawn once per (method, width) and reused for every concept and for
+    both splits: a per-concept or per-split draw would let selection chase the draw.
+    """
+    n_cols = Ftr.shape[1]
+    w = min(group_width, n_cols)
+    key = (method, n_cols, w, seed)
+    if key not in _ROT_CACHE:
+        rng = np.random.default_rng(seed + 1_000_003 * (hash(method) % 997))
+        mats = []
+        for start in range(0, n_cols, w):
+            k = min(w, n_cols - start)
+            q, r = np.linalg.qr(rng.standard_normal((k, k)))
+            mats.append((q * np.sign(np.diag(r))).astype(np.float32))  # Haar-correct
+        _ROT_CACHE[key] = mats
+        print(f"[probing] --rotate-basis: {method} bank {n_cols} cols -> "
+              f"{len(mats)} groups of <={w}, seed {seed}", flush=True)
+    mats = _ROT_CACHE[key]
+    out_tr, out_te = np.empty_like(Ftr), np.empty_like(Fte)
+    for gi, q in enumerate(mats):
+        sl = slice(gi * w, gi * w + q.shape[0])
+        out_tr[:, sl] = Ftr[:, sl] @ q
+        out_te[:, sl] = Fte[:, sl] @ q
+    return out_tr, out_te
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", required=True)
@@ -41,8 +86,39 @@ def main():
     ap.add_argument("--min-pos", type=int, default=100, help="skip concepts below this in either split")
     ap.add_argument("--metric", choices=["auc", "f1"], default="auc",
                     help="auc = GLP protocol (PLAN §6.5); f1 = InterPLM domain-adjusted F1 (D5)")
-    ap.add_argument("--methods", default=",".join(bl.METHODS))
+    ap.add_argument("--methods", default=",".join(bl.METHODS),
+                    help="any of " + ",".join(bl.METHODS) + ",glp_rand (untrained control)")
+    ap.add_argument("--random-init-seed", type=int, default=1234,
+                    help="init seed for the glp_rand control; recorded in every row")
+    ap.add_argument("--metrics-suffix", default="",
+                    help="suffix for probing{,_partial}.json(l) so a control run does not "
+                         "overwrite the headline run's metrics in the same run dir")
     ap.add_argument("--max-concepts", type=int, help="cap concepts (smoke tests)")
+    ap.add_argument("--probe-noise-seed", type=int, default=None, metavar="SEED",
+                    help="CONTROL: give the TRAINED glp arm its own noise generator for "
+                         "the (t, eps) draw meta_neuron_bank takes. The bank is a function "
+                         "of one random draw, so the probing features are stochastic; "
+                         "varying this seed and nothing else isolates how much of the "
+                         "margin is the draw. Left unset the arm uses the global RNG "
+                         "seeded by cfg.seed, which is what every run so far did -- do not "
+                         "set it to reproduce those.")
+    ap.add_argument("--rotate-basis", type=int, default=None, metavar="SEED",
+                    help="CONTROL: apply a fixed random orthogonal rotation to the "
+                         "candidate bank, within contiguous groups of "
+                         "--rotate-group-width columns, before unit selection. The "
+                         "rotation preserves each group's SPAN and destroys its BASIS, "
+                         "so comparing against an unrotated run asks whether the "
+                         "neuron/feature basis is privileged or whether any direction in "
+                         "the same subspace would do. The same rotation is used for every "
+                         "concept and for train and test, or selection would be fitting "
+                         "noise.")
+    ap.add_argument("--rotate-group-width", type=int, default=1280,
+                    help="--rotate-basis only: columns per rotation group. The default "
+                         "matches d_mlp, so for GLP a group is exactly one block; the "
+                         "SAE's 10,240 features are cut into groups of the same width so "
+                         "both arms get the same construction. Rotating within groups is "
+                         "a WEAKER perturbation than a full rotation, so AUC surviving it "
+                         "is the stronger evidence that the basis does not matter.")
     ap.add_argument("--n-shards-per-split", type=int,
                     help="use only the first N shards of each split (bounds the raw_mlp cache)")
     ap.add_argument("--restart", action="store_true", help="ignore any saved partial results")
@@ -104,6 +180,23 @@ def main():
         scaler = Scaler.load(args.scaler or ckpt_dir / "rep_statistics.pt")
         model = GLPDenoiser(cfg.model).to(device).eval()
         model.load_state_dict(torch.load(args.ckpt or ckpt_dir / "glp_final.pt", map_location=device))
+    # The untrained control. Constructed under its own manual_seed so the init is
+    # reproducible, and deliberately NOT given the checkpoint. It still uses the trained
+    # run's scaler: standardization is a property of the DATA, not of the model, and
+    # feeding the control unstandardized inputs would handicap it for the wrong reason.
+    rand_model = None
+    if "glp_rand" in methods:
+        from glp_plm.diffusion.scaler import Scaler
+        if scaler is None:
+            scaler = Scaler.load(args.scaler or ckpt_dir / "rep_statistics.pt")
+        gen_state = torch.random.get_rng_state()
+        torch.manual_seed(args.random_init_seed)
+        rand_model = GLPDenoiser(cfg.model).to(device).eval()
+        # Restore the global RNG so adding this arm cannot perturb the noise draws the
+        # trained arm makes -- that is what lets `glp` reproduce the headline run exactly.
+        torch.random.set_rng_state(gen_state)
+        print(f"[probing] glp_rand: untrained GLPDenoiser, init seed {args.random_init_seed}")
+
     sae = None
     if "sae" in methods:
         from interplm.sae.inference import load_sae_from_hf
@@ -138,19 +231,39 @@ def main():
         concepts = concepts[:args.max_concepts]
     print(f"[probing] probing {len(concepts)} concepts x {len(methods)} methods")
 
+    # The control draws its probing noise from its own generator, so its draws neither
+    # consume nor perturb the global stream the trained arm uses.
+    # Generator must live on the same device as the noise it fills (meta_neuron_bank calls
+    # torch.randn(..., device=device, generator=generator), which rejects a CPU generator
+    # on a CUDA device).
+    # Own generator for the trained arm's noise draw, so --probe-noise-seed varies the
+    # draw and nothing else (cfg.seed also drives the residue subsample, which would
+    # confound the two). None keeps the historical behaviour: the global RNG.
+    probe_noise_gen = (torch.Generator(device=device).manual_seed(args.probe_noise_seed)
+                       if args.probe_noise_seed is not None else None)
+    if probe_noise_gen is not None:
+        print(f"[probing] --probe-noise-seed {args.probe_noise_seed}: trained glp arm "
+              "uses its own (t, eps) generator")
+
+    rand_gen = (torch.Generator(device=device).manual_seed(args.random_init_seed + 1)
+                if rand_model else None)
+
     u_grid = list(cfg.probing.u_grid)
     # F1 fixes the probing time (conservative for GLP: no selection over u, unlike AUC).
     # u=0.9 is GLP's released default and won 88/104 concepts under AUC.
     u_fixed = max(u_grid)
-    DIMS = {"glp": cfg.model.n_blocks * cfg.model.d_mlp, "sae": 10240,
+    DIMS = {"glp": cfg.model.n_blocks * cfg.model.d_mlp,
+            "glp_rand": cfg.model.n_blocks * cfg.model.d_mlp, "sae": 10240,
             "raw_layer": cfg.model.activation_dim, "raw_mlp": 1280}
 
     def bank(method, split, rows, cols):
         """(len(rows), len(cols)) float32 features for arbitrary row indices."""
         A = A_tr if split == "valid" else A_te
-        if method == "glp":
+        if method in ("glp", "glp_rand"):
             z = scaler.standardize(A[rows].float())
-            f = meta_neuron_bank(model, z, u_fixed, device=device).numpy()
+            m = model if method == "glp" else rand_model
+            g = None if method == "glp" else rand_gen
+            f = meta_neuron_bank(m, z, u_fixed, device=device, generator=g).numpy()
         elif method == "sae":
             f = bl.sae_bank(sae, A[rows].float()).numpy()
         elif method == "raw_layer":
@@ -167,7 +280,7 @@ def main():
     # interruption costs one probe, not the whole sweep.
     run = RunLogger(out)
     run.log_config(cfg)
-    suffix = "" if args.metric == "auc" else f"_{args.metric}"
+    suffix = ("" if args.metric == "auc" else f"_{args.metric}") + args.metrics_suffix
     partial = run.metrics_dir / f"probing_partial{suffix}.jsonl"
     results = []
     if partial.exists() and not args.restart:
@@ -198,7 +311,8 @@ def main():
                 res = pf.run_concept_f1(
                     lambda sp, r, c, _m=method: bank(_m, sp, r, c),
                     A_tr.shape[0], A_te.shape[0], y_tr_full, y_te_full,
-                    cand, concept, method, u=u_fixed if method == "glp" else None)
+                    cand, concept, method,
+                    u=u_fixed if method in ("glp", "glp_rand") else None)
                 res_d = res.to_dict(); res_d["headline"] = concept in headline
                 results.append(res_d)
                 with open(partial, "a") as f:
@@ -212,11 +326,15 @@ def main():
 
         a_tr, a_te = A_tr[i_tr].float(), A_te[i_te].float()   # subsample -> float32
         for method in todo:
-            if method == "glp":
+            if method in ("glp", "glp_rand"):
                 # pool candidates across the u grid; selection happens on val
+                m = model if method == "glp" else rand_model
+                g = rand_gen if method == "glp_rand" else probe_noise_gen
                 z_tr, z_te = scaler.standardize(a_tr), scaler.standardize(a_te)
-                btr = torch.cat([meta_neuron_bank(model, z_tr, u, device=device) for u in u_grid], dim=1)
-                bte = torch.cat([meta_neuron_bank(model, z_te, u, device=device) for u in u_grid], dim=1)
+                btr = torch.cat([meta_neuron_bank(m, z_tr, u, device=device, generator=g)
+                                 for u in u_grid], dim=1)
+                bte = torch.cat([meta_neuron_bank(m, z_te, u, device=device, generator=g)
+                                 for u in u_grid], dim=1)
                 Ftr, Fte = btr.numpy(), bte.numpy()
                 del btr, bte, z_tr, z_te
             elif method == "sae":
@@ -230,13 +348,19 @@ def main():
             else:
                 raise ValueError(method)
 
+            if args.rotate_basis is not None:
+                Ftr, Fte = _rotate_bank(Ftr, Fte, method, args.rotate_basis,
+                                        args.rotate_group_width)
+
             res = pr.probe_concept(Ftr, y_tr, Fte, y_te, concept, method,
                                    topk=cfg.probing.topk, seed=cfg.probing.seed, n_jobs=args.n_jobs)
-            if method == "glp":
+            if method in ("glp", "glp_rand"):
                 width = Ftr.shape[1] // len(u_grid)
                 res.u = u_grid[res.feature_index // width]
                 res.feature_index = int(res.feature_index % width)
             res_d = res.to_dict(); res_d["headline"] = concept in headline
+            if method == "glp_rand":
+                res_d["random_init_seed"] = args.random_init_seed
             results.append(res_d)
             with open(partial, "a") as f:        # checkpoint immediately
                 f.write(json.dumps(res_d) + "\n")
